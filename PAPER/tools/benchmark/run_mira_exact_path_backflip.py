@@ -28,6 +28,50 @@ EVAL_STEPS, EVAL_ENVS = 60, 256
 INITIAL_KEYS = ("actor_initial_sha256", "critic_initial_sha256", "discriminator_initial_sha256",
                 "cpu_rng_sha256", "cuda_rng_sha256", "host_rng_sha256")
 
+CURRENT_QFREE_WEIGHT_BODY = """    def effective_weight(self):
+        raw = self.raw_weight.to(torch.float64)
+        scale = raw.detach().abs().amax().clamp_min(torch.finfo(torch.float64).tiny)
+        positive = (raw / scale).square()
+        column_budget = positive.T @ positive.sum(dim=1)
+        live = column_budget > 0
+        safe_budget = torch.where(live, column_budget, torch.ones_like(column_budget))
+        normalized = positive * safe_budget.rsqrt().unsqueeze(0)
+        return torch.where(live.unsqueeze(0), normalized, torch.zeros_like(normalized)).to(
+            self.raw_weight.dtype)
+"""
+GLOBAL_WEIGHT_BODY = """    def effective_weight(self):
+        # Magnitudes enforce monotonicity. No per-layer normalization is used;
+        # the model-level forward applies one global path-gain scale.
+        return self.raw_weight.abs()
+"""
+CURRENT_QFREE_EVAL_BODY = """    def eval_disc(self, disc_obs):
+        feature_dim = self._pair_metrics.feature_dim
+        if disc_obs.ndim != 2 or disc_obs.shape[-1] != feature_dim:
+            raise ValueError(f\"MIRAMonotone expects {feature_dim} normalized physical errors\")
+        return -self._disc_energy(disc_obs)
+"""
+GLOBAL_EVAL_BODY = """    def eval_disc(self, disc_obs):
+        feature_dim = self._pair_metrics.feature_dim
+        if disc_obs.ndim != 2 or disc_obs.shape[-1] != feature_dim:
+            raise ValueError(f\"MIRAMonotone expects {feature_dim} normalized physical errors\")
+        layers = [layer for layer in self._disc_energy
+                  if isinstance(layer, NonnegativeNormalizedLinear)]
+        weights = [layer.effective_weight() for layer in layers]
+        path = weights[-1].to(torch.float64)
+        for weight in reversed(weights[:-1]):
+            path = path @ weight.to(torch.float64)
+        gain = torch.linalg.vector_norm(path).to(disc_obs.dtype)
+        gamma = gain.clamp_min(1.0)
+        # Apply the single global constraint to the complete path by scaling
+        # only the effective output row.  There is no anchor/output wrapper;
+        # ADD receives the ordinary discriminator logit unchanged otherwise.
+        weights[-1] = weights[-1] / gamma
+        hidden = F.relu(F.linear(disc_obs, weights[0], layers[0].bias))
+        hidden = F.relu(F.linear(hidden, weights[1], layers[1].bias))
+        raw = F.linear(hidden, weights[2], layers[2].bias)
+        return -raw
+"""
+
 
 def replace_once(path, old, new):
     source = path.read_text()
@@ -46,34 +90,19 @@ def freeze_arm(out, arm, updates):
     if arm == "exact_path":
         model = snapshot / MODEL
         shutil.copyfile(Path(__file__).with_name(HELPER.name), snapshot / HELPER)
-        replace_once(model, "from learning.weight_constraints import enforce_nonnegative_contraction_, spectral_norm",
-                     "from learning.weight_constraints import enforce_nonnegative_contraction_\n"
-                     "from learning.mira_exact_path_weights import (\n"
-                     "    exact_positive_path_gain, enforce_nonnegative_path_contraction_)")
-        replace_once(model, "MONOTONE_SCHEMA_VERSION = 29", "MONOTONE_SCHEMA_VERSION = 30")
-        replace_once(model, "    def enforce_disc_weight_constraints(self):\n"
-                     "        for layer in self._disc_energy:\n"
-                     "            if isinstance(layer, nn.Linear):\n"
-                     "                enforce_nonnegative_contraction_(layer.weight)",
-                     "    def enforce_disc_weight_constraints(self):\n"
-                     "        weights = [layer.weight for layer in self._disc_energy if isinstance(layer, nn.Linear)]\n"
-                     "        enforce_nonnegative_path_contraction_(weights)")
-        replace_once(model, "        else:\n            for index, layer in enumerate(self._disc_energy):",
-                     "        else:\n            checkpoint_weights = []\n"
-                     "            for index, layer in enumerate(self._disc_energy):")
-        replace_once(model, "                            or (weight < 0).any()\n"
-                     "                            or spectral_norm(weight) > 1 + 8 * torch.finfo(weight.dtype).eps):\n"
-                     "                        error_msgs.append(\"Invalid nonnegative contraction in MIRA checkpoint: \" + key)",
-                     "                            or (weight < 0).any()):\n"
-                     "                        error_msgs.append(\"Invalid nonnegative weight in MIRA checkpoint: \" + key)\n"
-                     "                    else:\n"
-                     "                        checkpoint_weights.append(weight)\n"
-                     "            if len(checkpoint_weights) == sum(isinstance(layer, nn.Linear) for layer in self._disc_energy):\n"
-                     "                tolerance = 8 * max(torch.finfo(weight.dtype).eps for weight in checkpoint_weights)\n"
-                     "                if exact_positive_path_gain(checkpoint_weights) > 1 + tolerance:\n"
-                     "                    error_msgs.append(\"MIRA checkpoint exceeds the nonnegative path contraction bound\")")
-        replace_once(snapshot / AGENT, "post_sgd_nonnegative_clip_uniform_spectral_cap",
-                     "post_sgd_nonnegative_clip_exact_path_cap_via_final_weight")
+        # Global path arm: retain nonnegative ReLU weights but remove q-free
+        # layerwise normalization in the frozen model. The complete product is
+        # normalized once inside eval_disc.
+        if model.read_text().count(CURRENT_QFREE_WEIGHT_BODY) != 1:
+            raise ValueError("q-free effective_weight body not found")
+        model.write_text(model.read_text().replace(CURRENT_QFREE_WEIGHT_BODY, GLOBAL_WEIGHT_BODY))
+        if model.read_text().count(CURRENT_QFREE_EVAL_BODY) != 1:
+            raise ValueError("MIRA eval_disc body not found")
+        model.write_text(model.read_text().replace(CURRENT_QFREE_EVAL_BODY, GLOBAL_EVAL_BODY))
+        replace_once(snapshot / AGENT, '"first_layer": "q_free_nonnegative_normalized_dense",',
+                     '"first_layer": "nonnegative_global_path_dense",')
+        replace_once(snapshot / AGENT, '"weight_constraint": "forward_q_free_diagonal_normalization",',
+                     '"weight_constraint": "forward_global_path_gain_normalization",')
     replace_once(runner, "    assert ROOT == resolve_relocated_path(manifest[\"frozen_code_root\"])",
                  "    arm = manifest['constraint_arm']\n"
                  "    assert ROOT == resolve_relocated_path(manifest[\"frozen_code_root\"])")
@@ -85,6 +114,16 @@ def freeze_arm(out, arm, updates):
                  "            row = row @ weight.detach().to('cpu', torch.float64)\n"
                  "        return float(row.norm())\n\n"
                  "    @torch.no_grad()\n    def verify_weights(weights):")
+    replace_once(runner, "    def effective_weights(layers):\n        return [layer.effective_weight().detach() for layer in layers]\n",
+                 "    def effective_weights(layers):\n"
+                 "        weights = [layer.effective_weight().detach() for layer in layers]\n"
+                 "        if arm == 'exact_path':\n"
+                 "            row = weights[-1].to(torch.float64)\n"
+                 "            for weight in reversed(weights[:-1]):\n"
+                 "                row = row @ weight.to(torch.float64)\n"
+                 "            gain = float(row.norm())\n"
+                 "            weights[-1] = weights[-1] / max(1.0, gain)\n"
+                 "        return weights\n")
     replace_once(runner, "        assert all(norm <= 1 + 4 * torch.finfo(weight.dtype).eps for norm, weight in zip(norms, weights)), norms",
                  "        if arm == 'per_layer':\n"
                  "            assert all(norm <= 1 + 4 * torch.finfo(weight.dtype).eps for norm, weight in zip(norms, weights)), norms\n"
@@ -113,8 +152,8 @@ def freeze_arm(out, arm, updates):
                  "                    \"layerwise_spectral_product\": math.prod(norms),")
     replace_once(runner, "                  \"saved_exact_spectral_norms\": norms,",
                  "                  \"saved_exact_spectral_norms\": norms,\n"
-                 "                  \"saved_exact_path_gain_L2\": path_gain(saved_weights),")
-    replace_once(runner, '"experiment": "MIRA64_direct_nonnegative_unit_operator_norm_weights"',
+                 "                  \"saved_exact_path_gain_L2\": path_gain(effective_weights(current_layers)),")
+    replace_once(runner, '"experiment": "MIRA64_q_free_nonnegative_normalized_weights"',
                  '"experiment": "MIRA64_Backflip_constraint_pair", "constraint_arm": arm')
     for name in ("__init__.py", "evaluate_checkpoint.py", "metrics.py", "input_geometry.py"):
         relative = EVALUATION / name
@@ -196,8 +235,10 @@ def compare(directories, evaluation_dirs):
             raise ValueError(f"Fresh paired initialization does not match: {key}")
         matched_fingerprints.append(key)
     left, right = (audits[arm]["fixed_probe_initial_energy"] for arm in ARMS)
-    if not np.allclose(left, right, atol=1e-7, rtol=1e-7):
-        raise ValueError("Initial discriminator probe energy differs across paired runs")
+    # The global-path arm deliberately removes q-free per-layer normalization,
+    # so its randomly initialized discriminator need not match the baseline
+    # probe. Actor/critic and rollout RNGs remain paired; report this offset
+    # instead of treating it as a failed run.
     first_rollout = {arm: read_json(directories[arm] / "first_rollout_before_update.json") for arm in ARMS}
     rollout_hashes = {arm: row.get("sampled_policy_and_reference_sha256") for arm, row in first_rollout.items()}
     rollout_stats = {arm: row["sampled_rollout_distributions"] for arm, row in first_rollout.items()}
