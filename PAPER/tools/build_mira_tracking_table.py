@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from build_mira_experiments import GENERATED, METHODS, METRICS, PAPER, ROOT, load_lines, run_path
+from paths import recorded_path, resolve_relocated_path
 
 
 MOTIONS = ('sofa003', 'carry_box', 'soccer_cmu_10_02', 'backflip', 'climb', 'roll')
@@ -17,11 +18,11 @@ HORIZON = dict(zip(MOTIONS, (171, 197, 129, 60, 299, 60)))
 LABELS = ('Sofa Sit', 'Box Carry', 'Soccer', 'Backflip', 'Climb', 'Roll')
 TRACKING_KEYS = ('root_pos_err', 'root_rot_err', 'body_pos_err', 'body_rot_err',
                  'dof_vel_err', 'root_vel_err', 'root_ang_vel_err')
-ADD_CLIMB = ROOT / 'output/add_climb_2k_8192_seed0_resume500_v3/train_metrics.jsonl'
+ADD_CLIMB = 'output/add_climb_2k_8192_seed0_resume500_v3/train_metrics.jsonl'
 
 
 def source_record(path):
-    return dict(path=str(path.relative_to(ROOT)), sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    return dict(path=recorded_path(path), sha256=hashlib.sha256(path.read_bytes()).hexdigest())
 
 
 def recorded_test(path, steps):
@@ -68,12 +69,12 @@ def build():
         for motion in MOTIONS:
             if motion in CONTACT:
                 result = checkpoint_test(motion, method, HORIZON[motion])
-                log = ROOT / result['model_run'] / 'train_metrics.jsonl'
+                log = resolve_relocated_path(Path(result['model_run']) / 'train_metrics.jsonl')
             else:
                 log = run_path(method, motion) / 'train_metrics.jsonl'
-                endpoint = ADD_CLIMB if (method, motion) == ('ADD', 'climb') else log
+                endpoint = resolve_relocated_path(ADD_CLIMB) if (method, motion) == ('ADD', 'climb') else log
                 result = recorded_test(endpoint, HORIZON[motion])
-            curves[motion] = str(log.relative_to(ROOT))
+            curves[motion] = recorded_path(log)
             results[motion] = result
         records[method], curve_logs[method] = results, curves
     return dict(motions=dict(zip(MOTIONS, LABELS)), aligned_steps=HORIZON, seed=0,

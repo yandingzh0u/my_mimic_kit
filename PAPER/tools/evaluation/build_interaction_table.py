@@ -13,6 +13,7 @@ from evaluate_interactions import (
     BUDGET, CRITERIA, METHODS, N, ROOT, SEED, TASKS,
     carry_outcome, run_directory, soccer_outcome, sofa_outcome,
 )
+from PAPER.tools.paths import recorded_path, resolve_relocated_path
 
 
 def read_trial(source, task, method, guide, config, engine):
@@ -24,7 +25,7 @@ def read_trial(source, task, method, guide, config, engine):
     expected = dict(task=task, method=label, n=N, evaluation_seed=SEED, start='phase0',
                     training_samples=0 if guide else BUDGET, horizon=horizon,
                     control_hz=hz, controller='guide' if guide else 'policy',
-                    criteria=CRITERIA[task], run=str(run_directory(task, method).relative_to(ROOT)))
+                    criteria=CRITERIA[task], run=recorded_path(run_directory(task, method)))
     for key, value in expected.items():
         if report[key] != value:
             raise ValueError(f'{directory}: unexpected {key}: {report[key]}')
@@ -34,7 +35,8 @@ def read_trial(source, task, method, guide, config, engine):
     episodes = report['episodes']
     if [e['episode'] for e in episodes] != list(range(N)):
         raise ValueError(f'{directory}: expected one episode per simulator replica')
-    digest = None if guide else hashlib.sha256((ROOT / report['run'] / 'model.pt').read_bytes()).hexdigest()
+    model = resolve_relocated_path(Path(report['run']) / 'model.pt')
+    digest = None if guide else hashlib.sha256(model.read_bytes()).hexdigest()
     if digest != report['model_sha256']:
         raise ValueError(f'{directory}: checkpoint hash does not match the evaluated model')
     with np.load(directory / 'trajectories.npz') as archive:

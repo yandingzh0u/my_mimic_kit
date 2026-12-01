@@ -55,6 +55,7 @@ from PAPER.tools.evaluation.metrics import (  # noqa: E402
     signed_winding_ratio,
 )
 from PAPER.tools.evaluation.input_geometry import InputGeometryAccumulator  # noqa: E402
+from PAPER.tools.paths import resolve_relocated_path  # noqa: E402
 
 
 SCHEMA_VERSION = 1
@@ -493,10 +494,10 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
     if args.condition != "nominal":
         raise ValueError("Only nominal policy evaluation is supported")
 
-    model_file = resolve_repo_path(args.model_file)
-    env_file = resolve_repo_path(args.env_config)
-    agent_file = resolve_repo_path(args.agent_config)
-    engine_file = resolve_repo_path(args.engine_config)
+    model_file = resolve_relocated_path(args.model_file)
+    env_file = resolve_relocated_path(args.env_config)
+    agent_file = resolve_relocated_path(args.agent_config)
+    engine_file = resolve_relocated_path(args.engine_config)
     out_dir = resolve_repo_path(args.out_dir)
     for path in (model_file, env_file, agent_file, engine_file):
         if not path.is_file():

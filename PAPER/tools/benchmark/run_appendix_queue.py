@@ -45,6 +45,8 @@ def matrix(tag):
     amp_frames = read_yaml(ROOT / "PAPER/configs/envs/amp_backflip_env.yaml")["num_disc_obs_steps"]
     for task, name in INTERACTIONS:
         source = OUTPUT / name
+        if not source.is_dir():
+            source = OUTPUT / "archive" / name
         engine = read_yaml(source / "engine_config.yaml")
         mira_agent = read_yaml(source / "agent_config.yaml")
         for method, filename in AGENTS.items():
@@ -64,10 +66,10 @@ def matrix(tag):
             yield f"{method}_{task}_2k_8192_seed0_{tag}", method, env, engine, agent
 
 
-def run_matrix(tag):
+def run_matrix(tag, *, legacy_names=False):
     configs = ROOT / "PAPER/configs/envs"
     engine = read_yaml(ROOT / "data/engines/isaac_lab_engine.yaml")
-    agents = dict(AGENTS, mira="mira_monotone_humanoid_agent.yaml")
+    agents = dict(AGENTS, mira="mira_humanoid_agent.yaml")
     reference = read_yaml(configs / "add_run_env.yaml")
     for method in ("mira", "add", "deepmimic", "amp"):
         env = read_yaml(configs / f"{'add' if method == 'mira' else method}_run_env.yaml")
@@ -81,8 +83,11 @@ def run_matrix(tag):
             # to its final root so absolute forward travel cannot separate classes.
             env["disc_track_global_root"] = False
             agent["disc_eval_batch_size"] = 16384
-        name = (f"mira_cmnn64_group_rms_run_2000_8192_seed0_{tag}" if method == "mira"
-                else f"{method}_run_2k_8192_seed0_{tag}")
+        if method == "mira":
+            prefix = "mira_cmnn64_group_rms" if legacy_names else "mira"
+            name = f"{prefix}_run_2000_8192_seed0_{tag}"
+        else:
+            name = f"{method}_run_2k_8192_seed0_{tag}"
         yield name, method, env, engine, agent
 
 
@@ -212,17 +217,22 @@ def main():
     parser.add_argument("--reuse-smoke", type=Path, help="Reuse passed reports with identical frozen configs")
     parser.add_argument("--continue-from", type=Path, help="Continue a stopped formal queue without repeating finished jobs")
     args = parser.parse_args()
+    source = args.continue_from.resolve() if args.continue_from else None
+    prior = json.loads((source / "status.json").read_text()) if source else None
     queue = args.queue_dir.resolve()
     queue.mkdir(parents=True, exist_ok=True)
-    plan = list((run_matrix if args.suite == "run" else matrix)(args.tag))
+    if args.suite == "run":
+        legacy_name = f"mira_cmnn64_group_rms_run_2000_8192_seed0_{args.tag}"
+        legacy_names = prior is not None and legacy_name in prior["order"]
+        plan = list(run_matrix(args.tag, legacy_names=legacy_names))
+    else:
+        plan = list(matrix(args.tag))
     ordered_names = [name for name, *_ in plan]
     if args.smoke_first and args.smoke_first not in ordered_names:
         parser.error("--smoke-first must be an exact run name in this matrix")
     completed = []
     interrupted = None
-    source = args.continue_from.resolve() if args.continue_from else None
     if source:
-        prior = json.loads((source / "status.json").read_text())
         if prior["order"] != ordered_names or prior.get("failed_phase", prior["phase"]) != "formal":
             raise ValueError("Continuation requires the same stopped formal queue")
         prior_cmdline = Path(f"/proc/{int(prior['pid'])}/cmdline")

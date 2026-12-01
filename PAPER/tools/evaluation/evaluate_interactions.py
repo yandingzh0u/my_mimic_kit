@@ -19,6 +19,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'mimickit')]
 
 from PAPER.tools.evaluation.evaluate_checkpoint import _query_reference, _query_sim, _reset_with_protocol
 from PAPER.tools.evaluation.metrics import TRACKING_ERROR_NAMES, compute_tracking_errors
+from PAPER.tools.paths import recorded_path, resolve_relocated_path
 
 
 TASKS = ('carry_box', 'soccer_cmu_10_02', 'sofa003')
@@ -37,8 +38,10 @@ CRITERIA = {
 def run_directory(task, method):
     if method == 'MIRA':
         dims = 68 if task == 'carry_box' else 64
-        return ROOT / 'output' / f'mira_cmnn{dims}_group_rms_{task}_2000_8192_seed0_20261122'
-    return ROOT / 'output' / f'{method.lower()}_{task}_2k_8192_seed0_20261122'
+        name = f'mira_cmnn{dims}_group_rms_{task}_2000_8192_seed0_20261122'
+    else:
+        name = f'{method.lower()}_{task}_2k_8192_seed0_20261122'
+    return resolve_relocated_path(Path('output') / name)
 
 
 def steps_at(seconds, dt):
@@ -310,7 +313,7 @@ def main():
     report.update(task=args.task, method=args.method if args.controller == 'policy' else 'Guide only',
                   controller=args.controller, policy='deterministic mean action',
                   start='phase0', n=args.num_envs, evaluation_seed=args.evaluation_seed,
-                  run=str(run.relative_to(ROOT)), model_sha256=hashlib.sha256(model.read_bytes()).hexdigest()
+                  run=recorded_path(run), model_sha256=hashlib.sha256(model.read_bytes()).hexdigest()
                   if args.controller == 'policy' else None, training_samples=BUDGET if args.controller == 'policy' else 0,
                   tracking_columns=TRACKING_ERROR_NAMES[:-1])
     dest.mkdir(parents=True, exist_ok=True)

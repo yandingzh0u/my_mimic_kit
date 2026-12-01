@@ -2,15 +2,8 @@
 
 .vs/
 __pycache__/
-# Keep large experiment artifacts out of Git, but track auditable logs and
-# compact evaluation summaries by default.
-output/*
-output/**/*
-!output/**/
-!output/**/log.txt
-!output/**/console.log
-!output/**/train_metrics.jsonl
-!output/**/summary.json
+# Keep raw training artifacts local; track compact results in PAPER/results/.
+/output/
 .vscode/
 wandb/
 PAPER/*.aux

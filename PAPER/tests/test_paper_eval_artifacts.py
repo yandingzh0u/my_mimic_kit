@@ -22,8 +22,9 @@ from PAPER.tools.evaluation.evaluate_checkpoint import (
 from PAPER.tools.evaluation.input_geometry import InputGeometryAccumulator
 
 
-def test_monotone_agent_is_evaluated_under_mira_method_label():
-    assert infer_method({"agent_name": "MIRAMonotone"}, {"env_name": "add"}) == "MIRA"
+@pytest.mark.parametrize("agent_name", ("MIRA", "MIRAMonotone"))
+def test_mira_agent_is_evaluated_under_mira_method_label(agent_name):
+    assert infer_method({"agent_name": agent_name}, {"env_name": "add"}) == "MIRA"
 
 
 def test_paired_reward_adapter_avoids_signed_input_normalization():

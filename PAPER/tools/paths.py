@@ -1,12 +1,15 @@
-"""Resolve paths recorded before the paper assets were consolidated.
+"""Resolve historical paper paths without rewriting experiment records.
 
 Historical experiment manifests, frozen sources and checkpoint metadata remain
 unchanged. Only their current filesystem locations are translated here.
 """
+import os
 from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+BASELINE_RUN = "mira_backflip_2000_8192_seed0_20261128"
+LEGACY_BASELINE_RUN = "mira_qfree_backflip_2000_8192_seed0_20261128"
 RELOCATIONS = {
     "output/paper_benchmark": "output",
     "PAPER/experiments": "output",
@@ -20,6 +23,16 @@ RELOCATIONS = {
     "data/envs/paper_benchmark": "PAPER/configs/envs",
     "args/paper_benchmark": "PAPER/configs/args",
 }
+
+
+def run_roots() -> tuple[Path, ...]:
+    """Search local runs first, then an override and the local archive link."""
+    output = REPO_ROOT / "output"
+    roots = [output]
+    if configured := os.environ.get("MIRA_RUNS_DIR"):
+        roots.append((REPO_ROOT / Path(configured).expanduser()).absolute())
+    roots.append(output / "archive")
+    return tuple(dict.fromkeys(roots))
 
 
 def resolve_relocated_path(value: str | Path) -> Path:
@@ -40,6 +53,33 @@ def resolve_relocated_path(value: str | Path) -> Path:
         relative = Path(new) / suffix
         break
     parts = relative.parts
-    if len(parts) > 1 and parts[0] == "output" and parts[1].startswith("dare_"):
-        relative = Path(parts[0], "mira_" + parts[1][5:], *parts[2:])
+    if len(parts) > 1 and parts[0] == "output" and parts[1] != "archive":
+        name = parts[1]
+        if name.startswith("dare_"):
+            name = "mira_" + name[5:]
+        if name in (LEGACY_BASELINE_RUN, BASELINE_RUN):
+            names = (BASELINE_RUN, LEGACY_BASELINE_RUN)
+        else:
+            names = (name,)
+        suffix = parts[2:]
+        for root in run_roots():
+            for candidate in names:
+                path = root.joinpath(candidate, *suffix)
+                if path.exists():
+                    return path
+        return REPO_ROOT.joinpath("output", names[0], *suffix)
     return REPO_ROOT / relative
+
+
+def recorded_path(value: str | Path) -> str:
+    """Use the same portable output path whether a run is local or archived."""
+    path = (REPO_ROOT / Path(value)).absolute()
+    for root in (*run_roots()[1:], REPO_ROOT / "output"):
+        try:
+            return (Path("output") / path.relative_to(root)).as_posix()
+        except ValueError:
+            pass
+    try:
+        return path.relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        return str(path)

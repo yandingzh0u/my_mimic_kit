@@ -11,6 +11,11 @@ import traceback
 
 import numpy as np
 
+if __package__:
+    from .paths import recorded_path, resolve_relocated_path
+else:
+    from paths import recorded_path, resolve_relocated_path
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -26,7 +31,7 @@ def main():
     parser.add_argument('--steps', type=int, nargs='+', default=[55])
     parser.add_argument('--distance', type=float, default=4.9)
     args = parser.parse_args()
-    run, out = args.run_dir.resolve(), args.out_dir.resolve()
+    run, out = resolve_relocated_path(args.run_dir.absolute()), args.out_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
     if not args.steps or min(args.steps) < 1:
         parser.error('steps must be positive')
@@ -153,8 +158,8 @@ def main():
     provenance = dict(
         renderer='Isaac Lab / Isaac Sim RGB camera',
         embodiment='data/assets/humanoid/humanoid.xml',
-        env_config=str((run/'env_config.yaml').relative_to(ROOT)),
-        checkpoint=str(model.relative_to(ROOT)), checkpoint_sha256=sha(model),
+        env_config=recorded_path(run / 'env_config.yaml'),
+        checkpoint=recorded_path(model), checkpoint_sha256=sha(model),
         simulation_pose='Deterministic policy from the reference start',
         reference_pose='Synchronized motion-library pose from Isaac Lab reference visualization',
         presentation='Shared visualization mesh with cool silver and muted steel blue; same floor, lighting and shadows',
