@@ -195,4 +195,5 @@ def test_formal_arg_budget(method):
     assert "--save_int_models true" in text
     assert "--engine_config data/engines/isaac_lab_engine.yaml" in text
     if method == "mira":
-        assert "mira_monotone_humanoid_agent.yaml" in text
+        assert "--agent_config data/agents/mira_humanoid_agent.yaml" in text
+        assert (ROOT / "data/agents/mira_humanoid_agent.yaml").is_file()

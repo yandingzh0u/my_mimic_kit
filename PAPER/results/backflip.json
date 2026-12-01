@@ -1,0 +1,53 @@
+{
+  "motion": "Backflip",
+  "seed": 0,
+  "environments": 8192,
+  "runs": {
+    "MIRA": {
+      "updates": 2000,
+      "samples": 524288000,
+      "train_episode_length": 59.355995178222656,
+      "mean_train_episode_length_last_100_updates": 58.92081094741821,
+      "median_seconds_per_update_last_100_updates": 3.6947649590001674,
+      "peak_torch_allocated_mb_final_update": 4235.8271484375,
+      "checkpoint_reload": "passed",
+      "evaluation": {
+        "completed_updates": 2000,
+        "episode_length": 60.0,
+        "ERR": {
+          "root_pos": 0.056262508034706116,
+          "root_rot": 0.03267613425850868,
+          "body_pos": 0.03669429570436478,
+          "body_rot": 0.17412175238132477,
+          "dof_vel": 0.9937829971313477,
+          "root_vel": 0.2783847749233246,
+          "root_ang_vel": 0.22586405277252197
+        },
+        "random_start_episode_length": 59.29981231689453
+      }
+    },
+    "Loewner": {
+      "updates": 2000,
+      "samples": 524288000,
+      "train_episode_length": 59.362831115722656,
+      "mean_train_episode_length_last_100_updates": 58.92028039932251,
+      "median_seconds_per_update_last_100_updates": 4.175886706012534,
+      "peak_torch_allocated_mb_final_update": 5695.384765625,
+      "checkpoint_reload": "passed",
+      "evaluation": {
+        "completed_updates": 2000,
+        "episode_length": 60.0,
+        "ERR": {
+          "root_pos": 0.05660829320549965,
+          "root_rot": 0.03312794119119644,
+          "body_pos": 0.03601794317364693,
+          "body_rot": 0.17725028097629547,
+          "dof_vel": 0.9977076053619385,
+          "root_vel": 0.2633100152015686,
+          "root_ang_vel": 0.25472328066825867
+        },
+        "random_start_episode_length": 59.384521484375
+      }
+    }
+  }
+}

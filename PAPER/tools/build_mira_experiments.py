@@ -14,6 +14,11 @@ from pathlib import Path
 
 import numpy as np
 
+if __package__:
+    from .paths import recorded_path, resolve_relocated_path, run_roots
+else:
+    from paths import recorded_path, resolve_relocated_path, run_roots
+
 
 ROOT = Path(__file__).resolve().parents[2]
 PAPER = ROOT / "PAPER"
@@ -38,7 +43,7 @@ METRICS = (
 )
 GRID = np.array([1, *range(101, 2000, 100), 2000]) * SAMPLES_PER_UPDATE
 GRID_PROGRESS = GRID / MAX_SAMPLES
-ABLATION_ROOT = BENCHMARK / "mira_ablation_backflip_matched_init_2000_8192_seed0_20261114"
+ABLATION_ROOT = Path("output/mira_ablation_backflip_matched_init_2000_8192_seed0_20261114")
 VARIANTS = (
     ("MIRA", None),
     ("w/o Monotone Modeling", "no_a"),
@@ -53,8 +58,11 @@ def load_lines(path: Path) -> list[dict]:
 
 def run_path(method: str, motion: str) -> Path:
     if method == "MIRA":
-        candidates = sorted(BENCHMARK.glob(
-            f"mira_cmnn64_group_rms_{motion}_2000_8192_seed0_*"), reverse=True)
+        pattern = f"mira_cmnn64_group_rms_{motion}_2000_8192_seed0_*"
+        candidates = sorted(
+            (path for root in run_roots() for path in root.glob(pattern)),
+            key=lambda path: path.name, reverse=True,
+        )
         for path in candidates:
             source = path / "train_metrics.jsonl"
             samples = TERMINAL_UPDATES.get((method, motion), UPDATES) * SAMPLES_PER_UPDATE
@@ -62,7 +70,9 @@ def run_path(method: str, motion: str) -> Path:
                                        for row in load_lines(source)):
                 return path
         return BENCHMARK / f"mira_cmnn64_group_rms_{motion}_2000_8192_seed0_MISSING"
-    return BENCHMARK / f"{method.lower()}_{motion}_2k_8192_seed0"
+    return resolve_relocated_path(
+        f"output/{method.lower()}_{motion}_2k_8192_seed0/train_metrics.jsonl"
+    ).parent
 
 
 def sample_count(row: dict) -> int:
@@ -91,7 +101,7 @@ def read_run(path: Path, motion: str, updates: int = UPDATES) -> dict | None:
                   if int(r["completed_updates"]) <= updates}
         pressure = [checks[k] for k in sorted(checks)]
     result = {
-        "path": str(source.relative_to(ROOT)),
+        "path": recorded_path(source),
         "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
         "seed": 0,
         "completed_updates_used": updates,
@@ -109,7 +119,7 @@ def read_run(path: Path, motion: str, updates: int = UPDATES) -> dict | None:
     }
     checkpoint = path / "int_models" / f"model_{updates - 1:010d}.pt"
     if checkpoint.exists():
-        result["terminal_policy_checkpoint"] = str(checkpoint.relative_to(ROOT))
+        result["terminal_policy_checkpoint"] = recorded_path(checkpoint)
         result["terminal_policy_checkpoint_sha256"] = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
     if not all(math.isfinite(v) for v in result["final"].values()):
         raise ValueError(f"Non-finite tracking errors: {source}")
@@ -119,14 +129,14 @@ def read_run(path: Path, motion: str, updates: int = UPDATES) -> dict | None:
     independent = path / "eval/final/summary.json"
     result["independent_summary_available"] = independent.exists()
     if independent.exists():
-        result["independent_summary_path"] = str(independent.relative_to(ROOT))
+        result["independent_summary_path"] = recorded_path(independent)
     status_file = path / "status.json"
     if status_file.exists():
         status = json.loads(status_file.read_text())
         result["run_status"] = status.get("status")
         result["total_run_updates"] = status.get("updates")
     if pressure_file.exists():
-        result["pressure_source"] = str(pressure_file.relative_to(ROOT))
+        result["pressure_source"] = recorded_path(pressure_file)
         result["pressure_sha256"] = hashlib.sha256(pressure_file.read_bytes()).hexdigest()
     return result
 
@@ -385,7 +395,10 @@ def main() -> None:
     runs = {method: {motion: read_run(run_path(method, motion), motion,
                                     TERMINAL_UPDATES.get((method, motion), UPDATES))
                      for motion in MOTIONS} for method in METHODS}
-    ablations = {name: runs["MIRA"]["backflip"] if directory is None else read_run(ABLATION_ROOT / "formal" / directory, "backflip")
+    ablations = {name: runs["MIRA"]["backflip"] if directory is None else read_run(
+                    resolve_relocated_path(
+                        ABLATION_ROOT / "formal" / directory / "train_metrics.jsonl"
+                    ).parent, "backflip")
                  for name, directory in VARIANTS}
     if any(run is None for run in ablations.values()):
         raise ValueError("Expected completed Backflip ablation runs are missing; do not fabricate them.")

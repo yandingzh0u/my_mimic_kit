@@ -10,8 +10,9 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import MultipleLocator
 import numpy as np
 
-from build_mira_experiments import GENERATED, METRICS, METHODS, PAPER, ROOT, load_lines
+from build_mira_experiments import GENERATED, METRICS, METHODS, PAPER, load_lines
 from build_mira_tracking_table import CONTACT, HORIZON, MOTIONS, TRACKING_KEYS, source_record
+from paths import recorded_path, resolve_relocated_path
 
 AUDIT = PAPER / 'build/mira_motion_metric_audit'
 ABLATIONS = PAPER / 'build/appendix_backflip_eval'
@@ -152,7 +153,7 @@ def read_ablations():
             raise ValueError(f'Missing common 26-step window: {variant}')
         variants[variant] = dict(windows=windows, evaluated_steps=protocol['executed_steps'],
                                  training_samples=meta['checkpoint']['samples'],
-                                 model_file=str(ROOT.joinpath(meta['model_file']).relative_to(ROOT)),
+                                 model_file=recorded_path(meta['model_file']),
                                  model_sha256=meta['model_sha256'],
                                  source=source_record(path))
     return variants
@@ -307,9 +308,9 @@ def velocity_figure(tracking):
     fig.subplots_adjust(left=.093, right=.986, top=.80, bottom=.22, wspace=.15)
     for ax, motion in zip(axs, ('roll', 'climb')):
         for method in METHODS:
-            log = ROOT / tracking['curve_logs'][method][motion]
+            log = resolve_relocated_path(tracking['curve_logs'][method][motion])
             if (method, motion) == ('ADD', 'climb'):
-                resumed = ROOT / tracking['results'][method][motion]['source']['path']
+                resumed = resolve_relocated_path(tracking['results'][method][motion]['source']['path'])
                 logs = (log, resumed)
             else:
                 logs = (log,)

@@ -25,6 +25,11 @@ from pptx.oxml.ns import qn
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
 
+if __package__:
+    from .paths import resolve_relocated_path
+else:
+    from paths import resolve_relocated_path
+
 ROOT = Path(__file__).resolve().parents[2]
 PAPER = ROOT / 'PAPER'
 FIGURES = PAPER / 'figures'
@@ -53,7 +58,7 @@ SAMPLE_GRID = GRID * SAMPLES_PER_UPDATE / 1e8
 
 
 def json_lines(path: str) -> list[dict]:
-    return [json.loads(line) for line in (ROOT / path).read_text().splitlines() if line.strip()]
+    return [json.loads(line) for line in resolve_relocated_path(path).read_text().splitlines() if line.strip()]
 
 
 def load_data() -> dict:

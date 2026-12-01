@@ -1,10 +1,10 @@
 # MIRA paper
 
-The manuscript, figures and paper tools live in this directory. Experiment
-logs, checkpoints and frozen source snapshots live directly under `output/`
-at the repository root, as requested. Commands below run from the repository
-root; shared simulator code, motion data, robot assets, and common agent/engine
-configurations remain in their usual repository directories.
+The manuscript, figures and paper tools live in this directory. The
+[Backflip result](results/backflip.json) records the current MIRA baseline.
+New runs write to `output/` at the repository root. Historical logs,
+checkpoints, and source snapshots are stored in the experiment archive.
+Run the commands below from the repository root.
 
 | Location | Contents |
 | --- | --- |
@@ -12,6 +12,7 @@ configurations remain in their usual repository directories.
 | `experiments_mira.tex`, `appendix_mira.tex` | Experiment section and supplementary material |
 | `figures/` | Current figures, editable PowerPoint sources, and simulator illustration assets |
 | `generated/` | Measured data exports, provenance, and native LaTeX tables |
+| `results/` | Compact results for the current implementation |
 | `configs/envs/`, `configs/args/` | Paper-specific environment and training configurations |
 | `tools/` | Data/figure generation, screenshot capture, benchmark and evaluation tools |
 | `tests/` | Tests for paper evaluation and benchmark configurations |
@@ -49,21 +50,25 @@ Use the Isaac Lab Python environment for simulator capture, benchmark tools,
 and evaluation tests. For example:
 
 ```bash
-python PAPER/tools/benchmark/run_mira_diagonal.py --help
+python PAPER/tools/benchmark/run_mira.py --help
 python PAPER/tools/evaluation/evaluate_checkpoint.py --help
 python -m pytest PAPER/tests/test_paper_eval_metrics.py PAPER/tests/test_paper_eval_artifacts.py
 ```
 
 ## Relocation and provenance
 
-[relocation_manifest.json](relocation_manifest.json) records the previous and
-current directories, including experiment runs under `output/`. The manuscript
-tables describe the original runs. See [the MIRA README](../docs/README_MIRA.md)
-for the current ReLU implementation. Historical experiment records, frozen
-source snapshots, model files, and archive members keep their original bytes. Paths recorded
-inside historical records are preserved; current run directories use `mira_`.
-`tools/paths.py` translates those recorded paths to their current locations;
-the current benchmark runner can resume moved runs without editing their
-frozen training code. Current generated data uses the new paths.
+[relocation_manifest.json](relocation_manifest.json) records the earlier
+paper cleanup. The manuscript tables describe their original runs. To
+regenerate them, keep the evaluation traces in `PAPER/build/` and make the
+historical training runs available through either of these locations:
 
-Large artifacts and build outputs remain excluded from Git, as before.
+- Set `MIRA_RUNS_DIR` to the directory containing the archived run
+  directories. On the original machine this is
+  `/home/y/my_project/MimicKit-archive-20261202/output`.
+- Use the local `output/archive` symlink to that directory.
+
+The paper tools look in local `output/` first. Older Backflip manifests
+also resolve to `mira_backflip_2000_8192_seed0_20261128`. Historical records
+retain their original paths and contents. To rerun a historical checkpoint that uses
+an older model schema, use the source snapshot saved with that run. Large
+artifacts and build outputs stay out of Git.

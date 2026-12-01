@@ -18,6 +18,11 @@ import traceback
 import numpy as np
 import yaml
 
+if __package__:
+    from .paths import recorded_path, resolve_relocated_path
+else:
+    from paths import recorded_path, resolve_relocated_path
+
 ROOT = Path(__file__).resolve().parents[2]
 INTERACTION_VIEWS = {
     # Sofa uses a fixed view so the approach and final seat are in one scene.
@@ -45,7 +50,7 @@ def main():
     p.add_argument('--resolution', type=int, default=800)
     p.add_argument('--preview', action='store_true')
     args = p.parse_args()
-    run, out = args.run_dir.resolve(), args.out_dir.resolve()
+    run, out = resolve_relocated_path(args.run_dir.absolute()), args.out_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
     model = run / ('model.pt' if args.current_run else f'int_models/model_{args.updates - 1:010d}.pt')
     assert model.is_file(), model
@@ -220,10 +225,10 @@ def main():
         raise RuntimeError(f'Rollout ended on step {len(times)} before all requested captures')
     if done_value == 1:
         raise RuntimeError(f'Policy failed on step {len(times)}')
-    metadata = {'motion': motion, 'model': str(model.relative_to(ROOT)),
+    metadata = {'motion': motion, 'model': recorded_path(model),
                 'model_sha256': sha(model), 'training_updates': args.updates,
                 'source_manifest_sha256': sha(manifest_path) if manifest_path.is_file() else None,
-                'env_config': str(env_config_path.relative_to(ROOT)),
+                'env_config': recorded_path(env_config_path),
                 'env_config_sha256': sha(env_config_path),
                 'renderer': 'Isaac Lab / Isaac Sim RGB camera',
                 'actual_policy_rollout': True, 'deterministic_mean_action': True,

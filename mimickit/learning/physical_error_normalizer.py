@@ -7,7 +7,7 @@ so a group's squared radius depends on its RMS error instead of its width.
 
 import torch
 
-from learning.mira_monotone_model import (
+from learning.mira_model import (
     FEATURE_DIM, FEATURE_SLICES, aggregate_error_metrics)
 from learning.diff_normalizer import DiffNormalizer
 
