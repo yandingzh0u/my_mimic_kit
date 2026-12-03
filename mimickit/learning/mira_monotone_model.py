@@ -12,10 +12,11 @@ from learning.mira_model import (
     HIDDEN_WIDTHS,
     METRIC_NAMES,
     MIRAModel,
+    MixedELU,
     MONOTONE_SCHEMA_VERSION,
-    NonnegativeNormalizedLinear,
     aggregate_error_metrics,
     physical_feature_slices,
+    positive_diagonal_linear,
 )
 
 MIRAMonotoneModel = MIRAModel

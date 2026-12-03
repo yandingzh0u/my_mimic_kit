@@ -18,8 +18,8 @@ from learning.add_agent import calc_unscaled_disc_reward
 from learning.agent_builder import build_agent
 from learning.mira_agent import MIRAAgent
 from learning.mira_model import (
-    ADDPairErrorMetrics, MIRAModel, FEATURE_DIM, HIDDEN_WIDTHS,
-    NonnegativeNormalizedLinear, aggregate_error_metrics)
+    ADDPairErrorMetrics, MIRAModel, MixedELU, FEATURE_DIM, HIDDEN_WIDTHS,
+    aggregate_error_metrics, positive_diagonal_linear)
 from learning.add_model import ADDModel
 from learning.physical_error_normalizer import PhysicalErrorNormalizer
 import util.torch_util as torch_util
@@ -208,54 +208,61 @@ def test_same_actor_critic_and_no_new_loss_weights_or_reward_multipliers():
     for a, b in zip(baseline.get_actor_params() + baseline.get_critic_params(),
                     monotone.get_actor_params() + monotone.get_critic_params()):
         torch.testing.assert_close(a, b, rtol=0, atol=0)
-    linears = [layer for layer in monotone._disc_energy if isinstance(layer, NonnegativeNormalizedLinear)]
+    linears = [layer for layer in monotone._disc_energy if isinstance(layer, torch.nn.Linear)]
     assert [(layer.in_features, layer.out_features) for layer in linears] == [
         (64, HIDDEN_WIDTHS[0]), (*HIDDEN_WIDTHS,), (HIDDEN_WIDTHS[1], 1)]
-    assert all((layer.effective_weight() >= 0).all() for layer in linears)
-    assert all(torch.linalg.svdvals(layer.effective_weight().double())[0] <= 1 + 1e-6
+    assert all((layer.weight >= 0).all() for layer in linears)
+    assert all(torch.linalg.svdvals(layer.weight.double())[0] <= 1 + 1e-6
                for layer in linears)
-    assert all(set(dict(layer.named_parameters())) == {"raw_weight", "bias"} for layer in linears)
+    assert sum(layer.parametrizations.weight[1].log_q.numel() for layer in linears) == 917
+    assert sum(p.numel() for p in monotone.get_disc_params()) == 198699
 
 
-def test_unaveraged_classification_loss_updates_the_builtin_output_bias():
+def test_historical_classification_loss_and_zero_error_anchor():
     torch.manual_seed(13)
     env = Env()
     agent = MIRAAgent(config(), env, "cpu")
     energy = agent._model._disc_energy
-    assert all(isinstance(energy[i], torch.nn.ReLU) for i in (1, 3))
-    bias = energy[-1].bias
-    assert bias.shape == (1,) and bias.requires_grad
+    assert all(isinstance(energy[i], MixedELU) for i in (1, 3))
+    assert energy[-1].bias is None
+    bias = agent._model._anchor_logit
+    score_at_zero = agent._model.eval_disc(torch.zeros(1, FEATURE_DIM)).sum()
+    torch.testing.assert_close(score_at_zero, bias)
+    score_at_zero.backward()
+    torch.testing.assert_close(bias.grad, torch.ones_like(bias))
+    assert all(p.grad.abs().max().item() < 1e-7 for p in energy.parameters())
     old_bias = bias.detach().clone()
 
     (policy, _), (reference, _) = physical_pair(env)
     fill_buffers(agent, policy, reference)
     batch = {"disc_obs": policy[:16], "disc_obs_demo": reference[:16]}
     scores = []
-    hook = energy.register_forward_hook(lambda _, args, out: scores.append(-out.detach().flatten()))
+    hook = energy.register_forward_hook(lambda _, args, out: scores.append(out.detach().flatten()))
     try:
         loss = agent._compute_disc_loss(batch)
     finally:
         hook.remove()
 
-    # One real positive and two negative batches, with no appended zero input.
-    assert len(scores) == 1 and scores[0].shape == (1 + 2 * len(batch["disc_obs"]),)
-    logits = scores[0]
-    expected = torch.nn.functional.softplus(-logits[0]) + torch.nn.functional.softplus(logits[1:]).mean()
+    # The positive, both negative batches, and the shared anchor use one forward.
+    assert len(scores) == 1 and scores[0].shape == (2 + 2 * len(batch["disc_obs"]),)
+    logits = bias.detach() - (scores[0][:-1] - scores[0][-1])
+    expected = .5 * (torch.nn.functional.softplus(-logits[0])
+                     + torch.nn.functional.softplus(logits[1:]).mean())
     torch.testing.assert_close(loss["disc_cls_loss"], expected)
-    torch.testing.assert_close(loss["disc_loss"], expected)
-    assert "disc_logit_reg_loss" not in loss
+    torch.testing.assert_close(loss["disc_logit_reg_loss"], torch.tensor(.01))
+    torch.testing.assert_close(loss["disc_loss"], expected + .01)
     agent._disc_optimizer.step(loss["disc_loss"])
     assert torch.isfinite(bias.grad).all() and not torch.equal(bias.detach(), old_bias)
 
 
 def test_aol_layer_has_a_finite_nonnegative_unit_bounded_effective_weight():
-    layer = NonnegativeNormalizedLinear(7, 3)
-    effective = layer.effective_weight()
+    layer = positive_diagonal_linear(7, 3)
+    effective = layer.weight
     assert torch.isfinite(effective).all() and (effective >= 0).all()
     assert torch.linalg.svdvals(effective.double())[0] <= 1 + 1e-6
     with torch.no_grad():
-        layer.raw_weight.zero_()
-    zero_effective = layer.effective_weight()
+        layer.parametrizations.weight.original.zero_()
+    zero_effective = layer.weight
     torch.testing.assert_close(zero_effective, torch.zeros_like(zero_effective))
 
 
@@ -293,8 +300,8 @@ def test_bce_updates_and_production_rewards_keep_every_metric_monotone():
     zero_score = agent._model.eval_disc(torch.zeros(1, FEATURE_DIM))
     assert (zero_score >= first - 1e-6).all()
     for layer in agent._model._disc_energy:
-        if isinstance(layer, NonnegativeNormalizedLinear):
-            effective = layer.effective_weight()
+        if isinstance(layer, torch.nn.Linear):
+            effective = layer.weight
             assert (effective >= 0).all()
             assert torch.linalg.svdvals(effective.detach().double())[0] <= 1 + 1e-6
 
@@ -451,13 +458,13 @@ def test_strict_checkpoint_roundtrip_and_rejection_of_legacy_reward_semantics():
     with pytest.raises(RuntimeError, match="monotone"):
         restored.load_state_dict(bad, strict=False)
     bad = copy.deepcopy(saved)
-    # The former directly constrained discriminator must not silently load.
-    bad["_model._monotone_schema_version"] = torch.tensor(29, dtype=torch.int64)
+    # The newer q-free discriminator must not silently load.
+    bad["_model._monotone_schema_version"] = torch.tensor(30, dtype=torch.int64)
     with pytest.raises(RuntimeError, match="monotone"):
         restored.load_state_dict(bad, strict=False)
     bad = copy.deepcopy(saved)
-    bad["_model._disc_energy.4.raw_weight"][0, 0] = float("nan")
-    with pytest.raises(RuntimeError, match="Invalid raw weight"):
+    bad["_model._disc_energy.4.parametrizations.weight.original"][0, 0] = float("nan")
+    with pytest.raises(RuntimeError, match="Invalid CMNN weight"):
         restored.load_state_dict(bad, strict=True)
     bad = copy.deepcopy(saved)
     bad["_model._pair_metrics.parent_ids"][0] = 11
@@ -499,13 +506,14 @@ def test_training_checkpoint_keeps_pending_group_scale_statistics(tmp_path, lega
     agent.save_checkpoint(checkpoint_path, next_iter=8)
     payload = agent._torch_load(checkpoint_path)
     assert payload["metadata"]["agent_class"] == "MIRAAgent"
-    assert payload["agent_extra_state"]["monotone_disc"]["weight_constraint"] == (
-        "forward_aol_diagonal_normalization")
+    assert payload["agent_extra_state"]["monotone_disc"]["normalization"] == (
+        "SLL_nonresidual_positive_diagonal_logdomain_Perron_init")
     if legacy_names:
-        payload["metadata"]["agent_class"] = "MIRAMonotoneAgent"
-        payload["agent_extra_state"]["monotone_disc"].update(
-            first_layer="q_free_nonnegative_normalized_dense",
-            weight_constraint="forward_q_free_diagonal_normalization")
+        payload["metadata"]["agent_class"] = "DAREMonotoneAgent"
+        extra = payload["agent_extra_state"]
+        extra["dare_reward"] = extra.pop("mira_reward")
+        state = payload["model_state_dict"]
+        state["_model._dare_schema_version"] = state.pop("_model._mira_schema_version")
         torch.save(payload, checkpoint_path)
 
     pending = payload["normalizer_training_states"]["_disc_obs_norm"]

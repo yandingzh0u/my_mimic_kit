@@ -101,22 +101,25 @@ def preflight(motion="backflip"):
     config = configs["agent"]
     assert config["agent_name"] == "MIRA"
     assert config["steps_per_iter"] == STEPS
-    assert config["iters_per_output"] == 100
+    soccer = motion == "soccer_cmu_10_02"
+    assert config["iters_per_output"] == (20 if soccer else 100)
     assert config["disc_grad_penalty"] == 0
     assert config["task_reward_weight"] == 0 and config["disc_reward_weight"] == 1
     assert "disc_reward_scale" not in config
-    assert "disc_logit_reg" not in config
+    assert config["disc_logit_reg"] == .01
     assert config["disc_optimizer"] == {"type": "SGD", "learning_rate": 2.5e-4, "weight_decay": .0001}
     for kind in ("actor", "critic"):
         optimizer = config[kind + "_optimizer"]
         assert optimizer["type"] == "SGD"
         assert float(optimizer["learning_rate"]) == 1e-4
     assert configs["engine"]["engine_name"] == "isaac_lab"
-    assert configs["env"]["motion_name"] == motion
+    assert configs["env"]["motion_name"] == ("cmu_10_02_physics" if soccer else motion)
     assets = {}
     asset_files = {key: configs["env"][key] for key in ("char_file", "motion_file")}
     asset_files.update({f"object_{index}": item["file"]
                         for index, item in enumerate(configs["env"].get("objects", []))})
+    asset_files.update({key: configs["env"][key] for key in ("ball_asset", "physical_reference")
+                        if key in configs["env"]})
     for key, filename in asset_files.items():
         path = Path(filename)
         if not path.is_absolute():
@@ -213,8 +216,9 @@ def train(args):
     from learning.mira_agent import MIRAAgent
     from learning.mira_model import (
         FEATURE_DIM, FEATURE_SLICES, HIDDEN_WIDTHS, MONOTONE_SCHEMA_VERSION,
-        MIRAModel, NonnegativeNormalizedLinear, aggregate_error_metrics,
+        MIRAModel, MixedELU, PositiveWeight, aggregate_error_metrics,
     )
+    from learning.diagonal_normalization import PositiveDiagonalRescaling
 
     dimensions = (FEATURE_DIM, *HIDDEN_WIDTHS, 1)
     layer_indices = (0, 2, 4)
@@ -294,19 +298,28 @@ def train(args):
         layers = []
         for index, dim_in, dim_out in zip(layer_indices, dimensions, dimensions[1:]):
             layer = model._disc_energy[index]
-            assert type(layer) is NonnegativeNormalizedLinear
-            assert layer.raw_weight.shape == (dim_out, dim_in) and layer.bias.shape == (dim_out,)
+            assert isinstance(layer, torch.nn.Linear)
+            weights = layer.parametrizations.weight
+            assert len(weights) == 2
+            assert isinstance(weights[0], PositiveWeight)
+            assert isinstance(weights[1], PositiveDiagonalRescaling)
+            assert weights.original.shape == (dim_out, dim_in)
+            assert weights[1].log_q.shape == (dim_in,)
+            if index == layer_indices[-1]:
+                assert layer.bias is None
+            else:
+                assert layer.bias.shape == (dim_out,)
             layers.append(layer)
-        assert all(type(model._disc_energy[index]) is torch.nn.ReLU for index in (1, 3))
+        assert all(type(model._disc_energy[index]) is MixedELU for index in (1, 3))
+        assert model._anchor_logit.shape == torch.Size([])
         optimizer_params = [p for group in agent._disc_optimizer._optimizer.param_groups for p in group["params"]]
         assert len({id(p) for p in optimizer_params}) == len(optimizer_params)
-        assert ({id(p) for layer in layers for p in (layer.raw_weight, layer.bias)}
-                == {id(p) for p in model.get_disc_params()}
-                == {id(p) for p in optimizer_params})
+        assert {id(p) for p in model.get_disc_params()} == {id(p) for p in optimizer_params}
         return layers
 
     def effective_weights(layers):
-        return [layer.effective_weight().detach() for layer in layers]
+        with torch.no_grad():
+            return [layer.weight for layer in layers]
 
     @torch.no_grad()
     def verify_weights(weights):
@@ -475,13 +488,15 @@ def train(args):
             # These are gradients left by the actual final training minibatch,
             # before this audit computes input derivatives. No diagnostic loss
             # or additional optimizer step is introduced.
-            for name, parameter in model._disc_energy.named_parameters():
+            for name, parameter in model.named_parameters():
+                if not (name.startswith("_disc_energy.") or name == "_anchor_logit"):
+                    continue
                 gradient = parameter.grad
                 assert gradient is not None, "Missing real training gradient: " + name
                 grad_norm = float(gradient.detach().double().norm())
                 real_gradients[name] = {"L2": grad_norm,
                                         "max_abs": float(gradient.detach().abs().max())}
-                if name.endswith(".raw_weight"):
+                if name.endswith((".weight.original", ".log_q")):
                     assert grad_norm > 0, "Zero real training gradient: " + name
             for key in ("disc_grad_penalty", "disc_pos_grad_penalty", "disc_neg_grad_penalty"):
                 assert scalar(train_info[key]) == 0
@@ -654,7 +669,7 @@ def train(args):
         checkpoint = torch.load(out / "checkpoint.pt", map_location="cpu", weights_only=False)
         assert checkpoint["trainer_state"]["next_iter"] == args.updates
         assert checkpoint["trainer_state"]["sample_count"] == total_samples
-        saved_raw_weights = [checkpoint["model_state_dict"][f"_model._disc_energy.{index}.raw_weight"]
+        saved_raw_weights = [checkpoint["model_state_dict"][f"_model._disc_energy.{index}.parametrizations.weight.original"]
                              for index in layer_indices]
         for weight, dim_in, dim_out in zip(saved_raw_weights, dimensions, dimensions[1:]):
             assert weight.shape == (dim_out, dim_in)
@@ -713,7 +728,8 @@ def train(args):
                 "observation_hooks": ["build_agent", "build_env", "train_iteration_timing", "logging",
                                       "first_real_rollout_before_reward_computation"],
                 "pressure_checks": "first_three_and_original_output_iterations",
-                "original_output_interval": 100, "new_loss_weights": False,
+                "original_output_interval": 20 if args.motion == "soccer_cmu_10_02" else 100,
+                "new_loss_weights": False,
                 "smoke_pass_does_not_prove_control_advantage": True}
     if args.resume:
         protocol.update({"from_zero": False, "resumed": True,
@@ -760,7 +776,8 @@ def main():
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--updates", type=int, default=3,
                         help="Total PPO updates, including those already completed when resuming")
-    parser.add_argument("--motion", choices=("backflip", "climb", "crawl", "roll", "getup_facedown", "spinkick"),
+    parser.add_argument("--motion", choices=("backflip", "climb", "crawl", "roll", "getup_facedown", "spinkick",
+                                             "soccer_cmu_10_02"),
                         help="Motion to train (default: backflip, or the saved motion when resuming)")
     parser.add_argument("--preflight", action="store_true", help="Check files/configuration without torch or GPU")
     parser.add_argument("--freeze-only", action="store_true", help="Freeze sources/configuration without starting GPU training")
@@ -786,7 +803,13 @@ def main():
                 return
     else:
         args.motion = args.motion or "backflip"
-    CONFIGS["env"] = Path(f"PAPER/configs/envs/mira_{args.motion}_env.yaml")
+    if args.motion == "soccer_cmu_10_02":
+        CONFIGS.update(
+            agent=Path("data/agents/mira_humanoid_soccer_cmu_10_02_agent.yaml"),
+            env=Path("data/envs/mira_humanoid_soccer_cmu_10_02_env.yaml"),
+            engine=Path("data/engines/isaac_lab_soccer_cmu_10_02_engine.yaml"))
+    else:
+        CONFIGS["env"] = Path(f"PAPER/configs/envs/mira_{args.motion}_env.yaml")
     if args.resume:
         train(args)
     elif args.frozen_worker:
