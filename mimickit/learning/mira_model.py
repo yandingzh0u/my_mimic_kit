@@ -1,15 +1,23 @@
-"""MIRA model for a componentwise monotone score on unpooled physical errors."""
+"""Unpooled physical errors -> one anchored, componentwise monotone score.
+
+CMNN activations follow Runje & Shankaranarayana (ICML 2023), equations 4-6.
+All three linear layers use the non-residual diagonal construction from
+Araujo et al. (ICLR 2023), Theorem 1 and Appendix C.3, instead of SN.
+It adds a physical-error ordering prior, not a prior-free imitation reward.
+"""
 
 import torch
 from torch import nn
 import torch.nn.functional as F
+from torch.nn.utils import parametrize
 
 from learning.add_model import ADDModel
+from learning.diagonal_normalization import PositiveDiagonalRescaling
 import util.torch_util as torch_util
 from util.carry_geometry import CarryGeometry
 
 
-MONOTONE_SCHEMA_VERSION = 30
+MONOTONE_SCHEMA_VERSION = 4
 HIDDEN_WIDTHS = (341, 512)
 METRIC_NAMES = ("root_pos", "root_rot", "body_pos", "body_rot",
                 "dof_vel", "root_vel", "root_ang_vel")
@@ -89,36 +97,29 @@ def _physical_rotation_quat(tan_norm):
     return torch.cat((wxyz[..., 1:], wxyz[..., :1]), -1)
 
 
-class NonnegativeNormalizedLinear(nn.Module):
-    """A nonnegative linear layer using AOL diagonal normalization.
+class PositiveWeight(nn.Module):
+    def forward(self, weight):
+        return weight.abs()
 
-    The effective matrix is P diag(P.T P 1)^(-1/2), with P = V^2. The
-    normalization is evaluated in float64 and is homogeneous in V, so the
-    raw parameter scale cannot become an unbounded output gain.
-    """
-    def __init__(self, in_features, out_features):
-        super().__init__()
-        self.in_features = in_features
-        self.out_features = out_features
-        self.raw_weight = nn.Parameter(torch.empty(out_features, in_features))
-        self.bias = nn.Parameter(torch.empty(out_features))
-        bound = in_features ** -0.5
-        nn.init.uniform_(self.raw_weight, -bound, bound)
-        nn.init.uniform_(self.bias, -bound, bound)
 
-    def effective_weight(self):
-        raw = self.raw_weight.to(torch.float64)
-        scale = raw.detach().abs().amax().clamp_min(torch.finfo(torch.float64).tiny)
-        positive = (raw / scale).square()
-        column_budget = positive.T @ positive.sum(dim=1)
-        live = column_budget > 0
-        safe_budget = torch.where(live, column_budget, torch.ones_like(column_budget))
-        normalized = positive * safe_budget.rsqrt().unsqueeze(0)
-        return torch.where(live.unsqueeze(0), normalized, torch.zeros_like(normalized)).to(
-            self.raw_weight.dtype)
+def positive_diagonal_linear(in_features, out_features, bias=True):
+    layer = nn.Linear(in_features, out_features, bias=bias)
+    parametrize.register_parametrization(layer, "weight", PositiveWeight())
+    normalization = PositiveDiagonalRescaling(
+        in_features, device=layer.weight.device, dtype=layer.weight.dtype)
+    normalization.initialize_from_weight(layer.weight)
+    parametrize.register_parametrization(layer, "weight", normalization)
+    return layer
 
-    def forward(self, inputs):
-        return F.linear(inputs, self.effective_weight(), self.bias)
+
+class MixedELU(nn.Module):
+    """Fixed equal split: convex, concave and saturating monotone activations."""
+    def forward(self, values):
+        convex, concave, saturated = torch.tensor_split(values, 3, dim=-1)
+        saturated = torch.where(
+            saturated < 0, F.elu(saturated + 1) - 1,
+            -F.elu(1 - saturated) + 1)
+        return torch.cat((F.elu(convex), -F.elu(-concave), saturated), -1)
 
 
 class ADDPairErrorMetrics(nn.Module):
@@ -151,10 +152,10 @@ class ADDPairErrorMetrics(nn.Module):
                 or groups != expected_groups
                 or not getattr(env, "_global_obs", False)
                 or env.get_num_disc_obs_steps() != 1):
-            raise ValueError(f"MIRA requires global, one-frame, {self.obs_dim}D paired ADD observations")
+            raise ValueError(f"MIRAMonotone requires global, one-frame, {self.obs_dim}D paired ADD observations")
         char = env._kin_char_model
         if char.get_num_joints() != 15 or char.get_dof_size() != 28:
-            raise ValueError("MIRA requires the audited 15-body/28-DOF humanoid")
+            raise ValueError("MIRAMonotone requires the audited 15-body/28-DOF humanoid")
         parents = tuple(int(char.get_parent_id(j)) for j in range(1, 15))
         if any(parent < 0 or parent >= j for j, parent in enumerate(parents, 1)):
             raise ValueError("Character rotations require a topologically ordered parent tree")
@@ -216,13 +217,21 @@ class ADDPairErrorMetrics(nn.Module):
 
 class MIRAModel(ADDModel):
     """Same baseline actor/critic; one monotone physical-error discriminator."""
+    def __init__(self, config, env):
+        super().__init__(config, env)
+        # Historical format marker; the separate monotone schema below now
+        # rejects old SN weights instead of silently loading another model.
+        self.register_buffer("_mira_schema_version", torch.tensor(2, dtype=torch.int64))
+
     def _build_disc(self, config, env):
         self._pair_metrics = ADDPairErrorMetrics(env)
         self._disc_energy = nn.Sequential(
-            NonnegativeNormalizedLinear(self._pair_metrics.feature_dim, HIDDEN_WIDTHS[0]), nn.ReLU(),
-            NonnegativeNormalizedLinear(HIDDEN_WIDTHS[0], HIDDEN_WIDTHS[1]), nn.ReLU(),
-            NonnegativeNormalizedLinear(HIDDEN_WIDTHS[1], 1))
-        self.register_buffer("_monotone_schema_version", torch.tensor(MONOTONE_SCHEMA_VERSION, dtype=torch.int64))
+            positive_diagonal_linear(self._pair_metrics.feature_dim, HIDDEN_WIDTHS[0]), MixedELU(),
+            positive_diagonal_linear(HIDDEN_WIDTHS[0], HIDDEN_WIDTHS[1]), MixedELU(),
+            positive_diagonal_linear(HIDDEN_WIDTHS[1], 1, bias=False))
+        self._anchor_logit = nn.Parameter(torch.zeros(()))
+        self.register_buffer("_monotone_schema_version", torch.tensor(
+            MONOTONE_SCHEMA_VERSION, dtype=torch.int64))
 
     def pair_to_error_metrics(self, policy, reference):
         return self._pair_metrics(policy, reference)
@@ -231,14 +240,23 @@ class MIRAModel(ADDModel):
     def aggregate_error_metrics(features):
         return aggregate_error_metrics(features)
 
-    def eval_disc(self, disc_obs):
+    def eval_disc_raw(self, disc_obs):
         feature_dim = self._pair_metrics.feature_dim
         if disc_obs.ndim != 2 or disc_obs.shape[-1] != feature_dim:
-            raise ValueError(f"MIRA expects {feature_dim} normalized physical errors")
-        return -self._disc_energy(disc_obs)
+            raise ValueError(f"MIRAMonotone expects {feature_dim} normalized physical errors")
+        anchor = disc_obs.new_zeros((1, feature_dim))
+        # Sample and anchor share the same deterministic effective weights.
+        energy = self._disc_energy(torch.cat((disc_obs, anchor), dim=0))
+        return self._anchor_logit - (energy[:-1] - energy[-1:])
+
+    def eval_disc(self, disc_obs):
+        return self.eval_disc_raw(disc_obs)
 
     def get_disc_params(self):
-        return list(self._disc_energy.parameters())
+        return list(self._disc_energy.parameters()) + [self._anchor_logit]
+
+    def get_disc_logit_weights(self):
+        return self._disc_energy[-1].weight.flatten()
 
     def _load_from_state_dict(self, state_dict, prefix, local_metadata,
                               strict, missing_keys, unexpected_keys, error_msgs):
@@ -247,11 +265,16 @@ class MIRAModel(ADDModel):
                 or int(version.item()) != MONOTONE_SCHEMA_VERSION):
             error_msgs.append("Cannot load a different monotone physical-error schema")
         else:
-            for index, layer in enumerate(self._disc_energy):
-                key = prefix + f"_disc_energy.{index}.raw_weight"
-                raw_weight = state_dict.get(key)
-                if isinstance(layer, NonnegativeNormalizedLinear) and raw_weight is not None:
-                    if not raw_weight.is_floating_point() or not torch.isfinite(raw_weight).all():
-                        error_msgs.append("Invalid raw weight in MIRA checkpoint: " + key)
+            for index in (0, 2, 4):
+                prefix_weight = f"{prefix}_disc_energy.{index}.parametrizations.weight."
+                for suffix in ("original", "1.log_q"):
+                    key = prefix_weight + suffix
+                    value = state_dict.get(key)
+                    if value is not None and (not value.is_floating_point() or not torch.isfinite(value).all()):
+                        error_msgs.append("Invalid CMNN weight parameter: " + key)
+        old_marker = prefix + "_dare_schema_version"
+        new_marker = prefix + "_mira_schema_version"
+        if new_marker not in state_dict and old_marker in state_dict:
+            state_dict[new_marker] = state_dict.pop(old_marker)
         super()._load_from_state_dict(state_dict, prefix, local_metadata,
                                      strict, missing_keys, unexpected_keys, error_msgs)

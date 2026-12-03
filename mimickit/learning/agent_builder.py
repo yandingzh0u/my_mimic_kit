@@ -32,7 +32,7 @@ def build_agent(agent_file, env, device):
     elif (agent_name == "ADD"):
         import learning.add_agent as add_agent
         agent = add_agent.ADDAgent(config=agent_config, env=env, device=device)
-    elif (agent_name in ("MIRA", "MIRAMonotone")):
+    elif (agent_name in ("MIRA", "MIRAMonotone", "DAREMonotone")):
         import learning.mira_agent as mira_agent
         agent = mira_agent.MIRAAgent(
             config=agent_config, env=env, device=device)

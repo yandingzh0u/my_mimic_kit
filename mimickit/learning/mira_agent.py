@@ -1,4 +1,4 @@
-"""MIRA: a monotone physical-error discriminator with ADD rewards and PPO."""
+"""Single monotone physical-error discriminator; original BCE/ADD/PPO mapping."""
 
 import torch
 
@@ -11,17 +11,20 @@ import util.torch_util as torch_util
 
 
 class MIRAAgent(ADDAgent):
-    """One positive-weight ReLU scorer, zero-error BCE, original ADD reward and uniform PPO."""
+    """One CMNN scorer, zero-error BCE, original ADD reward and uniform PPO."""
 
-    CHECKPOINT_AGENT_ALIASES = ("MIRAMonotoneAgent",)
+    CHECKPOINT_AGENT_ALIASES = ("MIRAMonotoneAgent", "DAREMonotoneAgent")
 
     def _load_params(self, config):
+        self._disc_group_size_scaling = config.get("disc_group_size_scaling", True)
+        if not isinstance(self._disc_group_size_scaling, bool):
+            raise ValueError("disc_group_size_scaling must be a boolean")
         if config.get("disc_group_negatives", False):
-            raise ValueError("MIRA uses only real paired observations, not structured negatives")
+            raise ValueError("MIRAMonotone uses only real paired observations, not structured negatives")
         if "disc_reward_scale" in config:
-            raise ValueError("MIRA uses the original ADD reward without a multiplier")
+            raise ValueError("MIRAMonotone uses the original ADD reward without a multiplier")
         if config.get("disc_grad_penalty", 0) != 0:
-            raise ValueError("MIRA requires disc_grad_penalty=0")
+            raise ValueError("MIRAMonotone requires disc_grad_penalty=0")
         super()._load_params(config)
         del self._disc_reward_scale
 
@@ -37,7 +40,8 @@ class MIRAAgent(ADDAgent):
         PPOAgent._build_normalizers(self)
         dtype = torch_util.numpy_dtype_to_torch(self._env.get_disc_obs_space().dtype)
         self._disc_obs_norm = PhysicalErrorNormalizer(
-            device=self._device, dtype=dtype, feature_slices=physical_feature_slices(self._env))
+            device=self._device, dtype=dtype, feature_slices=physical_feature_slices(self._env),
+            group_size_scaling=self._disc_group_size_scaling)
 
     @torch.no_grad()
     def _pair_error_metrics(self, policy, reference):
@@ -99,15 +103,19 @@ class MIRAAgent(ADDAgent):
         # The zero positive and all negatives share one effective forward.
         scores = self._model.eval_disc(torch.cat((self._pos_diff[None], normalized), 0)).squeeze(-1)
         positive, negative = scores[:1], scores[1:]
-        cls_loss = self._disc_loss_pos(positive) + self._disc_loss_neg(negative)
+        cls_loss = 0.5 * (self._disc_loss_pos(positive) + self._disc_loss_neg(negative))
+        logit_loss = self._model.get_disc_logit_weights().square().sum()
+        logit_reg_loss = self._disc_logit_reg * logit_loss
         neg_acc, pos_acc = self._compute_disc_acc(negative, positive)
         zero = scores.new_zeros(())
         info = {
-            "disc_loss": cls_loss,
+            "disc_loss": cls_loss + logit_reg_loss,
             "disc_cls_loss": cls_loss.detach(),
             "disc_grad_penalty": zero,
             "disc_neg_grad_penalty": zero,
             "disc_pos_grad_penalty": zero,
+            "disc_logit_loss": logit_loss.detach(),
+            "disc_logit_reg_loss": logit_reg_loss.detach(),
             "disc_pos_acc": pos_acc.detach(), "disc_neg_acc": neg_acc.detach(),
             "disc_pos_logit": positive.mean().detach(),
             "disc_neg_logit": negative.mean().detach(),
@@ -134,12 +142,15 @@ class MIRAAgent(ADDAgent):
                          for name, part in layout.feature_slices.items()},
             "body_positions": "nonroot_root_relative_world_axes_L2",
             "body_rotations": "nonroot_world_geodesic",
-            "input_scaling": f"{metric_count}_metric_history_broadcast_with_fixed_group_rms",
-            "first_layer": "nonnegative_aol_dense",
-            "score": "negative_energy_with_learnable_output_bias",
-            "activation": "relu",
-            "classification_loss": "positive_bce_plus_negative_bce",
-            "weight_constraint": "forward_aol_diagonal_normalization",
+            "input_scaling": (metric_count + "_metric_history_broadcast"
+                              + ("_with_fixed_group_rms" if self._disc_group_size_scaling else "")),
+            "first_layer": "free_positive_dense_no_group_budget",
+            "score": "learned_bias_minus_anchored_positive_diagonal_CMNN_energy",
+            "normalization": "SLL_nonresidual_positive_diagonal_logdomain_Perron_init",
+            "learned_diagonal_parameters": sum(
+                layer.parametrizations.weight[1].log_q.numel()
+                for layer in self._model._disc_energy
+                if isinstance(layer, torch.nn.Linear)),
             "reward": "original_ADD_clipped_mapping_no_multiplier",
         }
         if layout.grip_release_aware:
@@ -149,11 +160,6 @@ class MIRAAgent(ADDAgent):
     def _load_checkpoint_extra_state(self, state):
         expected = self._get_checkpoint_extra_state()["monotone_disc"]
         saved = dict(state.get("monotone_disc", {}))
-        # The old names describe the same AOL parameterization under schema 30.
-        if (saved.get("first_layer"), saved.get("weight_constraint")) == (
-                "q_free_nonnegative_normalized_dense", "forward_q_free_diagonal_normalization"):
-            saved["first_layer"] = "nonnegative_aol_dense"
-            saved["weight_constraint"] = "forward_aol_diagonal_normalization"
         for name in ("metrics", "hidden_widths"):
             if name in saved:
                 saved[name] = tuple(saved[name])
@@ -161,7 +167,7 @@ class MIRAAgent(ADDAgent):
             saved["features"] = {name: tuple(part) for name, part in saved["features"].items()}
         if saved != expected:
             raise ValueError("Cannot resume with different monotone physical-error semantics")
-        if state.get("mira_reward") != {
+        if state.get("mira_reward", state.get("dare_reward")) != {
                 "version": 2, "logits": "raw_discriminator_output",
                 "mapping": "original_ADD_without_reward_multiplier"}:
             raise ValueError("Cannot resume a legacy scaled MIRA reward checkpoint")
