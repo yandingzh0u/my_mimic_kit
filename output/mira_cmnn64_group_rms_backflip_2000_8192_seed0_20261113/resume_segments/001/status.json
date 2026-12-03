@@ -1,0 +1,8 @@
+{
+  "status": "running",
+  "pid": 647030,
+  "from_zero": true,
+  "updates": 2000,
+  "max_samples": 524288000,
+  "GP": 0
+}

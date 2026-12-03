@@ -1,0 +1,21 @@
+{
+  "status": "completed",
+  "variant": "no_b",
+  "updates": 2000,
+  "samples": 524288000,
+  "elapsed_seconds": 7341.756817056004,
+  "from_zero": true,
+  "GP": 0,
+  "frozen_sources_unchanged": true,
+  "checkpoint_check": {
+    "status": "passed",
+    "saved_next_iter": 2000,
+    "saved_samples": 524288000,
+    "saved_diagonal_parameters": 0,
+    "model_and_optimizer_state_reload": true,
+    "probe_max_absolute_difference": 0,
+    "continued_PPO_updates": 0,
+    "physics_resume_tested": false,
+    "variant": "no_b"
+  }
+}

@@ -1,0 +1,655 @@
+{
+  "n": 64,
+  "completed": 64,
+  "right_foot_first": 64,
+  "kick_and_complete": 64,
+  "criteria": {
+    "impulse_ns_min_exclusive": 0.05,
+    "ball_xy_speed_mps_min": 1.0,
+    "ball_xy_displacement_m_min": 0.3
+  },
+  "per_episode": [
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.105637550354004,
+      "ball_max_xy_displacement_m": 8.900757789611816,
+      "peak_right_impulse_ns": 4.80385160446167,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.117537498474121,
+      "ball_max_xy_displacement_m": 8.904407501220703,
+      "peak_right_impulse_ns": 4.809192657470703,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.130457878112793,
+      "ball_max_xy_displacement_m": 8.910391807556152,
+      "peak_right_impulse_ns": 4.814410209655762,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.126818656921387,
+      "ball_max_xy_displacement_m": 8.904526710510254,
+      "peak_right_impulse_ns": 4.812321186065674,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.099286079406738,
+      "ball_max_xy_displacement_m": 8.901606559753418,
+      "peak_right_impulse_ns": 4.801512718200684,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.124658584594727,
+      "ball_max_xy_displacement_m": 8.90847396850586,
+      "peak_right_impulse_ns": 4.811709403991699,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.092535972595215,
+      "ball_max_xy_displacement_m": 8.892117500305176,
+      "peak_right_impulse_ns": 4.79794979095459,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.131536483764648,
+      "ball_max_xy_displacement_m": 8.916483879089355,
+      "peak_right_impulse_ns": 4.814840793609619,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.105660438537598,
+      "ball_max_xy_displacement_m": 8.899006843566895,
+      "peak_right_impulse_ns": 4.80470609664917,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.11667251586914,
+      "ball_max_xy_displacement_m": 8.903332710266113,
+      "peak_right_impulse_ns": 4.808939456939697,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.11999225616455,
+      "ball_max_xy_displacement_m": 8.906166076660156,
+      "peak_right_impulse_ns": 4.810318470001221,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.12379264831543,
+      "ball_max_xy_displacement_m": 8.913623809814453,
+      "peak_right_impulse_ns": 4.812180995941162,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.126133918762207,
+      "ball_max_xy_displacement_m": 8.92028522491455,
+      "peak_right_impulse_ns": 4.813596248626709,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.095279693603516,
+      "ball_max_xy_displacement_m": 8.898978233337402,
+      "peak_right_impulse_ns": 4.799731254577637,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.097816467285156,
+      "ball_max_xy_displacement_m": 8.89926528930664,
+      "peak_right_impulse_ns": 4.800705432891846,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.089634895324707,
+      "ball_max_xy_displacement_m": 8.901344299316406,
+      "peak_right_impulse_ns": 4.797455787658691,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.114520072937012,
+      "ball_max_xy_displacement_m": 8.904155731201172,
+      "peak_right_impulse_ns": 4.808520317077637,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.117703437805176,
+      "ball_max_xy_displacement_m": 8.905202865600586,
+      "peak_right_impulse_ns": 4.809427738189697,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.119745254516602,
+      "ball_max_xy_displacement_m": 8.911490440368652,
+      "peak_right_impulse_ns": 4.810643196105957,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.118071556091309,
+      "ball_max_xy_displacement_m": 8.910805702209473,
+      "peak_right_impulse_ns": 4.809927463531494,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.123483657836914,
+      "ball_max_xy_displacement_m": 8.914841651916504,
+      "peak_right_impulse_ns": 4.812246799468994,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.117772102355957,
+      "ball_max_xy_displacement_m": 8.907760620117188,
+      "peak_right_impulse_ns": 4.809319496154785,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.12451457977295,
+      "ball_max_xy_displacement_m": 8.912393569946289,
+      "peak_right_impulse_ns": 4.812210559844971,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.12258243560791,
+      "ball_max_xy_displacement_m": 8.912607192993164,
+      "peak_right_impulse_ns": 4.811753749847412,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.10420036315918,
+      "ball_max_xy_displacement_m": 8.893803596496582,
+      "peak_right_impulse_ns": 4.803656578063965,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.112640380859375,
+      "ball_max_xy_displacement_m": 8.903861045837402,
+      "peak_right_impulse_ns": 4.807531356811523,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.117321968078613,
+      "ball_max_xy_displacement_m": 8.90908432006836,
+      "peak_right_impulse_ns": 4.8097100257873535,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.088709831237793,
+      "ball_max_xy_displacement_m": 8.90135383605957,
+      "peak_right_impulse_ns": 4.797940731048584,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.118882179260254,
+      "ball_max_xy_displacement_m": 8.912400245666504,
+      "peak_right_impulse_ns": 4.810308933258057,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.123604774475098,
+      "ball_max_xy_displacement_m": 8.91773509979248,
+      "peak_right_impulse_ns": 4.812480926513672,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.1119966506958,
+      "ball_max_xy_displacement_m": 8.904375076293945,
+      "peak_right_impulse_ns": 4.806903839111328,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.103716850280762,
+      "ball_max_xy_displacement_m": 8.90969467163086,
+      "peak_right_impulse_ns": 4.804193019866943,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.111740112304688,
+      "ball_max_xy_displacement_m": 8.899888038635254,
+      "peak_right_impulse_ns": 4.806982040405273,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.077357292175293,
+      "ball_max_xy_displacement_m": 8.885364532470703,
+      "peak_right_impulse_ns": 4.792608737945557,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.114087104797363,
+      "ball_max_xy_displacement_m": 8.908844947814941,
+      "peak_right_impulse_ns": 4.808489799499512,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.114221572875977,
+      "ball_max_xy_displacement_m": 8.909615516662598,
+      "peak_right_impulse_ns": 4.808602333068848,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.087677955627441,
+      "ball_max_xy_displacement_m": 8.90335750579834,
+      "peak_right_impulse_ns": 4.797740459442139,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.114835739135742,
+      "ball_max_xy_displacement_m": 8.911145210266113,
+      "peak_right_impulse_ns": 4.8086323738098145,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.090959548950195,
+      "ball_max_xy_displacement_m": 8.90548324584961,
+      "peak_right_impulse_ns": 4.799129486083984,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.086618423461914,
+      "ball_max_xy_displacement_m": 8.904870986938477,
+      "peak_right_impulse_ns": 4.797030448913574,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.1104154586792,
+      "ball_max_xy_displacement_m": 8.906669616699219,
+      "peak_right_impulse_ns": 4.807261943817139,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.111818313598633,
+      "ball_max_xy_displacement_m": 8.90938949584961,
+      "peak_right_impulse_ns": 4.807989120483398,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.11291217803955,
+      "ball_max_xy_displacement_m": 8.909408569335938,
+      "peak_right_impulse_ns": 4.808112144470215,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.115900993347168,
+      "ball_max_xy_displacement_m": 8.912801742553711,
+      "peak_right_impulse_ns": 4.809594631195068,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.116363525390625,
+      "ball_max_xy_displacement_m": 8.914227485656738,
+      "peak_right_impulse_ns": 4.809849262237549,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.082074165344238,
+      "ball_max_xy_displacement_m": 8.902514457702637,
+      "peak_right_impulse_ns": 4.795583248138428,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.115345001220703,
+      "ball_max_xy_displacement_m": 8.910520553588867,
+      "peak_right_impulse_ns": 4.808979511260986,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.11247444152832,
+      "ball_max_xy_displacement_m": 8.910565376281738,
+      "peak_right_impulse_ns": 4.807873725891113,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.102871894836426,
+      "ball_max_xy_displacement_m": 8.898436546325684,
+      "peak_right_impulse_ns": 4.803800106048584,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.087831497192383,
+      "ball_max_xy_displacement_m": 8.899476051330566,
+      "peak_right_impulse_ns": 4.798026084899902,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.076068878173828,
+      "ball_max_xy_displacement_m": 8.888318061828613,
+      "peak_right_impulse_ns": 4.792588233947754,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.104490280151367,
+      "ball_max_xy_displacement_m": 8.89858341217041,
+      "peak_right_impulse_ns": 4.804094314575195,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.1119966506958,
+      "ball_max_xy_displacement_m": 8.913421630859375,
+      "peak_right_impulse_ns": 4.808167934417725,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.083544731140137,
+      "ball_max_xy_displacement_m": 8.904531478881836,
+      "peak_right_impulse_ns": 4.796441078186035,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.080926895141602,
+      "ball_max_xy_displacement_m": 8.90221881866455,
+      "peak_right_impulse_ns": 4.795102119445801,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.083291053771973,
+      "ball_max_xy_displacement_m": 8.898116111755371,
+      "peak_right_impulse_ns": 4.7956366539001465,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.097639083862305,
+      "ball_max_xy_displacement_m": 8.88335132598877,
+      "peak_right_impulse_ns": 4.8004560470581055,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.100924491882324,
+      "ball_max_xy_displacement_m": 8.899383544921875,
+      "peak_right_impulse_ns": 4.80316686630249,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.099627494812012,
+      "ball_max_xy_displacement_m": 8.899304389953613,
+      "peak_right_impulse_ns": 4.8025007247924805,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.107717514038086,
+      "ball_max_xy_displacement_m": 8.90969467163086,
+      "peak_right_impulse_ns": 4.806511402130127,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.102558135986328,
+      "ball_max_xy_displacement_m": 8.904221534729004,
+      "peak_right_impulse_ns": 4.8038506507873535,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.106871604919434,
+      "ball_max_xy_displacement_m": 8.91129207611084,
+      "peak_right_impulse_ns": 4.806062698364258,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.104406356811523,
+      "ball_max_xy_displacement_m": 8.90140151977539,
+      "peak_right_impulse_ns": 4.804327011108398,
+      "kick": true
+    },
+    {
+      "complete": true,
+      "steps": 130,
+      "right_foot_first": true,
+      "first_contact_step": 69,
+      "post_contact_xy_speed_mps": 11.073001861572266,
+      "ball_max_xy_displacement_m": 8.897404670715332,
+      "peak_right_impulse_ns": 4.791802406311035,
+      "kick": true
+    }
+  ],
+  "model": "/home/y/my_project/MimicKit/output/mira_cmnn64_group_rms_soccer_cmu_10_02_2000_512_seed0_20261121/model.pt",
+  "seed": 0
+}

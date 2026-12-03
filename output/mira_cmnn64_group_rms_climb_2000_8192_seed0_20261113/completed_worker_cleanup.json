@@ -1,0 +1,7 @@
+{
+  "pid": 8783,
+  "reason": "release_GPU_and_training_lock_after_completed_2000_updates",
+  "command": "/home/y/miniconda3/envs/env_isaaclab/bin/python -u /home/y/my_project/MimicKit/output/paper_benchmark/dare_cmnn64_group_rms_climb_2000_8192_seed0_20261113/source_snapshot/tools/paper_benchmark/run_dare_diagonal.py --frozen-worker --motion climb --updates 2000 --out-dir /home/y/my_project/MimicKit/output/paper_benchmark/dare_cmnn64_group_rms_climb_2000_8192_seed0_20261113 ",
+  "signal": "SIGTERM",
+  "state_after_signal": "Z"
+}

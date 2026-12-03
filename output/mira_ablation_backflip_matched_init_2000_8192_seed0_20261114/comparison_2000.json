@@ -1,0 +1,168 @@
+{
+  "protocol": {
+    "motion": "backflip",
+    "updates": 2000,
+    "num_envs": 8192,
+    "seed": 0,
+    "GP": 0,
+    "from_zero": true
+  },
+  "source_logs": {
+    "full": "/home/y/my_project/MimicKit/output/paper_benchmark/dare_cmnn64_group_rms_backflip_2000_8192_seed0_20261113/train_metrics.jsonl",
+    "no_a": "/home/y/my_project/MimicKit/output/paper_benchmark/dare_ablation_backflip_matched_init_2000_8192_seed0_20261114/formal/no_a/train_metrics.jsonl",
+    "no_b": "/home/y/my_project/MimicKit/output/paper_benchmark/dare_ablation_backflip_matched_init_2000_8192_seed0_20261114/formal/no_b/train_metrics.jsonl",
+    "no_ab": "/home/y/my_project/MimicKit/output/paper_benchmark/dare_ablation_backflip_matched_init_2000_8192_seed0_20261114/formal/no_ab/train_metrics.jsonl"
+  },
+  "final": {
+    "full": {
+      "Root_Pos_Err": 0.054400209337472916,
+      "Root_Rot_Err": 0.030333857983350754,
+      "Body_Pos_Err": 0.03733622282743454,
+      "Body_Rot_Err": 0.17010456323623657,
+      "Dof_Vel_Err": 0.9793452620506287,
+      "Root_Vel_Err": 0.2759517431259155,
+      "Root_Ang_Vel_Err": 0.23156985640525818,
+      "Train_Episode_Length": 59.374637603759766,
+      "Test_Episode_Length_Start0": 60.0,
+      "Test_Episode_Length_Random": 59.28622055053711
+    },
+    "no_a": {
+      "Root_Pos_Err": 0.12256079167127609,
+      "Root_Rot_Err": 0.12702982127666473,
+      "Body_Pos_Err": 0.06927047669887543,
+      "Body_Rot_Err": 0.30608952045440674,
+      "Dof_Vel_Err": 1.7812296152114868,
+      "Root_Vel_Err": 0.37287047505378723,
+      "Root_Ang_Vel_Err": 0.9160760641098022,
+      "Train_Episode_Length": 58.61445617675781,
+      "Test_Episode_Length_Start0": 60.0,
+      "Test_Episode_Length_Random": 58.40175247192383
+    },
+    "no_b": {
+      "Root_Pos_Err": 0.06093813106417656,
+      "Root_Rot_Err": 0.10307202488183975,
+      "Body_Pos_Err": 0.059585295617580414,
+      "Body_Rot_Err": 0.244874969124794,
+      "Dof_Vel_Err": 1.4464423656463623,
+      "Root_Vel_Err": 0.2650119662284851,
+      "Root_Ang_Vel_Err": 0.7879474759101868,
+      "Train_Episode_Length": 26.253799438476562,
+      "Test_Episode_Length_Start0": 26.0006103515625,
+      "Test_Episode_Length_Random": 23.96341896057129
+    },
+    "no_ab": {
+      "Root_Pos_Err": 0.07763372361660004,
+      "Root_Rot_Err": 0.11579368263483047,
+      "Body_Pos_Err": 0.065111443400383,
+      "Body_Rot_Err": 0.27674800157546997,
+      "Dof_Vel_Err": 1.4357393980026245,
+      "Root_Vel_Err": 0.281495064496994,
+      "Root_Ang_Vel_Err": 0.6750327348709106,
+      "Train_Episode_Length": 34.13053512573242,
+      "Test_Episode_Length_Start0": 28.0,
+      "Test_Episode_Length_Random": 31.776681900024414
+    }
+  },
+  "late_logged_completed_updates": [
+    1601,
+    1701,
+    1801,
+    1901,
+    2000
+  ],
+  "late_five_mean": {
+    "full": {
+      "Root_Pos_Err": 0.059388653934001924,
+      "Root_Rot_Err": 0.033638670295476916,
+      "Body_Pos_Err": 0.03929057046771049,
+      "Body_Rot_Err": 0.1789465516805649,
+      "Dof_Vel_Err": 1.0181204199790954,
+      "Root_Vel_Err": 0.28426013588905336,
+      "Root_Ang_Vel_Err": 0.2685272991657257,
+      "Train_Episode_Length": 59.31651611328125,
+      "Test_Episode_Length_Start0": 60.0,
+      "Test_Episode_Length_Random": 59.288483428955075
+    },
+    "no_a": {
+      "Root_Pos_Err": 0.12281534224748611,
+      "Root_Rot_Err": 0.14818660020828248,
+      "Body_Pos_Err": 0.0844618484377861,
+      "Body_Rot_Err": 0.3570892095565796,
+      "Dof_Vel_Err": 1.8813465595245362,
+      "Root_Vel_Err": 0.40633911490440366,
+      "Root_Ang_Vel_Err": 0.9575721502304078,
+      "Train_Episode_Length": 58.37659225463867,
+      "Test_Episode_Length_Start0": 60.0,
+      "Test_Episode_Length_Random": 58.33961944580078
+    },
+    "no_b": {
+      "Root_Pos_Err": 0.06157030388712883,
+      "Root_Rot_Err": 0.1167583093047142,
+      "Body_Pos_Err": 0.06371544599533081,
+      "Body_Rot_Err": 0.2644809752702713,
+      "Dof_Vel_Err": 1.4439532279968261,
+      "Root_Vel_Err": 0.2775676667690277,
+      "Root_Ang_Vel_Err": 0.8237498044967652,
+      "Train_Episode_Length": 25.890524673461915,
+      "Test_Episode_Length_Start0": 26.195678329467775,
+      "Test_Episode_Length_Random": 23.81884307861328
+    },
+    "no_ab": {
+      "Root_Pos_Err": 0.08010215610265732,
+      "Root_Rot_Err": 0.12884052991867065,
+      "Body_Pos_Err": 0.06724691316485405,
+      "Body_Rot_Err": 0.2813957691192627,
+      "Dof_Vel_Err": 1.4303753137588502,
+      "Root_Vel_Err": 0.30064839124679565,
+      "Root_Ang_Vel_Err": 0.7435357213020325,
+      "Train_Episode_Length": 34.122310638427734,
+      "Test_Episode_Length_Start0": 27.766112899780275,
+      "Test_Episode_Length_Random": 32.051325988769534
+    }
+  },
+  "final_error_delta_percent_vs_full": {
+    "full": {
+      "Root_Pos_Err": 0.0,
+      "Root_Rot_Err": 0.0,
+      "Body_Pos_Err": 0.0,
+      "Body_Rot_Err": 0.0,
+      "Dof_Vel_Err": 0.0,
+      "Root_Vel_Err": 0.0,
+      "Root_Ang_Vel_Err": 0.0
+    },
+    "no_a": {
+      "Root_Pos_Err": 125.29470596513237,
+      "Root_Rot_Err": 318.7723874305312,
+      "Body_Pos_Err": 85.53156011265204,
+      "Body_Rot_Err": 79.94198076233732,
+      "Dof_Vel_Err": 81.8796377777752,
+      "Root_Vel_Err": 35.121623378783354,
+      "Root_Ang_Vel_Err": 295.59383001327507
+    },
+    "no_b": {
+      "Root_Pos_Err": 12.018192220815727,
+      "Root_Rot_Err": 239.79200713081917,
+      "Body_Pos_Err": 59.59111850435317,
+      "Body_Rot_Err": 43.955555610062234,
+      "Dof_Vel_Err": 47.694834671246554,
+      "Root_Vel_Err": -3.9643804288051365,
+      "Root_Ang_Vel_Err": 240.2634039428869
+    },
+    "no_ab": {
+      "Root_Pos_Err": 42.708501607038855,
+      "Root_Rot_Err": 281.7308128045756,
+      "Body_Pos_Err": 74.39215450722914,
+      "Body_Rot_Err": 62.692873318824425,
+      "Dof_Vel_Err": 46.601964969571874,
+      "Root_Vel_Err": 2.0088009984227995,
+      "Root_Ang_Vel_Err": 191.50285160153638
+    }
+  },
+  "limitations": [
+    "One seed only; this is a training-log comparison, not a new independent evaluation.",
+    "no_b and no_ab terminate early: their errors are not evaluated on the same full-duration trajectories as full/no_a.",
+    "A removes physical representation and monotone weight constraint together; dimensionality is not isolated.",
+    "The existing effective-head L2 regularizer remains unchanged but becomes active without B.",
+    "Full baseline resumed once after a shutdown; total completed update and sample budget is identical."
+  ]
+}

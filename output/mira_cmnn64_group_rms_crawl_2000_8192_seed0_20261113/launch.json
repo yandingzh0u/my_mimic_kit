@@ -1,0 +1,26 @@
+{
+  "pid": 33851,
+  "started_at": "2026-11-13T13:14:00.477408+00:00",
+  "command": [
+    "/home/y/miniconda3/envs/env_isaaclab/bin/python",
+    "-u",
+    "/home/y/my_project/MimicKit/tools/paper_benchmark/run_dare_diagonal.py",
+    "--motion",
+    "crawl",
+    "--updates",
+    "2000",
+    "--out-dir",
+    "/home/y/my_project/MimicKit/output/paper_benchmark/dare_cmnn64_group_rms_crawl_2000_8192_seed0_20261113"
+  ],
+  "console_log": "/home/y/my_project/MimicKit/output/paper_benchmark/dare_cmnn64_group_rms_crawl_2000_8192_seed0_20261113.console.log",
+  "motion": "crawl",
+  "from_zero": true,
+  "resumed": false,
+  "updates": 2000,
+  "num_envs": 8192,
+  "seed": 0,
+  "GP": 0,
+  "training_source_files_identical_to_climb": 96,
+  "agent_and_engine_configs_identical_to_climb": true,
+  "crawl_environment_identical_to_ADD_crawl": true
+}

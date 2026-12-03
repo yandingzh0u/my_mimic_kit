@@ -1,0 +1,24 @@
+{
+  "status": "verified",
+  "restored_updates": 1701,
+  "restored_samples": 445906944,
+  "optimizer_steps": {
+    "_actor_optimizer": 68040,
+    "_critic_optimizer": 54432,
+    "_disc_optimizer": 54432
+  },
+  "normalizer_count": 100139008,
+  "normalizer_scale": [
+    0.20422948896884918,
+    0.3140859603881836,
+    0.15833395719528198,
+    0.5985512733459473,
+    2.0936834812164307,
+    0.558924674987793,
+    1.0786044597625732
+  ],
+  "model_state_exact_match": true,
+  "schema": 4,
+  "physics_state_restored": false,
+  "new_rollout_after_resume": true
+}
