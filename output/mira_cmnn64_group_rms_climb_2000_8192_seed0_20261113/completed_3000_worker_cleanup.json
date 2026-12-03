@@ -1,0 +1,6 @@
+{
+  "pid": 24008,
+  "reason": "release_resources_after_completed_Climb_before_starting_crawl",
+  "signal": "SIGTERM",
+  "training_lock_released": true
+}

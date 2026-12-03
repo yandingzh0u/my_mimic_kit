@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "/home/y/miniconda3/envs/env_isaaclab/bin/python",
+    "-u",
+    "/home/y/my_project/MimicKit/output/paper_benchmark/dare_ablation_backflip_matched_init_2000_8192_seed0_20261114/source_snapshot/tools/paper_benchmark/run_dare_ablation.py",
+    "--variant",
+    "no_a",
+    "--updates",
+    "2000",
+    "--out-dir",
+    "/home/y/my_project/MimicKit/output/paper_benchmark/dare_ablation_backflip_matched_init_2000_8192_seed0_20261114/formal/no_a"
+  ],
+  "identity": {
+    "pid": 53885,
+    "pgid": 53885,
+    "start_tick": "2951242"
+  },
+  "phase": "formal",
+  "variant": "no_a"
+}

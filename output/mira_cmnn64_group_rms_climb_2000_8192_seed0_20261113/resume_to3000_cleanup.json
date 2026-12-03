@@ -1,0 +1,6 @@
+{
+  "pid": 19538,
+  "reason": "completed_2500_updates_release_GPU_and_training_lock",
+  "signal": "SIGTERM",
+  "state_after_signal": "Z"
+}

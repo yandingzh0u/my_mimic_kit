@@ -1,0 +1,60 @@
+{
+  "status": "passed",
+  "num_envs": 8192,
+  "updates": 3,
+  "normalizer_samples": 786432,
+  "running_group_scales": [
+    0.25935471057891846,
+    0.5394951105117798,
+    0.23422756791114807,
+    0.9049785733222961,
+    2.617290496826172,
+    0.7172990441322327,
+    1.482498288154602
+  ],
+  "group_size_divisors": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "rows": [
+    {
+      "Iteration": 0,
+      "Samples": 262144,
+      "Disc_Pos_Logit": 0.0057082995772361755,
+      "Disc_Neg_Logit": -6.2100725173950195,
+      "Disc_Reward_Mean": 0.0038753803819417953,
+      "Disc_Reward_Std": 0.004730664659291506,
+      "Disc_Cls_Loss": 0.34709781408309937,
+      "Disc_Loss": 0.3570978045463562,
+      "Disc_Grad_Penalty": 0.0,
+      "Disc_Param_Grad_Norm": 0.24739810824394226,
+      "Actor_Grad_Norm": 2.262972354888916,
+      "Critic_Loss": 0.003526524407789111,
+      "Adv_Std": 0.05869639664888382,
+      "Test_Episode_Length_Start0": 20.987424850463867,
+      "Peak_GPU_Memory_MB": 4671.3955078125
+    },
+    {
+      "Iteration": 2,
+      "Samples": 786432,
+      "Disc_Pos_Logit": 0.043337028473615646,
+      "Disc_Neg_Logit": -6.239187240600586,
+      "Disc_Reward_Mean": 0.0035515939816832542,
+      "Disc_Reward_Std": 0.0044973986223340034,
+      "Disc_Cls_Loss": 0.33776217699050903,
+      "Disc_Loss": 0.34776222705841064,
+      "Disc_Grad_Penalty": 0.0,
+      "Disc_Param_Grad_Norm": 0.24273812770843506,
+      "Actor_Grad_Norm": 2.4674055576324463,
+      "Critic_Loss": 0.0038626426830887794,
+      "Adv_Std": 0.06497588008642197,
+      "Test_Episode_Length_Start0": 20.989255905151367,
+      "Peak_GPU_Memory_MB": 4700.1806640625
+    }
+  ]
+}

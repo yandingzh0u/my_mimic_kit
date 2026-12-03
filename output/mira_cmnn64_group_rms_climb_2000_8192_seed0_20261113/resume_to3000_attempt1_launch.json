@@ -1,0 +1,18 @@
+{
+  "pid": 23949,
+  "started_at": "2026-11-13T12:19:49.281001+00:00",
+  "command": [
+    "/home/y/miniconda3/envs/env_isaaclab/bin/python",
+    "-u",
+    "/home/y/my_project/MimicKit/tools/paper_benchmark/run_dare_diagonal.py",
+    "--resume",
+    "--updates",
+    "3000",
+    "--out-dir",
+    "/home/y/my_project/MimicKit/output/paper_benchmark/dare_cmnn64_group_rms_climb_2000_8192_seed0_20261113"
+  ],
+  "console_log": "/home/y/my_project/MimicKit/output/paper_benchmark/dare_cmnn64_group_rms_climb_2000_8192_seed0_20261113.resume_to3000.console.log",
+  "source_completed_updates": 2500,
+  "target_total_updates": 3000,
+  "additional_updates": 500
+}
