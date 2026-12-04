@@ -128,7 +128,7 @@ def comparison_panel(fig, ceds):
         for method in (best, 'MIRA'):
             ax.scatter(selected, curves[method][j], s=11, color=PALETTE[method],
                        edgecolor='white', linewidth=.35, zorder=6)
-        gain = curves['MIRA'][j] - curves[best][j]
+        gain = round(curves['MIRA'][j], 1) - round(curves[best][j], 1)
         fig.text((x + width / 2) / WIDTH, .080, f'{gain:+.1f} pp', ha='center', va='bottom',
                  fontsize=8.2, weight='bold', color=PALETTE['MIRA'])
         difference = curves['MIRA'] - np.maximum.reduce([curves[method] for method in BASELINES])

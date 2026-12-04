@@ -1,0 +1,55 @@
+\section{Background}
+\subsection{Reference-Conditioned Motion Tracking}
+We treat tracking a reference trajectory as a finite-horizon Markov
+decision process $(\mathcal S,\mathcal A,\mathcal P,r,\gamma)$.
+The state $s_t$ includes the simulated robot and, where applicable,
+the manipulated object. Including the reference phase makes the
+time-dependent tracking objective a function of state. The controller
+receives an observation $o_t$ of the simulated state and reference
+context. Let $\hat s_t$ be the synchronized reference state and
+$\phi_g$ extract the physical quantities for objective group $g$.
+We optimize the expected discounted rollout return
+\[
+J(\pi)=\mathbb E_{\pi,\mathcal P}\!
+ \left[\sum_{t=0}^{T-1}\gamma^t r_t\right],
+\]
+where $T$ is the episode length. A policy action supplies desired
+joint positions. The simulator's PD drives act on position and
+velocity deviations from the command, subject to actuator limits.
+Reference positions are tracking targets for the policy; simulator
+contacts and actuation determine which target states can be
+reproduced. Within each motion, all reward methods use the same
+control and reference interfaces.
+
+\subsection{Handcrafted Objective Scalarization}
+Traditional methods partition the tracking quantities into $G$ objective
+groups and assign a separate weight and error scale to each group. A
+representative handcrafted reward is
+\begin{equation}
+r_t^{\mathrm{hand}}
+=\sum_{g=1}^{G} w_g
+\exp\!\Bigl[-\alpha_g
+\bigl\|\phi_g(\hat{s}_t)-\phi_g(s_t)\bigr\|_2^2\Bigr],
+\label{eq:hand}
+\end{equation}
+where $w_g$ and $\alpha_g$ specify a group's weight and scale before
+training~\cite{peng2018deepmimic}. The latter sets the error range
+where the exponential is sensitive; the former sets how much improving
+that group can change the total reward. The marginal reward for
+improving one group depends on that group's error alone in this
+separable form. Contact can couple the objectives physically: for
+example, reproducing a root motion while planting a foot can require
+a different joint configuration from the reference. MIRA learns the
+aggregation from the observed joint distribution of errors.
+
+\subsection{Differential Adversarial Objectives}
+\label{sec:learned}
+ADD~\cite{zhang2025add} uses the signed differential between
+synchronized reference and policy features. It labels zero as the
+ideal differential and trains a discriminator to separate it from
+policy samples. The learned score distinguishes the ideal state
+without specifying a separate reward kernel for each feature. A
+classification loss can separate the samples even with a score that
+disagrees with the ordering of two nonzero errors. The method
+below defines this ordering in physical error space and constrains
+the discriminator that supplies the policy reward.

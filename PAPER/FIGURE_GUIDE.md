@@ -1,34 +1,24 @@
 # MIRA manuscript figures
 
 The compiled manuscript is [mira.pdf](mira.pdf). Tables use native LaTeX.
-The six-motion comparison and the three-motion quality comparison put AMP,
-DeepMimic, ADD, and MIRA on the same footing; their numerical values are
-not repeated as bar charts.
 
-| Figure | Source | Contents |
+| Asset | Generation source | Contents |
 | --- | --- | --- |
-| 1 | `figures/mira_pipeline_reference.pptx` | Reward-learning overview with matched Isaac Lab humanoid renders and the normalized error space. |
-| 2 | `figures/mira_rollout_screenshots.pptx` | Actual Isaac Lab RGB captures: six frames each for Sofa Sit, Box Carry, and Soccer, and twelve each for Backflip, Climb, and Roll. |
-| 3 | `tools/build_mira_supplement.py` | Soccer root-speed and ground-support timing from the final checkpoints, exported as a vector PDF. |
-| Appendix | `figures/mira_results_editable.pptx` | Editable charts for the six-motion learning curves and Backflip discriminator diagnostics. |
-| Appendix | `tools/build_mira_supplement.py` | Roll and Climb joint-velocity learning curves at their actual sample counts. |
+| `mira_teaser.pdf` | `tools/build_mira_teaser.py` | Four Isaac Lab frames with the seven-error and pose-precision summaries across five aligned motions. |
+| `mira_pipeline_reference.pdf` | `tools/build_mira_pipeline_reference.py` and the editable `mira_pipeline_reference.pptx` | Synchronized observations, physical error groups, the effective forward form in Section IV, and the PPO reward. |
+| `mira_reward_concept.pdf` | `tools/build_mira_reward_concept.py` | Illustrative reward curves along one normalized error direction. |
+| `mira_main_sim_frames.pdf` | `tools/capture_mira_screenshots.py`, `tools/build_mira_main_frames.py` | Six seed-0 policies, captured in Isaac Lab at native 1600 × 950 resolution. Backflip spans two rows. |
+| `mira_main_tracking_quality.pdf` | `tools/build_mira_main_tracking_figure.py` | Five-motion error tolerance curves and measured Soccer root speed and contact timing. |
+| `mira_appendix_phase_errors.pdf`, `mira_main_ablation_intervals.pdf`, `mira_appendix_ablation_bars.pdf` | `tools/evaluation/plot_mira_phase_ablation.py` | Motion phase means and Backflip ablations on matched windows, used in the main text. |
+| `mira_main_sensitivity.pdf` | `tools/evaluation/plot_mira_sensitivity.py` | Frozen discriminator responses on shared Backflip replay, with an offset-alignment check. |
+| `mira_randomized_root_pushes.pdf` | `tools/evaluation/plot_mira_root_pushes.py` | Seven ERR reductions by push magnitude across four motions. |
 
-Fig. 2 is illustrative. Soccer uses the final checkpoint from the tables,
-Climb uses the 3000-update policy, and the Sofa Sit and Box Carry rows
-retain their earlier illustrative captures. The experimental humanoid
-is the 28-DoF model. The raw
-frames, timestamps, hashes, and cameras are documented under
-`artifacts/screenshots/`. The screenshot builder verifies the RGB hashes
-and the Soccer checkpoint hash before regenerating the editable slide.
-
-Fig. 3 uses the actual reference and simulator traces from the same
-seed-0 policies used in the three-motion quality table. Contact spans in
-the plot use the majority across simulator replicas; the table's IoU
-uses all foot/time/replica labels. The training curves use the actual
-environment sample counts and do not extrapolate beyond measured tests.
+Capture provenance for the six-motion filmstrip is in
+[`mira_main_sim_frames_provenance.json`](results/mira_main_sim_frames_provenance.json).
+Terrain top and face shading and edge outlines are renderer decorations.
+In the Soccer plot, time strips show contact in at least half of the
+replicas at each step; the support IoU table uses all replicas, feet,
+and steps.
 
 See [README.md](README.md) for compilation and
-[generated/README.md](generated/README.md) for trace collection and metric
-regeneration. Rebuild Fig. 2 from the saved captures with
-`python PAPER/tools/build_mira_screenshot_figure.py`. To recapture a row from
-an older checkpoint, use the source version that trained it.
+[generated/README.md](generated/README.md) for metric regeneration.

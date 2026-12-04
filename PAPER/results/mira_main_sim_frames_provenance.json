@@ -1,0 +1,998 @@
+[
+  {
+    "motion": "samp_sofa003",
+    "capture_directory": "artifacts/screenshots/mira_wide_20261204/sofa",
+    "model": "output/mira_cmnn64_group_rms_sofa003_2000_8192_seed0_20261122/model.pt",
+    "model_sha256": "f82f561af17fa13c19db3f6409a85296b07722d919db7b6e8298cef9df4569e4",
+    "resolution": [
+      1600,
+      950
+    ],
+    "frames": [
+      {
+        "file": "frame_00_step_001.png",
+        "step": 1,
+        "time_s": 0.03333333333333333,
+        "camera_eye": [
+          -2.09,
+          -1.92,
+          1.94
+        ],
+        "camera_target": [
+          0.42,
+          0.53,
+          0.74
+        ],
+        "sha256": "1453fba0bf0c3e1a803d65a5e43874fa3b70f8c12616ba7d86d68cadb08c09e7"
+      },
+      {
+        "file": "frame_01_step_036.png",
+        "step": 36,
+        "time_s": 1.2,
+        "camera_eye": [
+          -2.09,
+          -1.92,
+          1.94
+        ],
+        "camera_target": [
+          0.42,
+          0.53,
+          0.74
+        ],
+        "sha256": "597a49b05b9362457ab8702d8e0f11dc97667fc599b36d59a33ccdcb98c5b38c"
+      },
+      {
+        "file": "frame_02_step_070.png",
+        "step": 70,
+        "time_s": 2.3333333333333335,
+        "camera_eye": [
+          -2.09,
+          -1.92,
+          1.94
+        ],
+        "camera_target": [
+          0.42,
+          0.53,
+          0.74
+        ],
+        "sha256": "8fc5511f863ed426777d0ff20de29f68e0afb2794a132be838c9a75210c2bd9b"
+      },
+      {
+        "file": "frame_03_step_092.png",
+        "step": 92,
+        "time_s": 3.0666666666666664,
+        "camera_eye": [
+          -2.09,
+          -1.92,
+          1.94
+        ],
+        "camera_target": [
+          0.42,
+          0.53,
+          0.74
+        ],
+        "sha256": "bff849fb88f481ccaa9224c919b3353ec3a82831e1c8ea71286da5ece3bf25e5"
+      },
+      {
+        "file": "frame_04_step_108.png",
+        "step": 108,
+        "time_s": 3.6,
+        "camera_eye": [
+          -2.09,
+          -1.92,
+          1.94
+        ],
+        "camera_target": [
+          0.42,
+          0.53,
+          0.74
+        ],
+        "sha256": "b8bf5978462a818a194399ad66d848d56f5f24fe800888c8e18e60d40a67a6ef"
+      },
+      {
+        "file": "frame_05_step_171.png",
+        "step": 171,
+        "time_s": 5.7,
+        "camera_eye": [
+          -2.09,
+          -1.92,
+          1.94
+        ],
+        "camera_target": [
+          0.42,
+          0.53,
+          0.74
+        ],
+        "sha256": "fbadd752937232a25ac67f021a7fb22872d6b8074ea73ce77542d10f79c30805"
+      }
+    ]
+  },
+  {
+    "motion": "platform20",
+    "capture_directory": "artifacts/screenshots/mira_wide_20261204/turn",
+    "model": "output/mira_cmnn64_group_rms_platform20_2000_8192_seed0_20261125/model.pt",
+    "model_sha256": "73ffd324a8a7fa78e5c892d6f502710439b4edecfefb05273cb84e232990c368",
+    "resolution": [
+      1600,
+      950
+    ],
+    "frames": [
+      {
+        "file": "frame_00_step_001.png",
+        "step": 1,
+        "time_s": 0.03333333333333333,
+        "camera_eye": [
+          3.452957623597957,
+          -1.9839840580531518,
+          1.7978358760285968
+        ],
+        "camera_target": [
+          1.1398323905467986,
+          0.7373397455364465,
+          0.6548798785209655
+        ],
+        "sha256": "76d943beccefa6af792e067cdb74dc8101eae6b872b29f78a02f242bb2d96380"
+      },
+      {
+        "file": "frame_01_step_015.png",
+        "step": 15,
+        "time_s": 0.5,
+        "camera_eye": [
+          4.756308459636546,
+          -1.9313424669959705,
+          1.7558308735299701
+        ],
+        "camera_target": [
+          2.443183226585388,
+          0.7899813365936279,
+          0.6128748760223388
+        ],
+        "sha256": "017a388a797e5f2d5f2e929510d1d3fbf2c1bdb3ca59d6f252a515e78ec5897e"
+      },
+      {
+        "file": "frame_02_step_026.png",
+        "step": 26,
+        "time_s": 0.8666666666666667,
+        "camera_eye": [
+          5.336812281009532,
+          -1.5235607766368549,
+          1.784696032087862
+        ],
+        "camera_target": [
+          3.023687047958374,
+          1.1977630269527435,
+          0.6417400345802307
+        ],
+        "sha256": "d6dc78fbcbbedc7e8c3c98f3cfd58b664acb9ae03da5beb1a880fd0f8c3708ba"
+      },
+      {
+        "file": "frame_03_step_033.png",
+        "step": 33,
+        "time_s": 1.1,
+        "camera_eye": [
+          5.7008314365118515,
+          -1.0018032633521716,
+          1.992372383158266
+        ],
+        "camera_target": [
+          3.3877062034606933,
+          1.7195205402374267,
+          0.8494163856506347
+        ],
+        "sha256": "690d848f388d28ddfc09e35555f99028fb3c0441fed2cde4de324d3284068667"
+      },
+      {
+        "file": "frame_04_step_039.png",
+        "step": 39,
+        "time_s": 1.3,
+        "camera_eye": [
+          5.92340853154359,
+          -0.6238534294822378,
+          2.1307548776078815
+        ],
+        "camera_target": [
+          3.6102832984924316,
+          2.0974703741073606,
+          0.9877988801002502
+        ],
+        "sha256": "5d6b6031279784f4f7d41cb3251c1b3b8a66fc46b7f16191ba40e4bf81162de1"
+      },
+      {
+        "file": "frame_05_step_045.png",
+        "step": 45,
+        "time_s": 1.5,
+        "camera_eye": [
+          5.833639883396007,
+          -0.29217778079296775,
+          2.235412289183199
+        ],
+        "camera_target": [
+          3.5205146503448486,
+          2.4291460227966306,
+          1.0924562916755676
+        ],
+        "sha256": "e9c8952b1d9afbd80eeb8b42f3955975e7a5ee7bb06cc10e46a57ddde523546a"
+      },
+      {
+        "file": "frame_06_step_051.png",
+        "step": 51,
+        "time_s": 1.7,
+        "camera_eye": [
+          5.6775486701696884,
+          0.08718098767016702,
+          2.2091709866929645
+        ],
+        "camera_target": [
+          3.36442343711853,
+          2.8085047912597654,
+          1.0662149891853332
+        ],
+        "sha256": "7210170a48622c1a6f81fb113339a5bac2e05c62f5d2da1940e2b23d50e50202"
+      },
+      {
+        "file": "frame_07_step_057.png",
+        "step": 57,
+        "time_s": 1.9,
+        "camera_eye": [
+          5.336922668811656,
+          0.2710136330864268,
+          2.186357785742342
+        ],
+        "camera_target": [
+          3.023797435760498,
+          2.992337436676025,
+          1.0434017882347106
+        ],
+        "sha256": "466c9077cf1c366c0ebe12854d74e9778dbc8ab254f511c4d423091f45121a7e"
+      },
+      {
+        "file": "frame_08_step_063.png",
+        "step": 63,
+        "time_s": 2.1,
+        "camera_eye": [
+          5.063537501689769,
+          0.49064530499194436,
+          2.0616559281755085
+        ],
+        "camera_target": [
+          2.7504122686386108,
+          3.2119691085815427,
+          0.9186999306678771
+        ],
+        "sha256": "f76ccea25e863fc860a47a2913ba770ee288aabd6e1e0eba34736af45f9cb7fa"
+      },
+      {
+        "file": "frame_09_step_069.png",
+        "step": 69,
+        "time_s": 2.3,
+        "camera_eye": [
+          4.711900257465221,
+          0.8055662072441416,
+          1.7954878702569599
+        ],
+        "camera_target": [
+          2.3987750244140624,
+          3.52689001083374,
+          0.6525318727493286
+        ],
+        "sha256": "18f130462addae3c56470f670547efc67845b7b2e84b02afdad3fffd89efef54"
+      },
+      {
+        "file": "frame_10_step_077.png",
+        "step": 77,
+        "time_s": 2.5666666666666664,
+        "camera_eye": [
+          4.184584760066844,
+          1.1551703370354014,
+          1.797015596907198
+        ],
+        "camera_target": [
+          1.871459527015686,
+          3.8764941406249998,
+          0.6540595993995666
+        ],
+        "sha256": "19b477545d56c235605b0b45bfc203f93fc39c0f20a12e3711ada3092023fd0a"
+      },
+      {
+        "file": "frame_11_step_086.png",
+        "step": 86,
+        "time_s": 2.8666666666666667,
+        "camera_eye": [
+          3.573642813560344,
+          1.5103513158104258,
+          1.80639256982094
+        ],
+        "camera_target": [
+          1.2605175805091857,
+          4.231675119400024,
+          0.6634365723133087
+        ],
+        "sha256": "d434d10ecf9f87c582052ea16b306afc943a33d02d1d95a3a70bb9128d446772"
+      }
+    ]
+  },
+  {
+    "motion": "continuous_box_transport",
+    "capture_directory": "artifacts/screenshots/mira_wide_20261204/carry",
+    "model": "output/mira_cmnn68_group_rms_carry_box_2000_8192_seed0_20261122/model.pt",
+    "model_sha256": "9253681ec06495463b09f701430d9a275216ee2d8f0b6b0f435df5403a4e1496",
+    "resolution": [
+      1600,
+      950
+    ],
+    "frames": [
+      {
+        "file": "frame_00_step_001.png",
+        "step": 1,
+        "time_s": 0.03333333333333333,
+        "camera_eye": [
+          1.63,
+          -4.15,
+          2.17
+        ],
+        "camera_target": [
+          1.63,
+          0.06,
+          0.72
+        ],
+        "sha256": "c21da46c1fc8ca929f08e977fc90a1ad8289197413346e5eef7e9a129c1d3f4f",
+        "object_position_m": [
+          0.8675172924995422,
+          -0.02833379991352558,
+          0.20660103857517242
+        ]
+      },
+      {
+        "file": "frame_01_step_051.png",
+        "step": 51,
+        "time_s": 1.7,
+        "camera_eye": [
+          1.63,
+          -4.15,
+          2.17
+        ],
+        "camera_target": [
+          1.63,
+          0.06,
+          0.72
+        ],
+        "sha256": "5f5c011969d3c2d4d0e16f378fd8988e3924d9bc48aa76b554e563e5899fd815",
+        "object_position_m": [
+          1.121845006942749,
+          -0.15456894040107727,
+          0.20814643800258636
+        ]
+      },
+      {
+        "file": "frame_02_step_074.png",
+        "step": 74,
+        "time_s": 2.466666666666667,
+        "camera_eye": [
+          1.63,
+          -4.15,
+          2.17
+        ],
+        "camera_target": [
+          1.63,
+          0.06,
+          0.72
+        ],
+        "sha256": "575de9a6e520fde2313d4728161c46e57f65b8137db8ba66c6c8ad63b8c587d2",
+        "object_position_m": [
+          1.2738466262817383,
+          0.18968765437602997,
+          0.8805379867553711
+        ]
+      },
+      {
+        "file": "frame_03_step_112.png",
+        "step": 112,
+        "time_s": 3.7333333333333334,
+        "camera_eye": [
+          1.63,
+          -4.15,
+          2.17
+        ],
+        "camera_target": [
+          1.63,
+          0.06,
+          0.72
+        ],
+        "sha256": "7c3b9e42bdabf00c799cfabf2eeca230bc9940879cc8c9e59d7a0a752d146a72",
+        "object_position_m": [
+          2.707947015762329,
+          0.21004976332187653,
+          0.8808906078338623
+        ]
+      },
+      {
+        "file": "frame_04_step_153.png",
+        "step": 153,
+        "time_s": 5.1,
+        "camera_eye": [
+          1.63,
+          -4.15,
+          2.17
+        ],
+        "camera_target": [
+          1.63,
+          0.06,
+          0.72
+        ],
+        "sha256": "42b65163c4d9582ded358a17e707d9158a0d93087e5099d596ccfb1e3e31af11",
+        "object_position_m": [
+          2.9784512519836426,
+          -0.006748655345290899,
+          0.2562686502933502
+        ]
+      },
+      {
+        "file": "frame_05_step_197.png",
+        "step": 197,
+        "time_s": 6.566666666666666,
+        "camera_eye": [
+          1.63,
+          -4.15,
+          2.17
+        ],
+        "camera_target": [
+          1.63,
+          0.06,
+          0.72
+        ],
+        "sha256": "82e487c84e8386d3978bd748ca7f064e36287aa1f7915d7bdce0d45089185cdc",
+        "object_position_m": [
+          2.9547276496887207,
+          0.027043970301747322,
+          0.2178635150194168
+        ]
+      }
+    ]
+  },
+  {
+    "motion": "cmu_10_02_physics",
+    "capture_directory": "artifacts/screenshots/mira_wide_20261204/soccer",
+    "model": "output/mira_cmnn64_group_rms_soccer_cmu_10_02_2000_8192_seed0_20261122/model.pt",
+    "model_sha256": "5be1003d393c0fc0f0985b83d715f1bb1ecc6c00ab8eeb0c4b352b7832af30d4",
+    "resolution": [
+      1600,
+      950
+    ],
+    "frames": [
+      {
+        "file": "frame_00_step_001.png",
+        "step": 1,
+        "time_s": 0.016666666666666666,
+        "camera_eye": [
+          1.62,
+          -5.05,
+          2.4
+        ],
+        "camera_target": [
+          1.62,
+          -0.61,
+          0.73
+        ],
+        "sha256": "f482203034642fa1490df828f773380a6c7a72e4931dae641563b57203cc8561",
+        "object_position_m": [
+          1.26662015914917,
+          -1.1321463584899902,
+          0.10999956727027893
+        ]
+      },
+      {
+        "file": "frame_01_step_031.png",
+        "step": 31,
+        "time_s": 0.5166666666666666,
+        "camera_eye": [
+          1.62,
+          -5.05,
+          2.4
+        ],
+        "camera_target": [
+          1.62,
+          -0.61,
+          0.73
+        ],
+        "sha256": "0e12579fb053a6cc554d5ab34d96ac1358a8c7893e54217ee6b75dc45f7da752",
+        "object_position_m": [
+          1.26662015914917,
+          -1.1321463584899902,
+          0.10999956727027893
+        ]
+      },
+      {
+        "file": "frame_02_step_057.png",
+        "step": 57,
+        "time_s": 0.95,
+        "camera_eye": [
+          1.62,
+          -5.05,
+          2.4
+        ],
+        "camera_target": [
+          1.62,
+          -0.61,
+          0.73
+        ],
+        "sha256": "e495aedf0a107c353bbbf597352ff3755931bd3da47ea9c51618cc309ed81c01",
+        "object_position_m": [
+          1.26662015914917,
+          -1.1321463584899902,
+          0.1099996268749237
+        ]
+      },
+      {
+        "file": "frame_03_step_069.png",
+        "step": 69,
+        "time_s": 1.15,
+        "camera_eye": [
+          1.62,
+          -5.05,
+          2.4
+        ],
+        "camera_target": [
+          1.62,
+          -0.61,
+          0.73
+        ],
+        "sha256": "b23a1b475e06bc5f0832e9d8a8091b735450fccf838a9f373ffcf418d6f635ac",
+        "object_position_m": [
+          1.3759081363677979,
+          -1.1492851972579956,
+          0.12081462889909744
+        ]
+      },
+      {
+        "file": "frame_04_step_080.png",
+        "step": 80,
+        "time_s": 1.3333333333333333,
+        "camera_eye": [
+          1.62,
+          -5.05,
+          2.4
+        ],
+        "camera_target": [
+          1.62,
+          -0.61,
+          0.73
+        ],
+        "sha256": "3e9a4d52156a15262aff686d310cf1e9a3a9c09addee96937f1b642783790476",
+        "object_position_m": [
+          3.4647722244262695,
+          -1.3675960302352905,
+          0.17485931515693665
+        ]
+      },
+      {
+        "file": "frame_05_step_130.png",
+        "step": 130,
+        "time_s": 2.1666666666666665,
+        "camera_eye": [
+          1.62,
+          -5.05,
+          2.4
+        ],
+        "camera_target": [
+          1.62,
+          -0.61,
+          0.73
+        ],
+        "sha256": "87aa3b626db4a8b1784da9723a44160abef12e24ca774c8cd517016fe9b1a122",
+        "object_position_m": [
+          9.994344711303711,
+          -2.0656344890594482,
+          0.10999708622694016
+        ]
+      }
+    ]
+  },
+  {
+    "motion": "drop_turn3329",
+    "capture_directory": "artifacts/screenshots/mira_wide_20261204/drop",
+    "model": "output/mira_cmnn64_group_rms_drop_turn3329_2000_8192_seed0_20261125/model.pt",
+    "model_sha256": "ab29b32fde72e18871ff269baa689c1d407474eced93315d7884b35aac5991b0",
+    "resolution": [
+      1600,
+      950
+    ],
+    "frames": [
+      {
+        "file": "frame_00_step_001.png",
+        "step": 1,
+        "time_s": 0.03333333333333333,
+        "camera_eye": [
+          6.2,
+          0.82,
+          1.56
+        ],
+        "camera_target": [
+          1.05,
+          0.6,
+          0.1
+        ],
+        "sha256": "904afe9029311fa10ff29dae28006e8764f133f52689b839178aefc9c634e6b1"
+      },
+      {
+        "file": "frame_01_step_015.png",
+        "step": 15,
+        "time_s": 0.5,
+        "camera_eye": [
+          6.2,
+          0.82,
+          1.56
+        ],
+        "camera_target": [
+          1.05,
+          0.6,
+          0.1
+        ],
+        "sha256": "cf8901a5c77c88ea9975c438cdbe2095daf071fb870d1b86fdecd7590ffbc4a4"
+      },
+      {
+        "file": "frame_02_step_030.png",
+        "step": 30,
+        "time_s": 1.0,
+        "camera_eye": [
+          6.2,
+          0.82,
+          1.56
+        ],
+        "camera_target": [
+          1.05,
+          0.6,
+          0.1
+        ],
+        "sha256": "20b8d423d98ac475ae3ab9d02149884aadc6e73ab04d9da6cc197f19d3e55951"
+      },
+      {
+        "file": "frame_03_step_045.png",
+        "step": 45,
+        "time_s": 1.5,
+        "camera_eye": [
+          6.2,
+          0.82,
+          1.56
+        ],
+        "camera_target": [
+          1.05,
+          0.6,
+          0.1
+        ],
+        "sha256": "01daa985562743b8b8c98e41c9b1933e10b88e755b88df6803418218f701e9da"
+      },
+      {
+        "file": "frame_04_step_054.png",
+        "step": 54,
+        "time_s": 1.8,
+        "camera_eye": [
+          6.2,
+          0.82,
+          1.56
+        ],
+        "camera_target": [
+          1.05,
+          0.6,
+          0.1
+        ],
+        "sha256": "cb1d707d2beebdd8129a31b8525013693d3a7520a9b27d492b2a49bb777d30b6"
+      },
+      {
+        "file": "frame_05_step_059.png",
+        "step": 59,
+        "time_s": 1.9666666666666666,
+        "camera_eye": [
+          6.2,
+          0.82,
+          1.56
+        ],
+        "camera_target": [
+          1.05,
+          0.6,
+          0.1
+        ],
+        "sha256": "621d92816f52abc450e37b3a9670b4e5431d71c72b0357548b7a1a18d3820535"
+      },
+      {
+        "file": "frame_06_step_063.png",
+        "step": 63,
+        "time_s": 2.1,
+        "camera_eye": [
+          6.2,
+          0.82,
+          1.56
+        ],
+        "camera_target": [
+          1.05,
+          0.6,
+          0.1
+        ],
+        "sha256": "649ef529ebcad3e3bbf4b7d93da2717ad6d5f5433e03e120276c33958d7fc7f2"
+      },
+      {
+        "file": "frame_07_step_067.png",
+        "step": 67,
+        "time_s": 2.2333333333333334,
+        "camera_eye": [
+          6.2,
+          0.82,
+          1.56
+        ],
+        "camera_target": [
+          1.05,
+          0.6,
+          0.1
+        ],
+        "sha256": "b84bdfb7c53926ab43664d38d963afa06bf9bc15e3413ec8c087e635c69f49fa"
+      },
+      {
+        "file": "frame_08_step_070.png",
+        "step": 70,
+        "time_s": 2.3333333333333335,
+        "camera_eye": [
+          6.2,
+          0.82,
+          1.56
+        ],
+        "camera_target": [
+          1.05,
+          0.6,
+          0.1
+        ],
+        "sha256": "8843d23f531d3e5e503955da8d09b95a846542ee5ea300d2d694e5a5f1a61b5a"
+      },
+      {
+        "file": "frame_09_step_074.png",
+        "step": 74,
+        "time_s": 2.466666666666667,
+        "camera_eye": [
+          6.2,
+          0.82,
+          1.56
+        ],
+        "camera_target": [
+          1.05,
+          0.6,
+          0.1
+        ],
+        "sha256": "46db535b535c64080730fc6a94c452875722771f805abae046ee9c97251a137e"
+      },
+      {
+        "file": "frame_10_step_079.png",
+        "step": 79,
+        "time_s": 2.6333333333333333,
+        "camera_eye": [
+          6.2,
+          0.82,
+          1.56
+        ],
+        "camera_target": [
+          1.05,
+          0.6,
+          0.1
+        ],
+        "sha256": "5ad2ed48ab76d95d8c072c21307a2f43138469b9be368146a644646217d06578"
+      },
+      {
+        "file": "frame_11_step_086.png",
+        "step": 86,
+        "time_s": 2.8666666666666667,
+        "camera_eye": [
+          6.2,
+          0.82,
+          1.56
+        ],
+        "camera_target": [
+          1.05,
+          0.6,
+          0.1
+        ],
+        "sha256": "de7f0aa21b7b38996a4197324decf9d703f30dbd25f833c8b37e736960cda5f0"
+      }
+    ]
+  },
+  {
+    "motion": "backflip",
+    "capture_directory": "artifacts/screenshots/mira_wide_20261204/backflip",
+    "model": "output/mira_cmnn64_group_rms_backflip_2000_8192_seed0_20261113/int_models/model_0000001999.pt",
+    "model_sha256": "ba365917d0567c68d0a337de3cf8e0c0b86fa0c98c3f5fef3f9ddd46fc4cb339",
+    "resolution": [
+      1600,
+      950
+    ],
+    "frames": [
+      {
+        "file": "frame_00_step_001.png",
+        "step": 1,
+        "time_s": 0.03333333333333333,
+        "camera_eye": [
+          1.4966203104781477,
+          -2.6697534465116743,
+          1.446572746306367
+        ],
+        "camera_target": [
+          0.019354205578565598,
+          0.01618492603302002,
+          0.7213693857192993
+        ],
+        "sha256": "9493f8240658d0bcbf12adc7e5769dfe0cb863552919fd26dbc49e20a8dc0e83"
+      },
+      {
+        "file": "frame_01_step_015.png",
+        "step": 15,
+        "time_s": 0.5,
+        "camera_eye": [
+          1.4372875187622873,
+          -2.649696766666818,
+          1.2827967658338022
+        ],
+        "camera_target": [
+          -0.03997858613729477,
+          0.03624160587787628,
+          0.5575934052467346
+        ],
+        "sha256": "9ba3bd105fa75be0bb5e75f819c3320bbd6e4feb12cda318f7c88f5770db9cb7"
+      },
+      {
+        "file": "frame_02_step_019.png",
+        "step": 19,
+        "time_s": 0.6333333333333333,
+        "camera_eye": [
+          1.287282722078499,
+          -2.6659757711810355,
+          1.6039077296552133
+        ],
+        "camera_target": [
+          -0.18998338282108307,
+          0.019962601363658905,
+          0.8787043690681458
+        ],
+        "sha256": "6f303d69eee4167cf8e1d3a3276e9b51fdcaac3708147ce370481906d1e125eb"
+      },
+      {
+        "file": "frame_03_step_022.png",
+        "step": 22,
+        "time_s": 0.7333333333333333,
+        "camera_eye": [
+          1.1538930852043001,
+          -2.6600033485216383,
+          1.6937949314412546
+        ],
+        "camera_target": [
+          -0.323373019695282,
+          0.02593502402305603,
+          0.968591570854187
+        ],
+        "sha256": "e983522757e948978d4e70e5356739fd7a4cc5951deadca4b26e4ccc19cb6968"
+      },
+      {
+        "file": "frame_04_step_024.png",
+        "step": 24,
+        "time_s": 0.8,
+        "camera_eye": [
+          1.1418651361095278,
+          -2.6917809390348677,
+          1.7901744499501657
+        ],
+        "camera_target": [
+          -0.3354009687900543,
+          -0.00584256649017334,
+          1.0649710893630981
+        ],
+        "sha256": "5710d9cb1ed4c8704ac87748d0178578f3bad1b25bb4689894d68721e69827b9"
+      },
+      {
+        "file": "frame_05_step_026.png",
+        "step": 26,
+        "time_s": 0.8666666666666667,
+        "camera_eye": [
+          1.0525877196418612,
+          -2.700393676094461,
+          1.9018804683980417
+        ],
+        "camera_target": [
+          -0.42467838525772095,
+          -0.01445530354976654,
+          1.1766771078109741
+        ],
+        "sha256": "80e8eca07cdc21fc42e30a6ed8aa23ffaa079d5c86a407af067b183a83f164fc"
+      },
+      {
+        "file": "frame_06_step_028.png",
+        "step": 28,
+        "time_s": 0.9333333333333333,
+        "camera_eye": [
+          0.9882009942161409,
+          -2.6862992339653258,
+          1.9410525217351389
+        ],
+        "camera_target": [
+          -0.48906511068344116,
+          -0.0003608614206314087,
+          1.2158491611480713
+        ],
+        "sha256": "e14cd504fd88f1c8348f6668b4828fbe9379c85babdb1e3f9e99043c4bcc1bcf"
+      },
+      {
+        "file": "frame_07_step_030.png",
+        "step": 30,
+        "time_s": 1.0,
+        "camera_eye": [
+          0.7126646358596651,
+          -2.6464044445080046,
+          1.8093105211553049
+        ],
+        "camera_target": [
+          -0.764601469039917,
+          0.03953392803668976,
+          1.0841071605682373
+        ],
+        "sha256": "f15369eefc2a55544c0623ce24941bb1ced0c11b991735bd57ca7a597507c779"
+      },
+      {
+        "file": "frame_08_step_032.png",
+        "step": 32,
+        "time_s": 1.0666666666666667,
+        "camera_eye": [
+          0.6009555179702608,
+          -2.64101894133513,
+          1.6837266340550852
+        ],
+        "camera_target": [
+          -0.8763105869293213,
+          0.04491943120956421,
+          0.9585232734680176
+        ],
+        "sha256": "66c8795f8794b06836fb8e33f4f6642119231e6f664b651e3ebd3a7851beffc9"
+      },
+      {
+        "file": "frame_09_step_034.png",
+        "step": 34,
+        "time_s": 1.1333333333333333,
+        "camera_eye": [
+          0.6444454509841768,
+          -2.6423684202951674,
+          1.3858873501119089
+        ],
+        "camera_target": [
+          -0.8328206539154053,
+          0.04356995224952698,
+          0.6606839895248413
+        ],
+        "sha256": "aeb37d53425c730fe56892479f198e5a784ff86885b960d27d90be5612467d22"
+      },
+      {
+        "file": "frame_10_step_037.png",
+        "step": 37,
+        "time_s": 1.2333333333333334,
+        "camera_eye": [
+          0.5835227090942232,
+          -2.6226868324798827,
+          1.1547601774033975
+        ],
+        "camera_target": [
+          -0.8937433958053589,
+          0.0632515400648117,
+          0.42955681681632996
+        ],
+        "sha256": "d1878e8a568a920e8307b8b11c26b0e70689c0c2c310fc581ab9936c5bfbfd4c"
+      },
+      {
+        "file": "frame_11_step_054.png",
+        "step": 54,
+        "time_s": 1.8,
+        "camera_eye": [
+          0.4524518568145601,
+          -2.659315481118608,
+          1.4363533511456918
+        ],
+        "camera_target": [
+          -1.024814248085022,
+          0.026622891426086426,
+          0.7111499905586243
+        ],
+        "sha256": "a38250487b6b80846172bd3c786ece785fa6129279afa07f797a8d8e227ceeb6"
+      }
+    ]
+  }
+]

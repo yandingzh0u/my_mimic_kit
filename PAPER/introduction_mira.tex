@@ -1,0 +1,77 @@
+\section{Introduction}
+\label{sec:introduction}
+
+Reproducing complex human reference motions on a simulated humanoid is a
+central problem in robotics and character animation. With reinforcement
+learning, control policies can replicate diverse dynamic skills ranging
+from everyday locomotion to agile acrobatics, yet their performance
+depends heavily on reward design. Motion tracking is inherently a
+multi-objective optimization problem in which the character must
+coordinate root trajectories, whole-body poses, and velocities while
+obeying dynamics and contact constraints. Conventional methods such as
+DeepMimic~\cite{peng2018deepmimic} construct separate exponential
+tracking terms for each physical quantity and combine them linearly
+using manually chosen weights and decay scales. Because such handcrafted
+rewards are sensitive to parameter choices, transferring them across
+skills with distinct dynamics often requires laborious trial and error.
+
+To reduce manual reward engineering, adversarial imitation learning uses
+a discriminator to learn a reward directly from data.
+Distribution-matching approaches such as AMP~\cite{peng2021amp}
+distinguish short state transitions from a reference motion corpus to
+produce natural, life-like styles, without enforcing frame-by-frame
+alignment to a specific reference clip. For precise synchronized motion
+tracking, differential adversarial methods such as
+ADD~\cite{zhang2025add} feed the difference between policy and reference
+states to a discriminator with the zero difference as the positive
+sample, allowing the discriminator to dynamically learn nonlinear
+multi-objective aggregations without manually specified per-term weights
+and achieving high-fidelity tracking.
+
+In synchronized motion tracking, the imitation reward acts as a scoring
+function over tracking deviations. A well-structured tracking reward
+naturally favors several desirable properties, including balanced scales
+across heterogeneous error types, monotonic ordering so that reducing
+any tracking error does not decrease the reward, and smooth, stable
+sensitivity as errors vary. Incorporating these structural properties
+directly into the design of an adversarial reward network provides a
+principled way to further enhance tracking accuracy and stability while
+preserving data-driven adaptive trade-offs.
+
+To this end, we present \emph{Monotonic Imitation Rewards via Adversarial
+Learning} (MIRA, Fig.~\ref{fig:pipeline}). MIRA encodes deviations
+between the current state and the synchronized reference state as
+scale-balanced nonnegative physical errors, and employs a monotone,
+globally $1$-Lipschitz discriminator constructed with nonnegative
+weights and diagonal normalization~\cite{runje2023constrained,araujo2023unified}
+to produce the imitation reward. By construction, reducing tracking
+errors never lowers the reward and reward variations remain smoothly
+bounded across error ranges, while the discriminator adaptively learns
+trade-offs among tracking objectives as the policy improves.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figures/mira_pipeline_reference.pdf}
+\caption{MIRA overview. Normalized physical errors and the zero-error
+positive sample train a monotone, Lipschitz-constrained discriminator.
+The imitation reward guides PPO policy updates in simulation.}
+\label{fig:pipeline}
+\end{figure*}
+
+The main contributions of this paper are threefold.
+\begin{enumerate}
+\setlength{\itemsep}{2pt}
+\item We formulate an adversarial imitation reward over scale-balanced
+nonnegative physical errors so that heterogeneous tracking objectives
+such as position, orientation, and velocity lie on comparable scales in
+the discriminator input.
+\item We design a monotone, globally $1$-Lipschitz discriminator using
+nonnegative weights and diagonal normalization, ensuring error
+monotonicity and smooth reward sensitivity by construction while
+enabling data-driven adaptive multi-objective trade-offs.
+\item We conduct systematic evaluations on diverse simulated humanoid
+tasks spanning object interaction, complex terrain traversal, and agile
+acrobatics, showing that MIRA outperforms existing handcrafted and
+adversarial imitation methods in tracking accuracy, pose precision, and
+motion quality.
+\end{enumerate}

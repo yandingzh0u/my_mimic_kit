@@ -33,7 +33,9 @@ INTERACTION_VIEWS = {
                          'prop_color': (.84, .55, .12)},
 }
 TERRAIN_VIEWS = {
-    'drop_turn3329': {'eye': (4.0, -3.3, 2.40), 'target': (.92, .59, .24)},
+    # Look across the descending path from the landing side. The eye stays
+    # close to the upper deck, so the lower deck remains visible after landing.
+    'drop_turn3329': {'eye': (6.20, .82, 1.56), 'target': (1.05, .60, .10)},
 }
 
 
@@ -50,9 +52,13 @@ def main():
     p.add_argument('--steps', type=int, nargs='+', help='Capture specific control steps')
     p.add_argument('--current-run', action='store_true',
                    help='Use model.pt and the run config with current asset paths')
-    p.add_argument('--resolution', type=int, default=800)
+    p.add_argument('--resolution', type=int, nargs='+', default=[800],
+                   help='Width and optional height of the simulator camera')
     p.add_argument('--preview', action='store_true')
     args = p.parse_args()
+    if len(args.resolution) > 2 or min(args.resolution) <= 0:
+        p.error('--resolution takes one or two positive integers')
+    resolution = tuple(args.resolution if len(args.resolution) == 2 else args.resolution * 2)
     run, out = resolve_relocated_path(args.run_dir.absolute()), args.out_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
     model = run / ('model.pt' if args.current_run else f'int_models/model_{args.updates - 1:010d}.pt')
@@ -103,7 +109,8 @@ def main():
     import omni.replicator.core as rep
     from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
     stage = omni.usd.get_context().get_stage()
-    def bind_visual_material(root, name, color):
+
+    def make_material(name, color):
         path = f'/World/{name}'
         material = UsdShade.Material.Define(stage, path)
         shader = UsdShade.Shader.Define(stage, path + '/Shader')
@@ -111,12 +118,90 @@ def main():
         shader.CreateInput('diffuseColor', Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*color))
         shader.CreateInput('roughness', Sdf.ValueTypeNames.Float).Set(.82)
         material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), 'surface')
+        return material
+
+    def bind_visual_material(root, name, color):
+        material = make_material(name, color)
         for prim in Usd.PrimRange(stage.GetPrimAtPath(root)):
             if prim.IsA(UsdGeom.Gprim):
                 UsdShade.MaterialBindingAPI.Apply(prim).Bind(material)
 
     # The default visual bindings leave the physics materials untouched.
-    bind_visual_material('/World/ground', 'PaperFloorMaterial', (.72, .75, .79))
+    terrain_style = motion in ('drop_turn3329', 'platform20')
+    if terrain_style:
+        mesh = UsdGeom.Mesh.Get(stage, '/World/ground')
+        vertices = np.asarray(mesh.GetPointsAttr().Get())
+        triangles = np.asarray(mesh.GetFaceVertexIndicesAttr().Get()).reshape(-1, 3)
+        corner = vertices[triangles]
+        normals = np.cross(corner[:, 1] - corner[:, 0], corner[:, 2] - corner[:, 0])
+        normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-10)
+        top = np.abs(normals[:, 2]) > .7
+        heights = corner[:, :, 2].mean(axis=1)
+        # Linear RGB calibrated for Omniverse RTX tonemapping: warm sandstone
+        # raised deck, cool light-gray lower floor, deep slate-blue risers.
+        lower = top & (heights < heights[top].max() - .05)
+        mesh.CreateDoubleSidedAttr(True)
+        surfaces = UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim())
+        riser_material = make_material('PaperTerrainRiser', (.10, .15, .23))
+        for name, mask, mat in (
+            ('PaperTerrainDeck', top & ~lower, make_material('PaperTerrainDeck', (.44, .30, .18))),
+            ('PaperTerrainLower', lower, make_material('PaperTerrainLower', (.44, .48, .53))),
+            ('PaperTerrainRiser', ~top, riser_material),
+        ):
+            subset = surfaces.CreateMaterialBindSubset(name, np.flatnonzero(mask).tolist())
+            UsdShade.MaterialBindingAPI.Apply(subset.GetPrim()).Bind(mat)
+        surfaces.SetMaterialBindSubsetsFamilyType(UsdGeom.Tokens.partition)
+
+        # Render-only crease cylinders and closed boundary skirt (no hollow paper edges).
+        edge_faces = {}
+        for i, face in enumerate(triangles):
+            for a, b in zip(face, np.roll(face, -1)):
+                edge_faces.setdefault(tuple(sorted((a, b))), []).append(i)
+        z_floor = float(vertices[:, 2].min()) - 0.15
+        skirt_pts, skirt_counts, skirt_idx = [], [], []
+        for (a, b), faces in edge_faces.items():
+            if len(faces) == 1:
+                va, vb = vertices[a], vertices[b]
+                if max(va[2], vb[2]) > z_floor + 0.05:
+                    base = len(skirt_pts)
+                    skirt_pts.extend([
+                        tuple(float(x) for x in va),
+                        tuple(float(x) for x in vb),
+                        (float(vb[0]), float(vb[1]), z_floor),
+                        (float(va[0]), float(va[1]), z_floor),
+                    ])
+                    skirt_counts.append(4)
+                    skirt_idx.extend([base, base + 1, base + 2, base + 3])
+        if skirt_pts:
+            skirt = UsdGeom.Mesh.Define(stage, '/World/PaperTerrainSkirt')
+            skirt.CreatePointsAttr(skirt_pts)
+            skirt.CreateFaceVertexCountsAttr(skirt_counts)
+            skirt.CreateFaceVertexIndicesAttr(skirt_idx)
+            skirt.CreateSubdivisionSchemeAttr('none')
+            skirt.CreateDoubleSidedAttr(True)
+            UsdShade.MaterialBindingAPI.Apply(skirt.GetPrim()).Bind(riser_material)
+
+        edge_material = make_material('PaperTerrainEdge', (.03, .04, .06))
+        for i, ((a, b), faces) in enumerate(edge_faces.items()):
+            if not any(abs(np.dot(normals[j], normals[k])) < .866
+                       for j in faces for k in faces if j < k):
+                continue
+            start, end = vertices[a], vertices[b]
+            length = float(np.linalg.norm(end - start))
+            if length < 1e-6:
+                continue
+            edge = UsdGeom.Cylinder.Define(stage, f'/World/PaperTerrainEdges/edge_{i}')
+            edge.CreateHeightAttr(length)
+            edge.CreateRadiusAttr(.011)
+            edge.AddTranslateOp().Set(Gf.Vec3d(*((start + end) / 2).tolist()))
+            edge.AddOrientOp().Set(Gf.Quatf(
+                Gf.Rotation(Gf.Vec3d(0, 0, 1), Gf.Vec3d(*((end - start) / length).tolist())).GetQuat()
+            ))
+            UsdShade.MaterialBindingAPI.Apply(edge.GetPrim()).Bind(edge_material)
+        primary_light = stage.GetPrimAtPath('/World/Light/distant_light_xform/distant_light')
+        primary_light.GetAttribute('inputs:angle').Set(4.0)
+    else:
+        bind_visual_material('/World/ground', 'PaperFloorMaterial', (.72, .75, .79))
     camera = INTERACTION_VIEWS.get(motion, TERRAIN_VIEWS.get(motion))
     prop_id = getattr(env, '_box_id', getattr(env, '_ball_id', None)) if camera else None
     if prop_id is not None and 'prop_color' in camera:
@@ -143,7 +228,6 @@ def main():
         bind_visual_material('/World/PaperGoalPole', 'PaperFlagPoleColor', (.17, .18, .20))
         bind_visual_material('/World/PaperGoalFlag', 'PaperFlagColor', (.75, .018, .022))
 
-    resolution = (args.resolution, args.resolution)
     product = rep.create.render_product('/OmniverseKit_Persp', resolution)
     annot = rep.AnnotatorRegistry.get_annotator('rgb', device='cpu')
     annot.attach([product])
@@ -168,11 +252,11 @@ def main():
         'roll': np.array([.65, -1.0, .4]),
         'getup_facedown': np.array([.65, -1.0, .35]),
         'spinkick': np.array([.65, -1.0, .3]),
-        'platform20': np.array([.72, -1., .55]),
+        'platform20': np.array([.85, -1.0, .42]),
     }
     distances = {'backflip': 3.15, 'climb': 3.8, 'crawl': 2.5,
                  'roll': 2.5, 'getup_facedown': 2.7, 'spinkick': 2.9,
-                 'platform20': 3.4}
+                 'platform20': 3.75}
     frames, times = [], []
     poses = []
     # No redundant automatic video recording; selected captures below are RGB.
@@ -189,7 +273,9 @@ def main():
             if motion == 'climb':
                 target[2] = max(.9, target[2])
             elif motion == 'platform20':
-                target[2] -= .14
+                # Keep some of the same platform in view for successive
+                # frames while tracking the runner's wider trajectory.
+                target = .70 * target + .30 * np.array([2.65, 2.4, .62])
             direction = directions[motion]
             eye = target + direction / np.linalg.norm(direction) * distances[motion]
         engine.set_camera_pose(eye, target)
@@ -241,7 +327,9 @@ def main():
                 'actual_policy_rollout': True, 'deterministic_mean_action': True,
                 'training_seed': 0, 'rollout_seed': 0, 'num_envs': 1,
                 'reference_start': True, 'automatic_reset': False,
-                'visual_changes': 'teal body, neutral floor, camera pose, and prop color where specified',
+                'visual_changes': ('teal body, camera pose, and render-only terrain colors and creases'
+                                   if terrain_style else
+                                   'teal body, neutral floor, camera pose, and prop color where specified'),
                 'resolution': list(resolution), 'dt': dt, 'requested_steps': horizon,
                 'executed_steps': len(times), 'done_flag': done_value, 'frames': frames}
     if flag_xy is not None:

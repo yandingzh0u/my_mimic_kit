@@ -152,38 +152,40 @@ def plot_backflip_intervals(data, output=FIGURES / "mira_main_ablation_intervals
 
 def plot_ablation_bars(data, output=FIGURES / "mira_appendix_ablation_bars.pdf"):
     keys = ("signed", "no_sqrt", "no_b")
-    window = "26"
+    windows = {"signed": "60", "no_sqrt": "60", "no_b": "26"}
     y = np.arange(len(METRICS))
     with plt.rc_context({"font.family": "DejaVu Sans", "pdf.fonttype": 42}):
-        fig, ax = plt.subplots(figsize=(7.10, 3.40))
-        fig.subplots_adjust(left=.23, right=.98, bottom=.16, top=.845)
-        fig.legend(handles=[Patch(facecolor=VARIANTS[key][1], alpha=.86, label=VARIANTS[key][0])
-                            for key in keys],
-                   loc="upper center", bbox_to_anchor=(.57, .981), ncol=3, frameon=False,
-                   fontsize=9, columnspacing=1.4, handlelength=1.35, handletextpad=.50)
+        fig, ax = plt.subplots(figsize=(4.25, 4.10))
+        fig.subplots_adjust(left=.30, right=.975, bottom=.125, top=.825)
+        labels = ("Signed (60 steps)", r"No $\sqrt{d_g}$ (60 steps)", "No diagonal (26 steps)")
+        fig.legend(handles=[Patch(facecolor=VARIANTS[key][1], alpha=.86, label=label)
+                            for key, label in zip(keys, labels)],
+                   loc="upper left", bbox_to_anchor=(.274, 1.002), frameon=False,
+                   fontsize=7.9, handlelength=1.2, handletextpad=.48, labelspacing=.28)
         _axes(ax)
         ax.grid(axis="y", visible=False)
         ax.grid(axis="x", color=GRID, linewidth=.55)
         ax.axvline(0, color="#728088", linewidth=.8, zorder=2)
-        ax.set(xticks=(-20, 0, 20, 40, 60, 80), xlim=(-28, 88), ylim=(6.52, -.52))
+        ax.set(xticks=(0, 20, 40, 60, 80), xlim=(0, 98), ylim=(6.58, -.58))
         ax.xaxis.set_major_formatter(PercentFormatter(100, decimals=0))
         for sep in y[:-1] + .5:
             ax.axhline(sep, color=GRID, linewidth=.45, zorder=0)
-        base = np.asarray(data["mira"]["windows"][window])
-        height = .224
+        height = .275
         for offset, key in zip((-height, 0, height), keys):
+            window = windows[key]
+            base = np.asarray(data["mira"]["windows"][window])
             variant = np.asarray(data[key]["windows"][window])
             reduction = 100 * (1 - base / variant)
             color = VARIANTS[key][1]
-            ax.barh(y + offset, reduction, height=height * .82, color=color, alpha=.86, zorder=3)
+            ax.barh(y + offset, reduction, height=height * .76, color=color, alpha=.86, zorder=3)
             for row, gain in zip(y + offset, reduction):
-                ax.text(gain + (1.0 if gain >= 0 else -1.0), row, f"{gain:+.1f}",
-                        color=INK, fontsize=7.9, va="center", ha="left" if gain >= 0 else "right")
+                ax.text(gain + (1.2 if gain >= 0 else -1.2), row, f"{gain:+.1f}%",
+                        color=INK, fontsize=6.4, va="center", ha="left" if gain >= 0 else "right")
         ax.set_yticks(y, METRICS)
-        ax.tick_params(axis="y", labelsize=8.6)
-        fig.supxlabel("MIRA error reduction relative to each variant (%)", x=.60, y=.04,
-                      fontsize=9, color=INK)
-        _save(fig, output, "Backflip error reductions on the shared 26-step window")
+        ax.tick_params(axis="y", labelsize=7.6)
+        fig.supxlabel("MIRA error reduction relative to each variant (%)", x=.64, y=.035,
+                      fontsize=7.9, color=INK)
+        _save(fig, output, "Backflip error reductions on pairwise matched windows")
 
 
 def main():

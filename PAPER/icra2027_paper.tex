@@ -6,7 +6,7 @@
 \documentclass[letterpaper, 10pt, conference]{ieeeconf}
 \IEEEoverridecommandlockouts
 \overrideIEEEmargins
-\usepackage{amsmath,amssymb,booktabs,multirow,graphicx,xcolor,cite,url,microtype,newtxtext,newtxmath,algorithm,algorithmic,dblfloatfix,placeins,flushend}
+\usepackage{amsmath,amssymb,booktabs,multirow,graphicx,xcolor,cite,url,microtype,newtxtext,newtxmath,algorithm,algorithmic,dblfloatfix,placeins}
 \ifdefined\XeTeXversion
   \AtBeginDocument{\special{pdf:put @catalog << /PageLayout /OneColumn /PageMode /UseNone >>}}
 \else
@@ -21,11 +21,11 @@
 \setcounter{topnumber}{3}
 \setcounter{dbltopnumber}{3}
 \setcounter{totalnumber}{4}
-\renewcommand{\topfraction}{0.9}
-\renewcommand{\dbltopfraction}{0.9}
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\dbltopfraction}{0.92}
 \renewcommand{\textfraction}{0.05}
-\renewcommand{\floatpagefraction}{0.85}
-\renewcommand{\dblfloatpagefraction}{0.85}
+\renewcommand{\floatpagefraction}{0.65}
+\renewcommand{\dblfloatpagefraction}{0.65}
 \setlength{\dblfloatsep}{9pt plus 1pt minus 1pt}
 \makeatletter
 \setlength{\@fptop}{0pt}
@@ -40,6 +40,11 @@
 
 \title{\LARGE \bf MIRA: Monotonic Imitation Rewards via Adversarial Learning}
 \author{Anonymous Authors}
+\IEEEaftertitletext{%
+  \vspace{-0.75\baselineskip}%
+  \noindent\includegraphics[width=\textwidth]{figures/mira_teaser.pdf}%
+  \endgraf\vspace{0.4\baselineskip}%
+}
 
 \begin{document}
 \maketitle
@@ -47,133 +52,24 @@
 \pagestyle{empty}
 
 \begin{abstract}
-Humanoid motion imitation requires jointly considering multiple tracking
+Humanoid motion imitation requires jointly balancing multiple tracking
 objectives, including position, orientation, and velocity. Conventional
 reward functions rely on manually designed weights and scales, often
-requiring repeated tuning for different motions. This paper presents MIRA,
-a monotonic imitation reward method based on adversarial learning. MIRA
-represents deviations between the current state and a synchronized reference
-state as nonnegative physical errors. It constructs a monotone discriminator
-using nonnegative weights and learnable diagonal normalization to adaptively
-learn trade-offs among different errors while ensuring that reducing errors
-cannot decrease the reward. Across five matched simulator evaluations,
-MIRA reduces the seven mean tracking errors by $4.2\%$--$38.9\%$
-relative to the best baseline for each metric. It satisfies three
-simultaneous pose tolerances in $82.3\%$ of frames, $16.0$
-percentage points above the best baseline, with a unified reward
-configuration.
+requiring repeated tuning across different motions. This paper presents
+MIRA, a monotonic imitation reward method based on adversarial learning.
+MIRA represents deviations between the current state and a synchronized
+reference state as nonnegative physical errors, and constructs a monotone,
+globally $1$-Lipschitz discriminator using nonnegative weights and
+diagonal normalization to adaptively learn trade-offs among different
+errors while ensuring that reducing errors never decreases the reward.
+Experimental results across diverse simulated humanoid motions demonstrate
+that MIRA achieves accurate and stable motion tracking, outperforming
+existing methods in both tracking accuracy and motion quality.
 \end{abstract}
 
-\section{Introduction}
-Physics-based motion imitation requires a humanoid to track position,
-orientation, and velocity while obeying dynamics and contact constraints.
-These objectives have different units and can compete. Conventional
-rewards combine them using manually selected weights and scales that may
-need retuning with a change of motion.
-
-Adversarial imitation offers a way to reduce manual reward design.
-Instead of declaring in advance how many meters of root-position error
-are worth how many radians of rotation error, a discriminator learns a
-unified imitation signal directly from data. AMP and related methods
-learn rewards that describe motion style and plausibility by
-discriminating whether short state transitions come from the reference
-distribution \cite{peng2021amp}. For motion tracking that must strictly
-follow a synchronized reference trajectory, ADD further feeds the
-reference--policy state differential to the discriminator and asks
-whether it is close to the ideal zero differential \cite{zhang2025add}.
-The aggregation among tracking objectives can then be learned by the
-discriminator instead of specifying component-wise weights and scales by
-hand.
-
-Differential classification alone neither orders nonzero errors by
-physical tracking quality nor bounds score sensitivity. A smaller
-difference in a rotation representation, for example, can correspond to
-a larger angular error. MIRA addresses both problems by learning on
-componentwise physical errors with normalized group scales. Its
-nonnegative weights and monotone activations preserve the ordering of
-physical errors, while learnable diagonal normalization bounds the
-sensitivity to those errors without a gradient penalty
-\cite{runje2023constrained,araujo2023unified}. The six-motion benchmark
-covers acrobatics, object interactions, and changes in terrain height.
-The Backflip ablations isolate the effects of the weight signs,
-group dimension scaling, and diagonal normalization.
-
-\begin{figure*}[!t]
-\centering
-\includegraphics[width=\textwidth]{figures/mira_pipeline_reference.pdf}
-\caption{MIRA overview. Normalized physical errors and the zero-error
-positive sample train a monotone, Lipschitz-constrained discriminator.
-The imitation reward guides PPO policy updates in simulation.}
-\label{fig:pipeline}
-\end{figure*}
-
-\section{Related Work}
-\textbf{Physics-based motion tracking and learned imitation objectives.}
-DeepMimic combines pose, velocity, root, and end-effector tracking terms
-for physics-based skills \cite{peng2018deepmimic}; subsequent work
-improves scalability and motion coverage through architectures,
-representations, and data \cite{luo2023phc,tessler2023maskedmimic}.
-Adversarial imitation provides a learned alternative to a manually
-written reward: GAIL matches expert and policy occupancies
-\cite{ho2016gail}, while AMP learns a motion prior by discriminating
-short state transitions \cite{peng2021amp}. ADD addresses
-reference-conditioned tracking by presenting the reference--policy
-differential to an adversarial discriminator and learning a nonlinear
-aggregation of tracking objectives without component-wise reward weights
-\cite{zhang2025add}.
-
-\textbf{Multi-objective learning and objective aggregation.} Competing
-objectives are commonly combined by weighted scalarization, Pareto
-optimization, or adaptive loss weighting
-\cite{sener2018multitask,kendall2018multi}. These approaches differ in
-whether preferences are specified explicitly or adapted from objective
-statistics. In differential adversarial tracking, the discriminator
-instead learns this aggregation from the joint residual distribution.
-
-\textbf{Monotone and Lipschitz neural networks.} Constrained monotone
-networks use nonnegative weights and suitable activation functions to
-preserve componentwise input order \cite{runje2023constrained}. This
-property depends on what the input coordinates mean; it must be imposed
-on physical error magnitudes rather than arbitrary signed state features.
-Gradient penalties and spectral normalization control the sensitivity of
-adversarial critics \cite{gulrajani2017improved,miyato2018spectral}.
-Algebraic constructions also provide Lipschitz bounds through diagonal
-matrix constraints \cite{araujo2023unified}. MIRA uses the positive linear
-construction from this framework within a monotone discriminator. The
-underlying network constructions are prior work; our formulation applies
-their joint constraints to physical-error adversarial motion rewards.
-
-\section{Background}
-\subsection{Reference-Conditioned Motion Tracking}
-The policy tracks a synchronized reference trajectory while acting in
-a physics simulator. Let $s_t$ be the simulated state, $\hat{s}_t$ its
-reference, and $\phi_i(s)$ the $i$-th physical quantity of interest.
-
-\subsection{Handcrafted Objective Scalarization}
-Traditional methods partition the tracking quantities into $G$ objective
-groups and assign a separate weight and error scale to each group. A
-representative handcrafted reward is
-\begin{equation}
-r_t^{\mathrm{hand}}
-=\sum_{g=1}^{G} w_g
-\exp\!\Bigl[-\alpha_g
-\bigl\|\phi_g(\hat{s}_t)-\phi_g(s_t)\bigr\|_2^2\Bigr],
-\label{eq:hand}
-\end{equation}
-where $\phi_g$ extracts the quantities in group $g$, and $w_g$ and
-$\alpha_g$ specify its weight and scale before training
-\cite{peng2018deepmimic}. A learned reward instead estimates the
-aggregation from the errors observed during training.
-
-\subsection{Differential Adversarial Objectives}
-\label{sec:learned}
-
-ADD~\cite{zhang2025add} uses the signed differential between
-synchronized reference and policy features. It labels zero as the ideal
-differential and trains a discriminator to separate it from
-differentials encountered by the policy. Higher discriminator scores
-produce higher imitation rewards, allowing the model to learn the
-relative importance of the tracking objectives.
+\input{introduction_mira.tex}
+\input{related_work_mira.tex}
+\input{background_mira.tex}
 
 \section{MIRA: Monotonic Imitation Rewards via Adversarial Learning}
 \label{sec:mira}
@@ -230,18 +126,17 @@ r_t=-\log\!\bigl(1-D_\theta(\mathbf{z}_t)\bigr).
 \label{eq:reward}
 \end{equation}
 During training, we alternate between updating the discriminator
-according to $\mathcal{L}_D$ and updating the policy through PPO with
-$r_t$ as its reward.
+according to $\mathcal{L}_D$ and updating the policy through
+PPO~\cite{schulman2017ppo} with $r_t$ as its reward.
 
 However, directly using an unconstrained neural network to solve the
 game with a single positive sample leads to two forms of degeneracy.
 First, because the only positive sample is the single point
-$\mathbf{0}$, an unconstrained discriminator can, in principle,
-minimize its classification loss simply by assigning a high score at
-zero and scores close to zero for all nonzero errors. In this case,
-its output drops sharply as soon as the input deviates slightly from
-zero. Nonzero errors of different magnitudes then receive nearly
-identical low rewards, making it impossible to distinguish better
+$\mathbf{0}$, an unconstrained discriminator can drive its weights to
+large magnitudes to separate $\mathbf{0}$ from every nonzero error,
+causing its output to collapse rapidly toward zero even at small
+deviations. Nonzero errors of different magnitudes then fall into the
+flat low-reward tail, making it difficult to distinguish better
 tracking from worse tracking. Second, the classification objective
 only requires separating zero error from policy errors and does not
 constrain the relative scores of nonzero errors. Thus, even if one
@@ -331,7 +226,9 @@ groups containing multiple rigid bodies or joints, we retain a
 separate error component for each rigid body and joint. This lets
 deviations of individual key limbs appear directly in the input
 and lets the discriminator assign different weights to different
-rigid bodies or joints.
+rigid bodies or joints. (The discriminator receives the $14$ non-root
+bodies directly, while standard benchmark evaluation reports the
+$15$-body average as detailed in Appendix~\ref{app:protocol}.)
 
 However, feeding $\mathbf{e}_t$ directly to the discriminator creates
 two imbalances. First, position, rotation, and velocity have
@@ -380,8 +277,8 @@ $P=V^{\odot 2}$. With convex activations such as $\operatorname{ReLU}$
 or $\operatorname{ELU}$ in the hidden layers and nonnegative weights,
 the network can represent only convex functions and cannot slow
 its growth or saturate at large errors. We therefore use MixedELU,
-a monotonically increasing and $1$-Lipschitz mixed activation,
-in the hidden layers~\cite{runje2023constrained}.
+a monotonically increasing mixed activation combining convex and concave
+branches, in the hidden layers~\cite{runje2023constrained}.
 
 However, constraining only the weights to be nonnegative and the
 activations to be monotone does not limit the weight magnitudes.
@@ -455,8 +352,8 @@ $r(\mathbf{z})=-\log\bigl(1-D_\theta(\mathbf{z})\bigr)$ gives
 \end{aligned}
 \end{equation}
 Since the effective weights of every layer of $f_\theta$ satisfy
-$W\geq 0$ and $\|W\|_2\leq 1$, and the hidden activations are
-monotonically increasing and $1$-Lipschitz, the chain rule gives
+$W\geq 0$ and $\|W\|_2\leq 1$, and MixedELU is monotonically increasing
+and $1$-Lipschitz~\cite{runje2023constrained}, the chain rule gives
 $\nabla_{\mathbf{z}}f_\theta(\mathbf{z})\geq 0$ and
 $\|\nabla_{\mathbf{z}}f_\theta(\mathbf{z})\|_2\leq 1$.
 Together with $D_\theta(\mathbf{z})\in(0,1)$, this immediately yields
@@ -467,18 +364,68 @@ nonincreasing and globally $1$-Lipschitz on
 $\mathbb{R}_{\geq0}^{d}$, and it attains its global maximum at
 $\mathbf{z}=\mathbf{0}$.
 
+\input{training_mira.tex}
 \input{experiments_mira.tex}
 
-\section{Conclusion}
-MIRA learns an imitation reward from nonnegative physical tracking errors.
-The discriminator preserves componentwise error order, and diagonal
-normalization bounds reward sensitivity without a gradient penalty.
-MIRA gives the lowest mean tracking and root acceleration errors
-across five matched motions, with higher pose precision and lower
-late-window root position error. Shared-replay tests show that
-diagonal normalization preserves reward differences on the Backflip
-inputs. The policy comparisons use one training seed per configuration.
+\FloatBarrier
+\begin{figure*}[!t]
+\centering
+\begin{minipage}[t]{.54\textwidth}
+\vspace{0pt}
+\centering
+\includegraphics[width=\linewidth]{figures/mira_appendix_ablation_bars.pdf}
+\caption{Backflip error reduction for MIRA relative to each structural
+ablation on pairwise matched windows.}
+\label{fig:app_ablation_effects}
+\end{minipage}\hfill
+\begin{minipage}[t]{.425\textwidth}
+\vspace{0pt}
+\centering
+\includegraphics[width=\linewidth]{figures/mira_main_sensitivity.pdf}
+\caption{Sensitivity on shared Backflip replay. Curves and bands show
+medians and interquartile ranges; $\alpha=1$ is the recorded input.
+Paired reward drops are shown with the trained offsets and after
+aligning the zero-error outputs.}
+\label{fig:main_reward_contrast}
+\end{minipage}
+\end{figure*}
 
+\section{Discussion and Limitations}
+\label{sec:limitations}
+MIRA guarantees componentwise monotonicity and a global $1$-Lipschitz
+bound in dimension-balanced physical error space, ensuring that reducing
+any subset of errors without worsening others can never lower the reward
+while leaving cross-objective trade-offs to be learned from rollout data.
+Our Backflip ablations and shared-replay sensitivity probes confirm that
+the three structural ingredients play distinct, complementary roles:
+nonnegative weights preserve error ordering, $\sqrt{d_g}$ scaling
+prevents high-dimensional limb and joint groups from drowning out
+low-dimensional root pose errors, and closed-form diagonal normalization
+prevents discriminator saturation and preserves strong reward contrast
+across tracking states.
+
+Our current evaluation trains one policy per reference motion in
+simulation with a fixed training seed per configuration and evaluates
+robustness under unseen pelvis force impulses
+(Appendix~\ref{app:root_pushes}). Extending MIRA's monotone adversarial
+reward to multi-motion generalist controllers, multi-seed scaling
+studies, richer environmental perturbations (such as contact friction
+and mass variations), and sim-to-real transfer onto physical humanoid
+hardware are promising directions for future work.
+
+\newpage
+\section{Conclusion}
+MIRA learns a synchronized imitation reward directly from nonnegative
+physical errors while guaranteeing componentwise error monotonicity and
+bounded sensitivity by construction. Across five matched humanoid
+motions, MIRA achieves the lowest mean tracking error on all seven
+standard metrics, raises simultaneous pose precision from $66.3\%$ to
+$82.3\%$, improves all four motion-quality measures, and retains the
+lowest post-pulse error across all tested perturbation magnitudes.
+Backflip ablations and shared-replay probes further verify how each
+architectural component stabilizes reward contrast and tracking accuracy.
+
+\clearpage
 \footnotesize
 \begin{thebibliography}{99}
 \setlength{\itemsep}{0pt}
@@ -520,10 +467,6 @@ neural networks,'' in \emph{Proc. ICLR}, 2023.
 \bibitem{prach2022almost}
 B.~Prach and C.~H. Lampert, \textquotedblleft Almost-orthogonal layers for efficient
 general-purpose Lipschitz networks,\textquotedblright{} in \emph{Proc. ECCV}, 2022.
-\bibitem{karras2020ada}
-T.~Karras \textit{et al.}, ``Training generative adversarial networks with
-limited data,'' in \emph{Advances in Neural Information Processing
-Systems}, 2020.
 \bibitem{sener2018multitask}
 O.~Sener and V.~Koltun, ``Multi-task learning as multi-objective
 optimization,'' in \emph{Advances in Neural Information Processing Systems},
@@ -557,6 +500,7 @@ in \emph{Proc. ICCV}, 2023.
 \bibitem{he2024omnih2o}
 T.~He \textit{et al.}, \textquotedblleft OmniH2O: Universal and dexterous human-to-humanoid
 whole-body teleoperation and learning,\textquotedblright{} arXiv:2406.08858, 2024.
+\input{expanded_references.tex}
 \end{thebibliography}
 
 \clearpage

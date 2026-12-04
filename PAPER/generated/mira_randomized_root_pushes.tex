@@ -1,0 +1,23 @@
+% Generated from PAPER/results/mira_randomized_root_pushes.json in mm / deg.
+\begin{apptable}
+\centering\footnotesize
+\caption{Mean post-pulse tracking errors in the first $0.5$ s after random horizontal pelvis pushes
+($100$--$250$ N), averaged equally across four motions and all four nonzero force levels.
+Changes are relative to the lowest baseline error in each column.}
+\label{tab:randomized_root_pushes}
+\renewcommand{\arraystretch}{1.14}\setlength{\tabcolsep}{3.0pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l*{7}{r}@{}}
+\toprule
+& \multicolumn{2}{c}{Root pose} & \multicolumn{2}{c}{Body pose} & \multicolumn{3}{c}{Velocity error} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-8}
+Method & Pos. [mm] & Rot. [$^\circ$] & Pos. [mm] & Rot. [$^\circ$] & Joint [rad/s] & Root [m/s] & Ang. [rad/s] \\
+\midrule
+AMP & 119.45 & 5.64 & 35.61 & 8.07 & 0.725 & 0.195 & 0.390 \\
+DeepMimic & 99.13 & 5.89 & 34.06 & 8.70 & 0.723 & 0.179 & 0.359 \\
+ADD & 105.19 & 3.52 & 30.14 & 6.54 & 0.672 & 0.185 & 0.334 \\
+MIRA & \textbf{92.64} & \textbf{3.02} & \textbf{27.73} & \textbf{6.22} & \textbf{0.635} & \textbf{0.162} & \textbf{0.288} \\
+\midrule
+\textbf{Change vs. best} & \colorbox{MiraGainBg}{\textbf{\(-6.5\%\)}} & \colorbox{MiraGainBg}{\textbf{\(-14.2\%\)}} & \colorbox{MiraGainBg}{\textbf{\(-8.0\%\)}} & \colorbox{MiraGainBg}{\textbf{\(-5.0\%\)}} & \colorbox{MiraGainBg}{\textbf{\(-5.5\%\)}} & \colorbox{MiraGainBg}{\textbf{\(-9.4\%\)}} & \colorbox{MiraGainBg}{\textbf{\(-13.6\%\)}} \\
+\bottomrule
+\end{tabular*}
+\end{apptable}

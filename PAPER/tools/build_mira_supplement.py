@@ -170,32 +170,32 @@ def read_ablations():
 
 
 def ablation_table(ablations, *, full):
-    """Compare every variant on the same frames; show rollout length separately."""
+    """Rank variants only against MIRA over the same evaluation window."""
     selected = tuple(range(len(ABLATION_METRICS))) if full else (1, 2, 3, 4, 6)
     metrics = [ABLATION_METRICS[i] for i in selected]
-    values = np.array([[ablations[v]['windows']['26'][i] * scale
-                        for i, (_, _, scale, _) in zip(selected, metrics)]
-                       for v in PAPER_ABLATIONS])
     environment = 'apptable' if full else 'table'
-    lines = [rf'\begin{{{environment}}}' + ('' if full else '[t]'),
-             r'\caption{Backflip tracking errors on the first 26 steps for all variants.',
-             r'Steps gives the recorded rollout length out of 60.}',
+    lines = [rf'\begin{{{environment}}}' + ('' if full else '[!t]'),
+             r'\caption{Backflip ablations. Rows are compared within each block.',
+             r'The unnormalized variant terminated at step 26.}',
              r'\label{tab:full_ablation}' if full else r'\label{tab:ablation}']
     if not full:
         lines.append(r'\centering\footnotesize')
     lines.extend([r'\setlength{\tabcolsep}{3pt}' if full else r'\setlength{\tabcolsep}{1.8pt}',
-                  r'\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lc'
+                  r'\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l'
                   + 'r' * len(metrics) + r'@{}}\toprule',
-                  row('Configuration', 'Steps', *(label for label, _, _, _ in metrics)),
-                  row('', '', *(f'[{unit}]' for _, unit, _, _ in metrics)),
-                  r'\midrule'])
-    best = values.min(axis=0)
-    for variant, nums in zip(PAPER_ABLATIONS, values):
-        name = VARIANTS[variant] if full else dict(
-            no_sqrt=r'No $\sqrt{d_g}$', no_b='No diag. norm.').get(variant, VARIANTS[variant])
-        lines.append(row(name, f"{ablations[variant]['evaluated_steps']}/60",
-                         *(cell(value, winner, spec[3])
-                           for value, winner, spec in zip(nums, best, metrics))))
+                  row('Configuration', *(label for label, _, _, _ in metrics)),
+                  row('', *(f'[{unit}]' for _, unit, _, _ in metrics))])
+    for window, variants in [('60', ('mira', 'signed', 'no_sqrt')), ('26', ('mira', 'no_b'))]:
+        lines.extend([r'\midrule', rf'\multicolumn{{{1+len(metrics)}}}{{l}}{{\emph{{Steps 1--{window}}}}} \\'])
+        values = np.array([[ablations[v]['windows'][window][i] * scale
+                            for i, (_, _, scale, _) in zip(selected, metrics)]
+                           for v in variants])
+        best = values.min(axis=0)
+        for variant, nums in zip(variants, values):
+            name = VARIANTS[variant] if full else dict(
+                no_sqrt=r'No $\sqrt{d_g}$', no_b='No diag. norm.').get(variant, VARIANTS[variant])
+            lines.append(row(name, *(cell(value, winner, spec[3])
+                                     for value, winner, spec in zip(nums, best, metrics))))
     return lines + [r'\bottomrule\end{tabular*}', rf'\end{{{environment}}}']
 
 
@@ -251,6 +251,9 @@ def appendix_tables(tracking, quality):
             lines.append(row(tracking['motions'][motion] if i == 0 else '', method,
                              *(cell(v, b, spec[2]) for v, b, spec in zip(nums, best, QUALITY))))
     write_tex('mira_per_motion_quality_table', lines + [r'\bottomrule\end{tabular*}', r'\end{table}'])
+    appendix_quality = [r'\begin{apptable}', *lines[1:],
+                        r'\bottomrule\end{tabular*}', r'\end{apptable}']
+    write_tex('mira_appendix_per_motion_quality', appendix_quality)
 
 
 def style():

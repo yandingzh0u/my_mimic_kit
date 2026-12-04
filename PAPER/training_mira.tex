@@ -1,0 +1,42 @@
+\subsection{Training Procedure and Implementation}
+\label{sec:mira_training}
+Algorithm~\ref{alg:mira_training} summarizes the alternating policy and
+discriminator updates. On the first rollout, we initialize each group's
+historical scale $\sigma_g$ before assigning rewards; we continue
+updating $\sigma_g$ during the first $10^8$ transitions and then freeze
+the scales so that identical physical deviations map to identical
+normalized inputs $\mathbf{z}_t$ throughout subsequent training.
+Synchronized policy and reference features are stored in a replay buffer
+$\mathcal{B}$. Mixing current-rollout and replayed error vectors exposes
+the discriminator to deviations that the current policy no longer visits
+frequently, while only current-rollout rewards $r_t$ enter advantage
+estimation via GAE~\cite{schulman2016gae} and policy optimization via
+PPO~\cite{schulman2017ppo}.
+
+\begin{algorithm}[!t]
+\caption{MIRA alternating policy and reward training}
+\label{alg:mira_training}
+\begin{algorithmic}[1]
+\STATE Initialize policy $\pi$, value network $V_\phi$, constrained discriminator $D_\theta$, and replay buffer $\mathcal{B}$.
+\FOR{each training iteration}
+  \STATE Roll out $\pi$ in simulation to collect synchronized pairs $(s_t, \hat{s}_t)$ and append to $\mathcal{B}$.
+  \STATE Compute nonnegative physical errors $\mathbf{e}_t$ via~\eqref{eq:physical_errors}; initialize $\sigma_g$ on the first rollout.
+  \STATE Normalize $\mathbf{z}_t$ via~\eqref{eq:physical_normalization} and evaluate rewards $r_t = -\log(1 - D_\theta(\mathbf{z}_t))$ via~\eqref{eq:reward}.
+  \STATE Compute GAE advantages~\cite{schulman2016gae} and update $(\pi, V_\phi)$ with PPO~\cite{schulman2017ppo}.
+  \STATE Sample negative batch $\mathbf{z}\sim q_-$ from current rollout and $\mathcal{B}$; update $D_\theta$ by minimizing $\mathcal{L}_D$ in~\eqref{eq:mira_loss} with effective weights~\eqref{eq:diagonal_weights}.
+  \STATE Update running group scales $\sigma_g$ during the warm-up phase.
+\ENDFOR
+\end{algorithmic}
+\end{algorithm}
+
+\noindent\textbf{Implementation details.}
+To ensure numerical stability, we floor $1 - D_\theta(\mathbf{z}_t)$ at
+$10^{-4}$ when evaluating~\eqref{eq:reward}, which preserves both the
+monotone ordering and the global $1$-Lipschitz bound. The discriminator
+balances positive ($\mathbf{0}$) and negative ($q_-$) classes with equal
+total loss weight, uses mild output-weight regularization, and requires
+no gradient penalty. For object-manipulation tasks such as Box Carry,
+four nonnegative object pose and contact errors are appended to
+$\mathbf{e}_t$; all other motions use the $64$-dimensional humanoid
+error vector alone. Appendix~\ref{app:protocol} lists shared
+hyperparameters and network widths.

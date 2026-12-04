@@ -52,7 +52,7 @@ def draw(d):
          ('#F0FAE9', '#E4F3DB'), '#BDDBAD', ('#8BCB5F', '#65AD47'), '#588F42', .60),
         ('rotation', '#155DC6', 'rotation', 'r', 'rad',
          ('#EDF6FF', '#D9EAFD'), '#AECCEA', ('#ADDAFF', '#71B4F6'), '#438CCF', .39),
-        ('gauge', '#184687', 'velocity', 'v', 'rad · s⁻¹',
+        ('gauge', '#184687', 'velocity', 'v', 'm/s, rad/s',
          ('#FFF8EE', '#FAEBD6'), '#F0D6B5', ('#FFC66D', '#F6A139'), '#D88831', .83),
     )
     for i, (icon, color, label, group, units, card, border, bar, bar_border,
@@ -95,12 +95,13 @@ def draw(d):
         curve.name = ('Group B — with dimension scaling' if column
                       else 'Group A — without dimension scaling')
 
-    d.shape(345, 712, 136, 58, ('#FAFDFF', '#EEF5FC'), '#A7BFD9', 1, 7)
-    for y, color, text in (
-        (727, ORANGE, 'Group A before'), (754, BLUE, 'Group B after'),
+    d.shape(345, 712, 138, 58, ('#FAFDFF', '#EEF5FC'), '#A7BFD9', 1, 7)
+    for y, color, label, rx in (
+        (727, ORANGE, 'Without', 432), (754, BLUE, 'With', 411),
     ):
         d.line([(353, y), (373, y)], color, 2.7)
-        d.text(379, y - 9, 97, 18, text, 12.8, INK, True, 'left')
+        d.text(379, y - 9, 55, 18, label, 12.6, INK, True, 'left')
+        d.radical(rx, y - 7, 22, 14, group_dimension, 13.5)
 
     benefit(825, 'Makes group norms comparable across different sizes.')
     d.shape(52, 859, 409, 48, ('#ECF5FE', '#CFDEF4'), r=9)
