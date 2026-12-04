@@ -31,6 +31,16 @@ VARIANTS = {
     'no_a': 'Signed input',
     'no_ab': 'Signed input + no diagonal norm.',
 }
+PAPER_ABLATIONS = ('mira', 'signed', 'no_sqrt', 'no_b')
+ABLATION_METRICS = (
+    ('Root pos.', 'mm', 1000, 1),
+    ('Root rot.', 'deg', 180 / np.pi, 2),
+    ('Body pos.', 'mm', 1000, 1),
+    ('Body rot.', 'deg', 180 / np.pi, 2),
+    ('Joint vel.', 'rad/s', 1, 3),
+    ('Root vel.', 'm/s', 1, 3),
+    ('Root ang.', 'rad/s', 1, 3),
+)
 COLORS = {'Reference': '#222222', 'AMP': '#777777', 'DeepMimic': '#547ba3',
           'ADD': '#c97b25', 'MIRA': '#008777'}
 STYLES = {'Reference': (0, (4, 2)), 'AMP': ':', 'DeepMimic': '-.',
@@ -159,7 +169,42 @@ def read_ablations():
     return variants
 
 
-def main_tables(quality, ablations):
+def ablation_table(ablations, *, full):
+    """Compare every variant on the same frames; show rollout length separately."""
+    selected = tuple(range(len(ABLATION_METRICS))) if full else (1, 2, 3, 4, 6)
+    metrics = [ABLATION_METRICS[i] for i in selected]
+    values = np.array([[ablations[v]['windows']['26'][i] * scale
+                        for i, (_, _, scale, _) in zip(selected, metrics)]
+                       for v in PAPER_ABLATIONS])
+    environment = 'apptable' if full else 'table'
+    lines = [rf'\begin{{{environment}}}' + ('' if full else '[t]'),
+             r'\caption{Backflip tracking errors on the first 26 steps for all variants.',
+             r'Steps gives the recorded rollout length out of 60.}',
+             r'\label{tab:full_ablation}' if full else r'\label{tab:ablation}']
+    if not full:
+        lines.append(r'\centering\footnotesize')
+    lines.extend([r'\setlength{\tabcolsep}{3pt}' if full else r'\setlength{\tabcolsep}{1.8pt}',
+                  r'\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lc'
+                  + 'r' * len(metrics) + r'@{}}\toprule',
+                  row('Configuration', 'Steps', *(label for label, _, _, _ in metrics)),
+                  row('', '', *(f'[{unit}]' for _, unit, _, _ in metrics)),
+                  r'\midrule'])
+    best = values.min(axis=0)
+    for variant, nums in zip(PAPER_ABLATIONS, values):
+        name = VARIANTS[variant] if full else dict(
+            no_sqrt=r'No $\sqrt{d_g}$', no_b='No diag. norm.').get(variant, VARIANTS[variant])
+        lines.append(row(name, f"{ablations[variant]['evaluated_steps']}/60",
+                         *(cell(value, winner, spec[3])
+                           for value, winner, spec in zip(nums, best, metrics))))
+    return lines + [r'\bottomrule\end{tabular*}', rf'\end{{{environment}}}']
+
+
+def write_ablation_tables(ablations):
+    write_tex('mira_matched_ablation_table', ablation_table(ablations, full=False))
+    write_tex('mira_full_ablation_table', ablation_table(ablations, full=True))
+
+
+def main_tables(quality):
     lines = [r'\begin{table}[t]', r'\caption{Motion quality averaged over Sofa Sit, Box Carry,',
              r'and Soccer. The arrows indicate the preferred direction.}',
              r'\label{tab:motion_quality}', r'\centering\footnotesize',
@@ -171,21 +216,8 @@ def main_tables(quality, ablations):
         lines.append(row(label, *(cell(v, best, decimals) for v in values)))
     write_tex('mira_motion_quality_table', lines + [r'\bottomrule\end{tabular}', r'\end{table}'])
 
-    lines = [r'\begin{table}[t]', r'\caption{Backflip ablations on matched prefixes.',
-             r'Lower is better. Compare rows within each window.}', r'\label{tab:ablation}',
-             r'\centering\footnotesize', r'\setlength{\tabcolsep}{3pt}',
-             r'\begin{tabular}{@{}lrrr@{}}\toprule',
-             row('Configuration', 'Body pos.', 'Body rot.', 'DoF vel.'),
-             row('', '[m]', '[rad]', '[rad/s]')]
-    for count, variants in ((60, ('mira', 'signed', 'no_sqrt')), (26, ('mira', 'no_b'))):
-        lines.extend([r'\midrule', rf'\multicolumn{{4}}{{@{{}}l}}{{\textit{{Steps 1--{count}}}}} \\'])
-        values = np.array([ablations[v]['windows'][str(count)][2:5] for v in variants])
-        for v, nums in zip(variants, values):
-            lines.append(row(VARIANTS[v], *(cell(x, best, 4) for x, best in zip(nums, values.min(0)))))
-    write_tex('mira_matched_ablation_table', lines + [r'\bottomrule\end{tabular}', r'\end{table}'])
 
-
-def appendix_tables(tracking, quality, ablations):
+def appendix_tables(tracking, quality):
     header = [('Root pos.', 'm'), ('Root rot.', 'rad'), ('Body pos.', 'm'),
               ('Body rot.', 'rad'), ('DoF vel.', 'rad/s'), ('Root vel.', 'm/s'),
               ('Root ang. vel.', 'rad/s')]
@@ -219,21 +251,6 @@ def appendix_tables(tracking, quality, ablations):
             lines.append(row(tracking['motions'][motion] if i == 0 else '', method,
                              *(cell(v, b, spec[2]) for v, b, spec in zip(nums, best, QUALITY))))
     write_tex('mira_per_motion_quality_table', lines + [r'\bottomrule\end{tabular*}', r'\end{table}'])
-
-    lines = [r'\begin{table}[!ht]', r'\caption{All tracking errors for Backflip ablations. Each panel',
-             r'uses one prefix common to every row in that panel. Units match',
-             r'Table~\ref{tab:per_motion_errors}; lower is better.}',
-             r'\label{tab:full_ablation}', r'\centering\small', r'\setlength{\tabcolsep}{3pt}',
-             r'\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrr@{}}\toprule',
-             row('Configuration', *(label for label, _ in header))]
-    for steps in ('60', '26'):
-        lines.extend([r'\midrule', rf'\multicolumn{{8}}{{@{{}}l}}{{\textit{{Steps 1--{steps}}}}} \\'])
-        keys = [k for k, info in ablations.items() if steps in info['windows']]
-        values = np.array([ablations[k]['windows'][steps] for k in keys])
-        best = values.min(axis=0)
-        lines.extend(row(VARIANTS[k], *(cell(v, b, 4) for v, b in zip(nums, best)))
-                     for k, nums in zip(keys, values))
-    write_tex('mira_full_ablation_table', lines + [r'\bottomrule\end{tabular*}', r'\end{table}'])
 
 
 def style():
@@ -332,8 +349,9 @@ def velocity_figure(tracking):
 def main():
     tracking = json.loads((GENERATED / 'mira_tracking_results.json').read_text())
     quality, ablations = read_quality(tracking), read_ablations()
-    main_tables(quality, ablations)
-    appendix_tables(tracking, quality, ablations)
+    main_tables(quality)
+    appendix_tables(tracking, quality)
+    write_ablation_tables(ablations)
     style()
     quality['soccer_trace_sources'] = soccer_figure(quality)
     velocity_figure(tracking)

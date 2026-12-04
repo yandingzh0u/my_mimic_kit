@@ -155,7 +155,9 @@ def soccer_outcome(d, cfg, dt, complete):
         displacement = angle = speed = None
         if hit is not None and hit + observe - 1 < length:
             xy = d['object_pos'][:, lane, :2]
-            before = xy[hit-1] if hit else np.array(cfg['ball_start_xy'])
+            initial_by_lane = cfg.get('ball_start_xy_by_lane')
+            initial_pos = cfg['ball_start_xy'] if initial_by_lane is None else initial_by_lane[lane]
+            before = xy[hit-1] if hit else np.array(initial_pos)
             delta = xy[hit + observe - 1] - before
             displacement = float(np.linalg.norm(delta))
             speed = float(d['ball_xy_speed_m_s'][hit:hit+observe, lane].max())
@@ -184,7 +186,7 @@ def sofa_outcome(d, cfg, dt, complete):
     return rows
 
 
-def measure(task, env, agent, n, controller):
+def measure(task, env, agent, n, controller, ball_offsets=None):
     from envs.base_env import DoneFlags
     from util.torch_util import quat_to_matrix
 
@@ -220,6 +222,15 @@ def measure(task, env, agent, n, controller):
     obs, info = _reset_with_protocol(env, 'phase0')
     if env._motion_time_offsets.abs().max().item() > 1e-7:
         raise RuntimeError('Evaluation did not start at phase zero')
+    if ball_offsets is not None:
+        if task != 'soccer_cmu_10_02' or ball_offsets.shape != (n, 2):
+            raise ValueError('Expected one planar offset per Soccer environment')
+        ball_pos = env._ball_pos.expand(n, -1).clone()
+        ball_pos[:, :2] += torch.as_tensor(ball_offsets, device=env._device, dtype=ball_pos.dtype)
+        engine.set_root_pos(env._env_ids, obj, ball_pos)
+        env._update_observations()
+        obs = env._obs_buf
+        cfg['ball_start_xy_by_lane'] = ball_pos[:, :2].cpu().tolist()
     neutral = (env._action_bound_low + env._action_bound_high) / 2
 
     def record(**frame):
@@ -289,10 +300,22 @@ def main():
     parser.add_argument('--controller', choices=('policy', 'guide'), default='policy')
     parser.add_argument('--num-envs', type=int, default=N)
     parser.add_argument('--evaluation-seed', type=int, default=SEED)
+    parser.add_argument('--ball-offset-grid', action='store_true',
+                        help='Soccer only: pair the same reset offsets across methods.')
     parser.add_argument('--destination', type=Path, required=True)
     args = parser.parse_args()
     if args.num_envs < 1 or (args.controller == 'guide' and args.task == 'sofa003'):
         parser.error('The guide exists only for carry and soccer; num-envs must be positive')
+    offsets = None
+    if args.ball_offset_grid:
+        if args.task != 'soccer_cmu_10_02':
+            parser.error('--ball-offset-grid requires Soccer')
+        angles = np.arange(8) * (np.pi / 4)
+        directions = np.stack((np.cos(angles), np.sin(angles)), axis=-1)
+        cells = np.concatenate((np.zeros((1, 2)),
+                                *(radius * directions for radius in (.015, .03, .06, .09))))
+        offsets = np.repeat(cells, args.num_envs, axis=0)
+        args.num_envs = len(offsets)
     dest = args.destination.resolve()
     os.chdir(ROOT)
     run = run_directory(args.task, args.method)
@@ -309,7 +332,11 @@ def main():
         agent.load(str(model))
     agent.eval()
     agent.set_mode(AgentMode.TEST)
-    report, traces = measure(args.task, env, agent, args.num_envs, args.controller)
+    report, traces = measure(args.task, env, agent, args.num_envs, args.controller, offsets)
+    if offsets is not None:
+        report['offset_protocol'] = dict(frame='world xy', train_radius_m=env._reset_ball_radius,
+                                         varied='initial ball position only',
+                                         offsets_m=offsets.tolist())
     report.update(task=args.task, method=args.method if args.controller == 'policy' else 'Guide only',
                   controller=args.controller, policy='deterministic mean action',
                   start='phase0', n=args.num_envs, evaluation_seed=args.evaluation_seed,

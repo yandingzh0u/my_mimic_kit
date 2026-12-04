@@ -32,6 +32,9 @@ INTERACTION_VIEWS = {
     'cmu_10_02_physics': {'eye': (1.62, -5.05, 2.40), 'target': (1.62, -.61, .73),
                          'prop_color': (.84, .55, .12)},
 }
+TERRAIN_VIEWS = {
+    'drop_turn3329': {'eye': (4.0, -3.3, 2.40), 'target': (.92, .59, .24)},
+}
 
 
 def sha(path):
@@ -114,7 +117,7 @@ def main():
 
     # The default visual bindings leave the physics materials untouched.
     bind_visual_material('/World/ground', 'PaperFloorMaterial', (.72, .75, .79))
-    camera = INTERACTION_VIEWS.get(motion)
+    camera = INTERACTION_VIEWS.get(motion, TERRAIN_VIEWS.get(motion))
     prop_id = getattr(env, '_box_id', getattr(env, '_ball_id', None)) if camera else None
     if prop_id is not None and 'prop_color' in camera:
         from engines.isaac_lab_engine import OBJ_PATH_TEMPLATE
@@ -165,9 +168,11 @@ def main():
         'roll': np.array([.65, -1.0, .4]),
         'getup_facedown': np.array([.65, -1.0, .35]),
         'spinkick': np.array([.65, -1.0, .3]),
+        'platform20': np.array([.72, -1., .55]),
     }
     distances = {'backflip': 3.15, 'climb': 3.8, 'crawl': 2.5,
-                 'roll': 2.5, 'getup_facedown': 2.7, 'spinkick': 2.9}
+                 'roll': 2.5, 'getup_facedown': 2.7, 'spinkick': 2.9,
+                 'platform20': 3.4}
     frames, times = [], []
     poses = []
     # No redundant automatic video recording; selected captures below are RGB.
@@ -183,6 +188,8 @@ def main():
             target = .5 * (body.min(axis=0) + body.max(axis=0))
             if motion == 'climb':
                 target[2] = max(.9, target[2])
+            elif motion == 'platform20':
+                target[2] -= .14
             direction = directions[motion]
             eye = target + direction / np.linalg.norm(direction) * distances[motion]
         engine.set_camera_pose(eye, target)

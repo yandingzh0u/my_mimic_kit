@@ -1,0 +1,108 @@
+{
+  "measured_radii_m": [
+    0.0,
+    0.015,
+    0.03,
+    0.06,
+    0.09
+  ],
+  "training_reset_radius_m": 0.03,
+  "repeated_lanes_per_offset": 8,
+  "directions_deg_at_nonzero_radius": [
+    0,
+    45,
+    90,
+    135,
+    180,
+    225,
+    270,
+    315
+  ],
+  "trials_per_radius": [
+    8,
+    64,
+    64,
+    64,
+    64
+  ],
+  "methods": {
+    "MIRA": {
+      "successes_per_radius": [
+        8,
+        64,
+        64,
+        64,
+        64
+      ],
+      "checkpoint_sha256": "5be1003d393c0fc0f0985b83d715f1bb1ecc6c00ab8eeb0c4b352b7832af30d4",
+      "completion": 264
+    },
+    "ADD": {
+      "successes_per_radius": [
+        8,
+        64,
+        64,
+        56,
+        54
+      ],
+      "checkpoint_sha256": "0671ec2b4f2030179776c84a45063ab2ed2deeb797ed8709913f7101a6cf6dc8",
+      "completion": 231
+    },
+    "DeepMimic": {
+      "successes_per_radius": [
+        8,
+        64,
+        64,
+        64,
+        48
+      ],
+      "checkpoint_sha256": "96e027035d30239bb500e8cea708c09a6389b2ad30c2d3ead95003e07db67615",
+      "completion": 264
+    },
+    "AMP": {
+      "successes_per_radius": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "checkpoint_sha256": "3612b9b92f9bf4c1c86976de731c1a6c1397b108b3dfcd3d7833f2b28f33b033",
+      "completion": 204
+    },
+    "guide": {
+      "successes_per_radius": [
+        8,
+        64,
+        64,
+        64,
+        64
+      ],
+      "checkpoint_sha256": null,
+      "completion": 264
+    }
+  },
+  "median_ball_heading_error_deg_at_9cm": {
+    "MIRA": [
+      9.624455929411749,
+      17.41532202257504,
+      26.961810985604764,
+      21.116376683800574,
+      5.925591404922592,
+      26.34513686971926,
+      26.497702520233915,
+      19.19579195666394
+    ],
+    "guide": [
+      4.001772350927982,
+      22.807265076628774,
+      24.843729227308526,
+      21.440214639009106,
+      3.411426378848822,
+      24.197271008262526,
+      21.20030280878679,
+      22.41614989537445
+    ]
+  },
+  "raw_data_root": "PAPER/build/appendix_soccer_offsets"
+}

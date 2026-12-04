@@ -1,4 +1,4 @@
-"""Export the six motions in the current manuscript from measured tracking data."""
+"""Reproduce the historical six-motion comparison from measured tracking data."""
 
 from __future__ import annotations
 

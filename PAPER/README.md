@@ -25,22 +25,36 @@ Run the commands below from the repository root.
 See [FIGURE_GUIDE.md](FIGURE_GUIDE.md) for figure details and
 [generated/README.md](generated/README.md) for data interpretation.
 
-## PARC motion candidates
+## Current six-motion benchmark
 
 | Display name | Action | Run ID |
 | --- | --- | --- |
+| Sofa Sit | Sit on the sofa and settle | `sofa003` |
+| Box Carry | Lift, transport, and place the box | `carry_box` |
+| Soccer | Run up and kick a dynamic ball | `soccer_cmu_10_02` |
+| Backflip | Complete an airborne backward rotation | `backflip` |
 | Turning Run | Run up onto a low platform, turn, and run down | `platform20` (PARC `platform_018`) |
 | Jump Down | Jump from a raised platform and land on the lower surface | `drop_turn3329` (PARC `teaser_3329`) |
+
+Section V reports tracking error, pose precision, and motion quality
+for matched simulations, with Backflip ablations and replay diagnostics.
+The appendix provides RMSE/P90/P95, leave-one-motion-out and phase
+analyses, full ablation data, and the evaluation protocol.
+[The precision report](results/mira_tracking_precision.json) records the
+new metric values, definitions, and source hashes. Raw traces are under
+`build/`.
 
 ## Regenerate and compile
 
 ```bash
-python PAPER/tools/build_mira_experiments.py
-python PAPER/tools/build_mira_tracking_table.py
-python PAPER/tools/build_mira_figures.py
 python PAPER/tools/build_mira_supplement.py
-python PAPER/tools/build_mira_pipeline_reference.py
-python PAPER/tools/build_mira_screenshot_figure.py
+python PAPER/tools/evaluation/build_appendix_nominal.py --table-only
+python PAPER/tools/evaluation/build_mira_precision.py
+python PAPER/tools/build_mira_main_frames.py
+python PAPER/tools/build_mira_main_tracking_figure.py
+python PAPER/tools/evaluation/plot_appendix_errors.py
+python PAPER/tools/evaluation/plot_mira_phase_ablation.py
+python PAPER/tools/evaluation/plot_mira_sensitivity.py --column --out PAPER/figures/mira_main_sensitivity.pdf
 cd PAPER
 mkdir -p build/latex
 /home/y/.local/bin/tectonic --only-cached --outdir build/latex icra2027_paper.tex
@@ -54,8 +68,17 @@ and evaluation tests. For example:
 python PAPER/tools/benchmark/run_mira.py --help
 python PAPER/tools/benchmark/run_mira.py --motion soccer_cmu_10_02 --updates 3 --out-dir output/mira_soccer_smoke
 python PAPER/tools/evaluation/evaluate_checkpoint.py --help
+python PAPER/tools/evaluation/run_appendix_challenges.py
+python PAPER/tools/evaluation/probe_appendix_order.py
 python -m pytest PAPER/tests/test_paper_eval_metrics.py PAPER/tests/test_paper_eval_artifacts.py
 ```
+
+To regenerate the Soccer offset traces, run `tools/evaluation/evaluate_interactions.py`
+with task `soccer_cmu_10_02`, each of the four methods, and
+`--ball-offset-grid --num-envs 8`. Use
+`PAPER/build/appendix_soccer_offsets/<method>` as the destination. The
+guide uses method `MIRA` with `--controller guide` and destination
+`PAPER/build/appendix_soccer_offsets/guide`.
 
 ## Relocation and provenance
 

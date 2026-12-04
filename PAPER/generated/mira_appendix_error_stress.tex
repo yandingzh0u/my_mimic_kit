@@ -1,0 +1,18 @@
+\begin{appfigure}
+\includegraphics[width=.98\linewidth]{figures/mira_appendix_error_stress.pdf}
+\caption{Body tracking errors on shared windows. \textbf{A:} Soccer steps
+1--75 at 60 Hz, including the zero-residual guide. \textbf{B:} Turning Run
+steps 53--64 at 30 Hz, immediately after a 100 ms lateral pulse. Both
+push directions are weighted equally at each nonzero force.}
+\label{fig:app_stress_err}
+\end{appfigure}
+
+\input{generated/mira_appendix_stress_macro.tex}
+
+MIRA has the lowest mean in four of seven ERRs among the learned
+policies across Soccer offsets, and five of seven across nonzero lateral
+forces in Turning Run. Averaged over the three forces, MIRA's root
+rotation ERR is $27.8\%$ lower than the strongest baseline for that metric.
+At $600$ N, MIRA has the lowest body position and rotation ERR in the
+measured window. These are short-window comparisons: $1.25$ s from reset
+for Soccer and $0.40$ s after the pulse for Turning Run.

@@ -43,6 +43,24 @@ def test_paired_reward_adapter_avoids_signed_input_normalization():
     torch.testing.assert_close(_policy_reward(Agent(), info, torch.ones(2)), torch.tensor([.25, .75]))
 
 
+def test_amp_uses_transition_observations_even_with_paired_demo_in_shared_env():
+    class IdentityNormalizer:
+        @staticmethod
+        def normalize(x):
+            return x
+
+    class Agent:
+        _disc_obs_norm = IdentityNormalizer()
+
+        @staticmethod
+        def _calc_disc_rewards(x):
+            return x[:, 0]
+
+    info = {"disc_obs": torch.tensor([[.25], [.75]]), "disc_obs_demo": torch.ones(2, 1)}
+    reward = _policy_reward(Agent(), info, torch.zeros(2), differential=False)
+    torch.testing.assert_close(reward, torch.tensor([.25, .75]))
+
+
 def test_training_log_parser_handles_carriage_returns_and_resumed_headers(tmp_path):
     log_file = tmp_path / "log.txt"
     log_file.write_text(

@@ -1,0 +1,26 @@
+\begin{apptable}
+\caption{Mean tracking ERR at nonzero perturbations. The four
+offset radii and three force magnitudes receive equal weight in their
+respective tests. Bold identifies the lowest ERR among learned policies;
+the fixed guide is a Soccer reference controller.}
+\label{tab:app_stress_macro}
+\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrr@{}}
+\toprule
+Method & Root pos. & Root rot. & Body pos. & Body rot. & Joint vel. & Root vel. & Root ang. vel. \\
+& [m] & [rad] & [m] & [rad] & [rad/s] & [m/s] & [rad/s] \\
+\midrule
+\multicolumn{8}{@{}l}{\itshape Soccer: offset radii of 1.5, 3, 6, and 9 cm} \\
+MIRA & 0.02367 & \textbf{0.03461} & 0.01375 & 0.06119 & \textbf{0.34434} & \textbf{0.05435} & \textbf{0.19374} \\
+ADD & \textbf{0.01683} & 0.03563 & \textbf{0.00959} & \textbf{0.04025} & 0.35143 & 0.05790 & 0.22766 \\
+DeepMimic & 0.05592 & 0.14647 & 0.03904 & 0.14718 & 0.50014 & 0.13440 & 0.41051 \\
+AMP & 0.12291 & 0.23339 & 0.04650 & 0.21314 & 0.50105 & 0.17931 & 0.46343 \\
+Guide & 0.00059 & 0.00454 & 0.00141 & 0.00453 & 0.37893 & 0.04098 & 0.21943 \\
+\midrule
+\multicolumn{8}{@{}l}{\itshape Turning Run: lateral forces of 150, 300, and 600 N} \\
+MIRA & 0.19998 & \textbf{0.06631} & \textbf{0.04437} & \textbf{0.15771} & \textbf{0.84297} & 0.38057 & \textbf{0.46651} \\
+ADD & 0.19875 & 0.09191 & 0.04650 & 0.16541 & 0.88651 & 0.38713 & 0.56158 \\
+DeepMimic & \textbf{0.18874} & 0.14441 & 0.05042 & 0.20492 & 0.88790 & \textbf{0.36932} & 0.58348 \\
+AMP & 0.21034 & 0.15784 & 0.04991 & 0.18761 & 0.87541 & 0.37778 & 0.58319 \\
+\bottomrule\end{tabular*}
+\end{apptable}
