@@ -107,6 +107,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Absolute force levels (N), split equally between lateral signs except zero.")
     parser.add_argument("--push-lateral", type=float, nargs=2,
                         help="Unit world-XY lateral vector derived from the reference trajectory.")
+    parser.add_argument("--push-schedule", type=Path,
+                        help="NPZ specifying a phase-zero horizontal pulse per replica.")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--master-port", type=int, default=6381)
@@ -505,8 +507,11 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError("Only nominal policy evaluation is supported")
     remaining_reference = getattr(args, "remaining_reference", False)
     push_step = getattr(args, "push_step", None)
+    push_schedule = getattr(args, "push_schedule", None)
     if remaining_reference and args.start_mode != "grid":
         raise ValueError("--remaining-reference requires --start-mode grid")
+    if push_schedule and (push_step is not None or args.start_mode != "phase0"):
+        raise ValueError("--push-schedule requires phase0 without --push-step")
     if push_step is not None:
         if args.start_mode != "phase0" or not args.push_lateral or push_step < 0 or args.push_steps <= 0:
             raise ValueError("Push requires a phase0 start, nonnegative step, duration, and lateral vector")
@@ -602,6 +607,7 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
             )
         expected_steps = torch.clamp_min(expected_steps, 1)
         push_force_n = None
+        scheduled_push = None
         if push_step is not None:
             if motion_name != "platform20" or push_step + args.push_steps >= steps:
                 raise ValueError("The turning-run pulse must finish before the evaluation horizon")
@@ -614,6 +620,24 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
             lateral = torch.tensor([*args.push_lateral, 0.], dtype=torch.float32, device=args.device)
             push_forces = push_force_n[:, None] * lateral
             zero_push = torch.zeros_like(push_forces)
+        elif push_schedule:
+            with np.load(resolve_repo_path(push_schedule), allow_pickle=False) as schedule:
+                start = schedule["completed_steps_at_start"]
+                force = schedule["force_n"]
+                direction = schedule["world_direction_xy"]
+            if (start.shape != (num_envs,) or start.dtype.kind not in "iu"
+                    or np.any(start < 0) or force.shape != (num_envs,)
+                    or direction.shape != (num_envs, 2) or not np.isfinite(force).all()
+                    or np.any(force < 0) or not np.isfinite(direction).all()
+                    or not np.allclose(np.linalg.norm(direction, axis=1), 1., atol=1.e-6)):
+                raise ValueError("Invalid per-replica push schedule")
+            if args.push_steps <= 0 or np.any(start + args.push_steps >= _to_numpy(expected_steps)):
+                raise ValueError("Scheduled pulses must finish before the reference horizon")
+            scheduled_push = torch.as_tensor(start, dtype=torch.long, device=args.device)
+            push_force_n = torch.as_tensor(force, dtype=torch.float32, device=args.device)
+            xy = torch.as_tensor(direction, dtype=torch.float32, device=args.device)
+            push_forces = torch.cat([xy * push_force_n[:, None], torch.zeros_like(xy[:, :1])], dim=-1)
+        if push_force_n is not None:
             push_obj = env._get_char_id()
             push_body = env._kin_char_model.get_body_id("pelvis")
             if push_body != 0:
@@ -694,7 +718,11 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
                 decision_seconds += time.perf_counter() - decision_start
 
                 action = torch.where(active_before.unsqueeze(-1), action, torch.zeros_like(action))
-                if push_force_n is not None:
+                if scheduled_push is not None:
+                    pulse_on = (step >= scheduled_push) & (step < scheduled_push + args.push_steps)
+                    forces = push_forces * (active_before & pulse_on)[:, None]
+                    env._engine.set_body_forces(None, push_obj, push_body, forces)
+                elif push_force_n is not None:
                     if push_step <= step < push_step + args.push_steps:
                         forces = push_forces * active_before[:, None]
                         env._engine.set_body_forces(None, push_obj, push_body, forces)
@@ -916,6 +944,9 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
         }
         if push_force_n is not None:
             episode_arrays["push_force_n"] = _to_numpy(push_force_n)
+        if scheduled_push is not None:
+            episode_arrays["push_start_step"] = _to_numpy(scheduled_push)
+            episode_arrays["push_world_direction_xy"] = direction
         for name, value in episode_tracking.items():
             episode_arrays[name] = _to_numpy(value)
         for name, value in behavior.items():
@@ -991,7 +1022,13 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
                     "levels_n": args.push_levels,
                     "lateral_world_xy": args.push_lateral,
                     "body": "pelvis",
-                }} if push_force_n is not None else {}),
+                }} if push_step is not None else {}),
+                **({"push_schedule": {
+                    "sha256": sha256_file(resolve_repo_path(push_schedule)),
+                    "control_steps": args.push_steps,
+                    "duration_seconds": args.push_steps * dt,
+                    "body": "pelvis",
+                }} if scheduled_push is not None else {}),
                 **({"disc_diff_timing": "post_step"}
                    if args.save_disc_diffs else {}),
             },

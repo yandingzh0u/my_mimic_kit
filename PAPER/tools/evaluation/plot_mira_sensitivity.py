@@ -74,7 +74,7 @@ def plot(source: Path, destination: Path, *, with_anchor: bool = False,
                xticks=[0, .6, 1, 1.4] if column else [0, .6, .8, 1, 1.2, 1.4])
         ax.spines[["top", "right"]].set_visible(False)
         ax.grid(axis="y", color="0.89", lw=0.5)
-    axes[0].set(title="Pre-sigmoid output", ylabel=r"$f_\theta(\alpha\mathbf{z})$")
+    axes[0].set(title="Pre-sigmoid output", ylabel=r"$-f_\theta(\alpha\mathbf{z})$")
     if column:
         handles, _ = axes[0].get_legend_handles_labels()
         contrast.legend(handles, ("MIRA", "No diag. norm."), frameon=False,

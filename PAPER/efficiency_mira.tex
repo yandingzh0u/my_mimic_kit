@@ -1,0 +1,67 @@
+\subsection{Computational Efficiency}
+\label{sec:efficiency}
+\noindent\textbf{Discriminator updates.}
+We isolate the cost of the constraint with a
+$64\to341\to512\to1$ discriminator, using identical input batches
+and MixedELU activations on one GeForce RTX 5080. We compare the
+closed-form layer, the archived learned-diagonal layer, one power
+iteration of spectral normalization~\cite{miyato2018spectral}, and
+a squared input-gradient penalty on both classes. We use FP32 and
+measure the forward, loss, and backward passes with CUDA events.
+The reported median is over eight timed blocks of ten forward/loss/backward passes,
+excluding warm-up and the optimizer step.
+
+At $2{,}048$ negatives the closed form takes $1.25$ ms, compared with
+$1.74$ ms for spectral normalization and $2.05$ ms for the gradient
+penalty (Table~\ref{tab:constraint_cost}). At $32{,}768$ negatives,
+the batch size of the full MIRA runs including replay, the closed
+form and spectral normalization both take about $5.9$ ms.
+The archived log-domain learned diagonal costs $7.49$ ms at that
+size; the gradient penalty takes $13.96$ ms. These timings isolate
+the discriminator and do not include simulation or policy updates.
+
+\begin{table}[!t]
+\centering\footnotesize
+\caption{Forward, loss, and backward time in ms. Each batch also
+contains one zero-error positive.}
+\label{tab:constraint_cost}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+Constraint & 2,048 negatives & 32,768 negatives \\
+\midrule
+Closed-form diagonal & 1.25 & 5.85 \\
+Learned diagonal (archived) & 2.33 & 7.49 \\
+Spectral norm (one iteration) & 1.74 & 5.87 \\
+Input-gradient penalty & 2.05 & 13.96 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\noindent\textbf{End-to-end training.}
+The archived logs include collection, optimization, and periodic
+evaluation (Table~\ref{tab:wall_time}). At the same simulator
+transition budget, MIRA takes $142.2$ minutes on average, versus
+$196.4$ for AMP and $144.6$ for ADD. It is faster than AMP on all
+six motions and faster than ADD on four. DeepMimic uses a fixed
+reward and is the fastest on all six. These are elapsed times for
+the recorded runs, with logged pauses excluded. Evaluation overhead can differ between
+archives, particularly for Backflip; these times do not measure
+time to a prescribed error target.
+
+\begin{table}[!t]
+\centering\footnotesize
+\caption{Recorded wall time in minutes at 2,000 PPO updates.}
+\label{tab:wall_time}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Motion & AMP & DeepMimic & ADD & MIRA \\
+\midrule
+Sofa Sit & 198.3 & 125.6 & 150.1 & 144.9 \\
+Box Carry & 228.5 & 155.3 & 173.4 & 172.3 \\
+Soccer & 212.9 & 132.2 & 158.3 & 152.4 \\
+Backflip & 167.7 & 102.7 & 128.1 & 132.1 \\
+Jump Down & 190.8 & 119.6 & 134.0 & 127.7 \\
+Turning Run & 180.3 & 108.5 & 123.5 & 123.7 \\
+\bottomrule
+\end{tabular*}
+\end{table}

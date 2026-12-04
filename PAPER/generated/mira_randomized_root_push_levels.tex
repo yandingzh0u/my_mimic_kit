@@ -1,0 +1,41 @@
+% Generated from PAPER/results/mira_randomized_root_pushes.json in mm / deg.
+\begin{apptable}
+\centering\footnotesize
+\caption{Post-pulse tracking errors by force magnitude, averaged equally across four motions.
+Coverage is the lowest fraction of common valid frames over the four motions.
+At $0$ N the evaluation window follows the same assigned phase with no external force applied.}
+\label{tab:randomized_root_push_levels}
+\renewcommand{\arraystretch}{1.10}\setlength{\tabcolsep}{2.5pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rl*{7}{r}r@{}}
+\toprule
+& & \multicolumn{2}{c}{Root pose} & \multicolumn{2}{c}{Body pose} & \multicolumn{3}{c}{Velocity error} & \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}
+Force [N] & Method & Pos. [mm] & Rot. [$^\circ$] & Pos. [mm] & Rot. [$^\circ$] & Joint [rad/s] & Root [m/s] & Ang. [rad/s] & Cov. [\%] \\
+\midrule
+0 & AMP & 63.76 & 3.43 & 21.96 & 5.04 & 0.693 & 0.115 & 0.327 & 100.00 \\
+ & DeepMimic & 41.12 & 3.76 & 20.31 & 5.48 & 0.675 & 0.099 & 0.290 &  \\
+ & ADD & 39.04 & 1.77 & 16.50 & 3.60 & 0.632 & 0.102 & 0.273 &  \\
+ & MIRA & \textbf{26.74} & \textbf{1.47} & \textbf{14.17} & \textbf{3.46} & \textbf{0.578} & \textbf{0.078} & \textbf{0.220} &  \\
+\midrule
+100 & AMP & 86.28 & 4.15 & 26.68 & 6.08 & 0.705 & 0.145 & 0.348 & 100.00 \\
+ & DeepMimic & 64.82 & 4.49 & 25.14 & 6.66 & 0.692 & 0.130 & 0.308 &  \\
+ & ADD & 67.35 & 2.36 & 21.23 & 4.63 & 0.645 & 0.132 & 0.294 &  \\
+ & MIRA & \textbf{55.60} & \textbf{1.94} & \textbf{18.66} & \textbf{4.34} & \textbf{0.592} & \textbf{0.108} & \textbf{0.234} &  \\
+\midrule
+150 & AMP & 106.72 & 5.09 & 32.11 & 7.32 & 0.716 & 0.175 & 0.373 & 100.00 \\
+ & DeepMimic & 86.25 & 5.25 & 30.24 & 7.82 & 0.711 & 0.160 & 0.338 &  \\
+ & ADD & 91.25 & 3.03 & 26.40 & 5.72 & 0.660 & 0.163 & 0.315 &  \\
+ & MIRA & \textbf{79.04} & \textbf{2.49} & \textbf{23.57} & \textbf{5.34} & \textbf{0.616} & \textbf{0.140} & \textbf{0.262} &  \\
+\midrule
+200 & AMP & 129.72 & 6.07 & 38.22 & 8.66 & 0.729 & 0.209 & 0.401 & 100.00 \\
+ & DeepMimic & 110.35 & 6.26 & 36.67 & 9.29 & 0.732 & 0.195 & 0.373 &  \\
+ & ADD & 117.49 & 3.81 & 32.58 & 7.05 & 0.677 & 0.200 & 0.341 &  \\
+ & MIRA & \textbf{104.12} & \textbf{3.26} & \textbf{30.08} & \textbf{6.68} & \textbf{0.646} & \textbf{0.178} & \textbf{0.301} &  \\
+\midrule
+250 & AMP & 155.08 & 7.24 & 45.43 & 10.22 & 0.750 & 0.249 & 0.439 & 99.58 \\
+ & DeepMimic & 135.10 & 7.54 & 44.22 & 11.04 & 0.758 & 0.233 & 0.416 &  \\
+ & ADD & 144.66 & 4.87 & 40.36 & 8.78 & 0.707 & 0.243 & 0.386 &  \\
+ & MIRA & \textbf{131.82} & \textbf{4.37} & \textbf{38.61} & \textbf{8.51} & \textbf{0.687} & \textbf{0.224} & \textbf{0.356} &  \\
+\bottomrule
+\end{tabular*}
+\end{apptable}

@@ -1,31 +1,26 @@
-"""Native PowerPoint panel (c): example of learnable column rescaling."""
-from math import exp, log, sqrt
+"""Native PowerPoint panel (c): example of closed-form column rescaling."""
+from math import sqrt
 
 
 def _example():
     v = ((-.8, .4, -.6), (.3, -.7, .5), (.5, .6, -.4))
-    p = [[abs(value) for value in row] for row in v]
+    p = [[value**2 for value in row] for row in v]
     # Show values rounded to three places in the drawing, but perform all
     # operations on unrounded values.
-    alpha = [log(value) for value in (1.2, .8, 1.5)]
-    q = [exp(value) for value in alpha]
-    gram = [[sum(row[i] * row[j] for row in p) for j in range(3)]
-            for i in range(3)]
-    t = [sum(a * x for a, x in zip(row, q)) / q[i]
-         for i, row in enumerate(gram)]
+    p1 = [sum(row) for row in p]
+    t = [sum(row[j] * p1_i for row, p1_i in zip(p, p1)) for j in range(3)]
     c = [1.0 / sqrt(value) for value in t]
     w = [[value * c[j] for j, value in enumerate(row)] for row in p]
-    return v, p, alpha, q, t, c, w
+    return v, p, p1, t, c, w
 
 
 def draw(d):
-    v, p, alpha, q, t, c, w = _example()
+    v, p, p1, t, c, w = _example()
     ink = '#071532'
     navy = '#0A2057'
     blue = '#235AAE'
     cell_line = '#365985'
     pale = '#EAF5FD'
-    dash = '#B9D1E9'
     stage_fill = ('#F0F7FE', '#DAE9FA')
     blue_cols = ('#B8D9FA', '#E0EFFC', '#DAEBFC')
     green_cols = ('#D6F0CB', '#EBF8E2', '#DAF1D3')
@@ -40,7 +35,7 @@ def draw(d):
     stages = [(521, 122), (651, 128), (786, 138), (934, 130)]
     headers = [
         ('Raw', 'weights V'),
-        ('Nonnegative', 'weights P = |V|'),
+        ('Nonnegative', None),
         ('Column-wise', 'scaling'),
         ('Effective', 'weights W'),
     ]
@@ -48,8 +43,13 @@ def draw(d):
         d.shape(x, 461, width, 50, stage_fill, None, r=11)
         d.text(x + 3, 464, width - 6, 22, first,
                size=16.5, color=ink, bold=True)
-        d.text(x + 3, 486, width - 6, 20, second,
-               size=16.5, color=ink, bold=True)
+        if second:
+            d.text(x + 3, 486, width - 6, 20, second,
+                   size=16.5, color=ink, bold=True)
+        else:
+            d.math(x + 3, 486, width - 6, 20,
+                   [('P', True, False), (' = ', False, False), ('V', True, False),
+                    ('⊙2', False, 'sup')], 19, ink)
 
     def matrix(x, width, values, colors, digits, outline=cell_line):
         y, h = 518, 107
@@ -88,7 +88,7 @@ def draw(d):
         ('#BAD6F6', '#C3DCF7', '#DAEAFB'),
     )
     matrix(525, 117, v, raw_colors, 1)
-    matrix(661, 118, p, p_colors, 1)
+    matrix(661, 118, p, p_colors, 2)
     matrix(939, 123, w, w_colors, 3)
 
     # Each highlighted element of c scales exactly one matching column.
@@ -98,7 +98,7 @@ def draw(d):
         for i, bg in enumerate(fills):
             d.shape(x + .75, 519 + 35.5 * i, col_w - 1.5, 34.75, bg, None)
             d.text(x + 1, 519 + 35.5 * i, col_w - 2, 34.75,
-                   f'{p[i][j]:.1f}', size=14.5, color=ink, bold=True)
+                   f'{p[i][j]:.2f}', size=14.5, color=ink, bold=True)
         for i in (1, 2):
             yy = 518 + 36 * i
             d.line([(x + 1, yy), (x + col_w - 1, yy)],
@@ -124,49 +124,36 @@ def draw(d):
     d.line([(1000, 735), (1000, 699.5), (864, 699.5), (864, 678)],
            color=blue, width=2.25, arrow=True)
     d.shape(522, 698, 236, 28, ('#E3F1FF', '#C9E1F8'), None, r=11)
-    d.text(535, 698, 216, 28, 'Parameter computation',
+    d.text(535, 698, 216, 28, 'Compute diagonal factors',
            size=18.7, color=ink, bold=True, align='left')
 
     params = [
-        (529, 123, 'learnable α', alpha),
-        (668, 118, 'q = exp(α)', q),
-        (802, 120, 't', t),
-        (938, 119, 'c', c),
+        (529, 160, [('u', True, False), (' = ', False, False),
+                    ('P', True, False), ('1', False, False)], p1),
+        (712, 160, [('t', True, False), (' = ', False, False),
+                    ('P', True, False), ('T', False, 'sup'), ('u', True, False)], t),
+        (896, 161, [('c', True, False), ('i', True, True), (' = ', False, False),
+                    ('t', True, False), ('i', True, True), ('−1/2', False, 'sup')], c),
     ]
-    for x, width, title, values in params:
+    for x, width, formula, values in params:
         d.shape(x, 735, width, 60, ('#F7FCFF', '#EEF7FC'),
                 '#6383A8', lw=1.2, r=8)
-        if title in ('t', 'c'):
-            is_column_factor = title == 'c'
-            center = x + (74 if is_column_factor else 76)
-            width_f = 26 if is_column_factor else 43
-            d.math(center - width_f / 2 - 30, 740, 28, 23,
-                   [(title, True, False), (' =', False, False)], 16, ink)
-            d.math(center - width_f / 2, 737, width_f, 14,
-                   [('1', False, False)] if is_column_factor else [('PᵀPq', True, False)],
-                   14, ink)
-            d.line([(center - width_f / 2, 751), (center + width_f / 2, 751)], ink, .9)
-            if is_column_factor:
-                d.radical(center - 8, 754, 16, 10, [('t', True, False)], 13, ink)
-            else:
-                d.math(center - 12, 751, 24, 13, [('q', True, False)], 13, ink)
-        else:
-            d.text(x + 2, 739, width - 4, 23, title, size=16,
-                   color=ink, bold=(x == params[0][0]),
-                   italic=(x != params[0][0]),
-                   font='Arial' if x == params[0][0] else 'Liberation Serif')
+        d.math(x + 2, 738, width - 4, 27, formula, 21, ink)
         vector = '[' + ', '.join(f'{value:.3f}' for value in values) + ']'
         d.text(x + 2, 766, width - 4, 21, vector.replace('-', '−'),
-               size=11.7, color=ink, font='Liberation Sans')
+               size=15, color=ink, font='Liberation Sans')
     for (a, wa, *_), (b, *_rest) in zip(params, params[1:]):
         d.line([(a + wa, 765), (b, 765)], color=blue,
                width=1.55, arrow=True)
 
     d.shape(522, 838, 289, 63, ('#E8F2FC', '#D7E9FC'), None, r=12)
-    d.text(536, 843, 265, 24, 'Learnable column scaling',
+    d.text(536, 844, 265, 24, 'Closed-form column scaling',
            size=18, color=ink, bold=True, align='left')
-    d.text(536, 869, 265, 22, 'monotone and spectrally bounded',
-           size=15.8, color=ink, bold=True, align='left')
+    d.math(528, 869, 277, 24,
+           [('W', True, False), (' = ', False, False), ('P', True, False),
+            (' diag(', False, False), ('P', True, False), ('T', False, 'sup'),
+            ('(', False, False), ('P', True, False), ('1))', False, False),
+            ('−1/2', False, 'sup')], 20, ink)
 
     for x, width, text in [(819, 109, 'W ≥ 0'), (935, 129, '‖W‖₂ ≤ 1')]:
         d.shape(x, 848, width, 43, ('#F3FBE8', '#E5F5DC'),

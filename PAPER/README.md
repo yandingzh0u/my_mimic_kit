@@ -37,9 +37,9 @@ See [FIGURE_GUIDE.md](FIGURE_GUIDE.md) for figure details and
 | Jump Down | Jump from a raised platform and land on the lower surface | `drop_turn3329` (PARC `teaser_3329`) |
 
 Section V reports tracking error, pose precision, and motion quality
-for matched simulations, with Backflip ablations and replay diagnostics.
+for matched simulations, with Backflip ablations, replay diagnostics, and a GPU cost comparison.
 The appendix provides RMSE/P90/P95, leave-one-motion-out and phase
-analyses, full ablation data, and the evaluation protocol.
+analyses, full ablation data, and four-motion frozen-policy push tests.
 [The precision report](results/mira_tracking_precision.json) records the
 new metric values, definitions, and source hashes. Raw traces are under
 `build/`.
@@ -69,7 +69,9 @@ python PAPER/tools/benchmark/run_mira.py --help
 python PAPER/tools/benchmark/run_mira.py --motion soccer_cmu_10_02 --updates 3 --out-dir output/mira_soccer_smoke
 python PAPER/tools/evaluation/evaluate_checkpoint.py --help
 python PAPER/tools/evaluation/run_appendix_challenges.py
-python PAPER/tools/evaluation/probe_appendix_order.py
+python PAPER/tools/evaluation/run_randomized_root_pushes.py --publish
+python PAPER/tools/evaluation/plot_mira_root_pushes.py
+python PAPER/tools/evaluation/benchmark_mira_constraints.py --out PAPER/results/mira_constraint_cost.json
 python -m pytest PAPER/tests/test_paper_eval_metrics.py PAPER/tests/test_paper_eval_artifacts.py
 ```
 

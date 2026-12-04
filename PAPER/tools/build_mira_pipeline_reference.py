@@ -127,7 +127,7 @@ class Canvas:
             run.font.color.rgb = rgb(color)
             run.font.italic = italic
             if sub:
-                run._r.get_or_add_rPr().set('baseline', '-24000')
+                run._r.get_or_add_rPr().set('baseline', '33000' if sub == 'sup' else '-24000')
         return box
 
     def radical(self, x, y, w, h, parts, size, color=INK):
@@ -382,10 +382,11 @@ def build(output_dir):
         'The lower panels use illustrative values, not measured results. '
         'In panel (b), the orange curve is for group A with per-component RMS 0.62; '
         'the blue curve is for group B with per-component RMS 1.0. For the same input, '
-        'dividing by sqrt(d_g) cannot increase its norm. The weight example uses '
-        'elementwise division for t and full precision until display. Panel (d) holds '
+        'dividing by sqrt(d_g) cannot increase its norm. Panel (c) squares the '
+        'entries of V and computes the diagonal scales using two matrix-vector '
+        'products, keeping full precision until display. Panel (d) holds '
         'all other error coordinates fixed and uses a dashed guide to show componentwise '
-        'order on an illustrative softplus reward contour. All non-robot artwork is native '
+        'order on an illustrative imitation reward contour. All non-robot artwork is native '
         'PowerPoint text or geometry. Select a panel and use Ungroup to edit individual objects.'
     )
 

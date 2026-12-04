@@ -1,0 +1,18 @@
+\begin{table*}[!t]
+\centering\small
+\caption{Reference motions and the physical demands they place on tracking.
+Horizon is the intended fixed-start evaluation duration.}
+\label{tab:benchmark_motions}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lllll@{}}
+\toprule
+Motion & Category & Reference & Horizon (steps / s) & Physical demand \\
+\midrule
+Sofa Sit & Interaction & Sofa003 & 171 / 5.70 & Seat contact and controlled descent \\
+Box Carry & Interaction & Robot and box recording & 197 / 6.57 & Locomotion with hand--object contacts \\
+Soccer & Interaction & CMU 10\_02 & 130 / 2.17 & Foot--ball contact and support transfer \\
+Backflip & Acrobatics & Backflip clip & 60 / 2.00 & Takeoff, inversion, and landing \\
+Jump Down & Terrain & PARC~\cite{xu2025parc}, drop\_turn3329 & 86 / 2.87 & Aerial drop and landing below the ledge \\
+Turning Run & Terrain & PARC, platform20 & 88 / 2.93 & Stepping onto, turning on, and leaving a platform \\
+\bottomrule
+\end{tabular*}
+\end{table*}

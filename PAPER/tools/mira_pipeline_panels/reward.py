@@ -1,6 +1,6 @@
 """Editable PowerPoint drawing for MIRA overview panel (d)."""
 
-from math import atan2, cos, hypot, pi, sin
+from math import exp, expm1, log, log1p, sqrt
 
 from pptx.dml.color import RGBColor
 from pptx.util import Pt
@@ -57,12 +57,8 @@ def _sub(symbol):
     return (symbol, True, True)
 
 
-def _score(var):
-    return [_m('s'), _sub('θ'), '(', _m(var), ')']
-
-
-def _energy(var):
-    return [_m('E'), _sub('θ'), '(', _m(var) if var != '0' else '0', ')']
+def _network(name, var):
+    return [_m(name), _sub('θ'), '(', _m(var), ')']
 
 
 def _reward(point):
@@ -89,26 +85,32 @@ def _palette_at(u):
 
 
 def _contours(d, left, top, right, bottom):
-    # Schematic of softplus(b - sqrt((x/a)^2 + (y/c)^2)). Each shape is
-    # its super-level set clipped to the chart rectangle, restricted to
-    # the nonnegative quadrant. The figure does not depict measured rewards.
+    # This schematic uses f(x,y) = [ELU(x-.75) + ELU(y-1.05)]/sqrt(2) - .65.
+    # The features have unit Lipschitz constants and the mixing row has
+    # unit norm. Each vector shape is an imitation reward superlevel set.
+    def elu(x):
+        return x if x >= 0 else expm1(x)
+
+    def reward(f):
+        return -log1p(-1 / (1 + exp(f)))
+
     w, h = right - left, bottom - top
-    ax, ay = w * 1.03, h * 0.81
-    limit = hypot(w / ax, h / ay)
+    extent = 3.
+    r_min = reward((elu(extent-.75) + elu(extent-1.05)) / sqrt(2) - .65)
+    r_max = reward((elu(-.75) + elu(-1.05)) / sqrt(2) - .65)
     d.shape(left, top, w, h, _palette_at(1.0))
     n = 25
-    corner = atan2(h / ay, w / ax)
-    angles = sorted({i * pi / 96 for i in range(49)} | {corner})
-    for i in range(n - 1, 0, -1):
-        radius = limit * i / n
+    for i in range(1, n + 1):
+        target_r = r_min + (r_max-r_min) * i / (n+1)
+        limit = -log(expm1(target_r)) + .65
         points = [(left, bottom)]
-        for theta in angles:
-            dx, dy = ax * cos(theta), ay * sin(theta)
-            clip_x = w / dx if dx > 1e-9 else float('inf')
-            clip_y = h / dy if dy > 1e-9 else float('inf')
-            r = min(radius, clip_x, clip_y)
-            points.append((min(right, left + r * dx), max(top, bottom - r * dy)))
-        d.poly(points, _palette_at((i - .5) / n))
+        for j in range(49):
+            y = extent * j / 48
+            x = limit * sqrt(2) - elu(y-1.05)
+            x = x if x >= 0 else log1p(max(x, elu(-.75)))
+            points.append((left + w * min(x + .75, extent) / extent, bottom - h * j / 48))
+        points.append((left, top))
+        d.poly(points, _palette_at(1 - i / n))
 
 
 def _point(d, x, y, diameter, fill):
@@ -126,7 +128,7 @@ def draw(d):
     d.line([(1129, 793), (1444, 793)], NAVY, 2.1, arrow=True)
     d.line([(1129, 793), (1129, 470)], NAVY, 2.1, arrow=True)
 
-    d.text(1144, 799, 265, 24, 'root pos. error', 16.0, TEXT, bold=True)
+    d.text(1144, 799, 265, 24, 'Normalized root position error', 16.0, TEXT, bold=True)
     ylabel = d.text(977, 620, 260, 24, 'Normalized root rotation error', 16.0, TEXT, bold=True)
     ylabel.rotation = 270
 
@@ -136,7 +138,6 @@ def draw(d):
     _point(d, 1159, 528, 14, ORANGE)
     d.text(1173, 493, 133, 19, 'Ideal sample', 13.5, TEXT, bold=True, align='left')
     d.text(1173, 518, 133, 19, 'Policy samples', 13.5, TEXT, bold=True, align='left')
-    d.text(1324, 488, 99, 19, '2D example', 14, '#455367', italic=True)
 
     # The two perpendicular segments expose the comparison coordinate by
     # coordinate. They are guides, not a trajectory or gradient direction.
@@ -157,15 +158,14 @@ def draw(d):
 
     definition = d.shape(1434, 513, 222, 144, '#EAF3FC', '#A9C4DD', 1.15, r=12)
     _gradient(definition, '#F0F7FD', '#D2E7FB', 270)
-    d.text(1446, 518, 198, 27, 'Reward Definition', 18.5, NAVY, bold=True)
+    d.text(1446, 518, 198, 27, 'Reward definition', 18.5, NAVY, bold=True)
     d.shape(1443, 554, 205, 42, '#FAFCFF', '#A9BDD2', 1.05, r=6)
-    _math(d, 1445, 555, 201, 41, _score('z') + [
-        ' = ', _m('b'), ' − [', *_energy('z'), ' − ', *_energy('0'), ']'
-    ], 16.0)
+    _math(d, 1445, 555, 201, 41,
+          [*_network('D', 'z'), ' = sigmoid(−', *_network('f', 'z'), ')'], 17.5)
     d.shape(1443, 604, 205, 42, '#FAFCFF', '#A9BDD2', 1.05, r=6)
     _math(d, 1448, 605, 195, 41, [
-        _m('r'), _sub('θ'), '(', _m('z'), ') = softplus(', *_score('z'), ')'
-    ], 16.0)
+        _m('r'), '(', _m('z'), ') = −log(1 − ', *_network('D', 'z'), ')'
+    ], 17.5)
 
     inequality = d.shape(1438, 678, 218, 82, '#EBF7E0', GREEN, 1.25, r=9)
     _gradient(inequality, '#F5FBED', '#E6F4D9', 270)
