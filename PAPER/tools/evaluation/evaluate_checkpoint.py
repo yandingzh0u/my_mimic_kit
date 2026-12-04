@@ -97,6 +97,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--start-mode", choices=START_MODES, default="phase0")
     parser.add_argument("--condition", choices=CONDITIONS, default="nominal")
+    parser.add_argument(
+        "--remaining-reference", action="store_true",
+        help="With grid starts, stop measuring each episode at its first reference boundary, even on wrapped motions.",
+    )
+    parser.add_argument("--push-step", type=int, help="Start a lateral pulse after this many control steps.")
+    parser.add_argument("--push-steps", type=int, default=3, help="Lateral pulse duration in control steps.")
+    parser.add_argument("--push-levels", type=float, nargs="+", default=[0., 150., 300., 600.],
+                        help="Absolute force levels (N), split equally between lateral signs except zero.")
+    parser.add_argument("--push-lateral", type=float, nargs=2,
+                        help="Unit world-XY lateral vector derived from the reference trajectory.")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--master-port", type=int, default=6381)
@@ -439,7 +449,7 @@ def _measure_batch1_policy_latency(
     return 1e6 * (time.perf_counter() - start) / repeats
 
 
-def _policy_reward(agent, info, env_reward: torch.Tensor) -> torch.Tensor:
+def _policy_reward(agent, info, env_reward: torch.Tensor, *, differential: bool = True) -> torch.Tensor:
     """Reconstruct the per-transition policy reward for diagnostics."""
 
     if not hasattr(agent, "_calc_disc_rewards") or "disc_obs" not in info:
@@ -451,7 +461,7 @@ def _policy_reward(agent, info, env_reward: torch.Tensor) -> torch.Tensor:
         task_weight = float(getattr(agent, "_task_reward_weight", 0.0))
         disc_weight = float(getattr(agent, "_disc_reward_weight", 1.0))
         return task_weight * env_reward + disc_weight * disc_reward
-    if "disc_obs_demo" in info:
+    if differential and "disc_obs_demo" in info:
         disc_input = info["disc_obs_demo"] - info["disc_obs"]
     else:
         disc_input = info["disc_obs"]
@@ -493,6 +503,18 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError("steps must be nonnegative")
     if args.condition != "nominal":
         raise ValueError("Only nominal policy evaluation is supported")
+    remaining_reference = getattr(args, "remaining_reference", False)
+    push_step = getattr(args, "push_step", None)
+    if remaining_reference and args.start_mode != "grid":
+        raise ValueError("--remaining-reference requires --start-mode grid")
+    if push_step is not None:
+        if args.start_mode != "phase0" or not args.push_lateral or push_step < 0 or args.push_steps <= 0:
+            raise ValueError("Push requires a phase0 start, nonnegative step, duration, and lateral vector")
+        levels = args.push_levels
+        if not all(math.isfinite(x) for x in levels) or levels != sorted(set(levels)) or levels[0] != 0.:
+            raise ValueError("Push levels must increase strictly from zero")
+        if not math.isclose(math.hypot(*args.push_lateral), 1., rel_tol=1e-5):
+            raise ValueError("Push lateral vector must have unit length")
 
     model_file = resolve_relocated_path(args.model_file)
     env_file = resolve_relocated_path(args.env_config)
@@ -505,7 +527,8 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
 
     env_config = load_yaml(env_file)
     agent_config = load_yaml(agent_file)
-    method = args.method or infer_method(agent_config, env_config)
+    inferred_method = infer_method(agent_config, env_config)
+    method = args.method or inferred_method
     motion_name = canonical_motion_name(args.motion) if args.motion else infer_motion(env_config)
 
     # MimicKit uses top-level imports such as ``envs.*``.
@@ -563,15 +586,38 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
         remaining_motion_steps = torch.ceil(
             torch.clamp_min(motion_lengths - env._motion_time_offsets, 0.0) / dt
         ).long()
-        expected_steps = torch.where(
-            wrap_mask,
-            torch.full_like(remaining_motion_steps, steps),
-            torch.minimum(
-                remaining_motion_steps,
+        if remaining_reference:
+            # Roundoff at an exactly aligned reference boundary is much
+            # smaller than one frame; avoid counting a spurious extra step.
+            remaining = (motion_lengths - env._motion_time_offsets) / dt
+            expected_steps = torch.ceil(remaining - 1.e-4).long().clamp(max=steps)
+        else:
+            expected_steps = torch.where(
+                wrap_mask,
                 torch.full_like(remaining_motion_steps, steps),
-            ),
-        )
+                torch.minimum(
+                    remaining_motion_steps,
+                    torch.full_like(remaining_motion_steps, steps),
+                ),
+            )
         expected_steps = torch.clamp_min(expected_steps, 1)
+        push_force_n = None
+        if push_step is not None:
+            if motion_name != "platform20" or push_step + args.push_steps >= steps:
+                raise ValueError("The turning-run pulse must finish before the evaluation horizon")
+            signed = [0.] + [x for level in args.push_levels[1:] for x in (-level, level)]
+            if num_envs % len(signed):
+                raise ValueError("Each signed force, including zero, must receive the same number of replicas")
+            push_force_n = torch.tensor(signed, dtype=torch.float32, device=args.device).repeat(
+                num_envs // len(signed)
+            )
+            lateral = torch.tensor([*args.push_lateral, 0.], dtype=torch.float32, device=args.device)
+            push_forces = push_force_n[:, None] * lateral
+            zero_push = torch.zeros_like(push_forces)
+            push_obj = env._get_char_id()
+            push_body = env._kin_char_model.get_body_id("pelvis")
+            if push_body != 0:
+                raise ValueError("Expected the pelvis to be the root body")
         original_episode_length = float(env._episode_length)
         if bool(torch.all(wrap_mask).item()):
             # Wrapped skills are evaluated continuously for the full 10-second
@@ -579,7 +625,7 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
             env._episode_length = max(original_episode_length, steps * dt)
 
         alive = torch.ones(num_envs, device=args.device, dtype=torch.bool)
-        first_done_step = torch.full(
+        first_done_step = expected_steps.clone() if remaining_reference else torch.full(
             (num_envs,), steps, device=args.device, dtype=torch.long
         )
         done_reason = torch.full(
@@ -648,6 +694,14 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
                 decision_seconds += time.perf_counter() - decision_start
 
                 action = torch.where(active_before.unsqueeze(-1), action, torch.zeros_like(action))
+                if push_force_n is not None:
+                    if push_step <= step < push_step + args.push_steps:
+                        forces = push_forces * active_before[:, None]
+                        env._engine.set_body_forces(None, push_obj, push_body, forces)
+                    elif step == push_step + args.push_steps:
+                        # Explicit clear avoids relying on the engine clearing
+                        # a force automatically between control steps.
+                        env._engine.set_body_forces(None, push_obj, push_body, zero_push)
                 obs, env_reward, done, info = env.step(action)
                 if args.save_disc_diffs:
                     # Match the post-step physical states and tracking errors
@@ -657,7 +711,8 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
                         active_before.unsqueeze(-1), raw_diff,
                         torch.full_like(raw_diff, torch.nan))
                     ts_disc_diff.append(_to_numpy(raw_diff))
-                reward_diagnostic = _policy_reward(agent, info, env_reward)
+                reward_diagnostic = _policy_reward(
+                    agent, info, env_reward, differential=inferred_method != "AMP")
 
                 sim = _query_sim(env)
                 ref = _query_reference(env)
@@ -736,6 +791,8 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
                 alive = torch.logical_and(
                     alive, done == base_env.DoneFlags.NULL.value
                 )
+                if remaining_reference:
+                    alive &= (step + 1 < expected_steps)
 
                 sim_disp_now = sim_root_pos1 - sim_root_pos0
                 ref_disp_now = ref_root_pos1 - ref_root_pos0
@@ -857,6 +914,8 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
             ),
             "completion": _to_numpy(completion),
         }
+        if push_force_n is not None:
+            episode_arrays["push_force_n"] = _to_numpy(push_force_n)
         for name, value in episode_tracking.items():
             episode_arrays[name] = _to_numpy(value)
         for name, value in behavior.items():
@@ -924,6 +983,15 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
                 "deterministic_mean_action": True,
                 "no_automatic_reset": True,
                 "completion_protocol_valid": completion_protocol_valid,
+                **({"remaining_reference_only": True} if remaining_reference else {}),
+                **({"push": {
+                    "completed_steps_at_start": push_step,
+                    "control_steps": args.push_steps,
+                    "duration_seconds": args.push_steps * dt,
+                    "levels_n": args.push_levels,
+                    "lateral_world_xy": args.push_lateral,
+                    "body": "pelvis",
+                }} if push_force_n is not None else {}),
                 **({"disc_diff_timing": "post_step"}
                    if args.save_disc_diffs else {}),
             },

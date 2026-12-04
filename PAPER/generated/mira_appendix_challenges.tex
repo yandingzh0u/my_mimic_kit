@@ -1,0 +1,28 @@
+\begin{appfigure}
+\includegraphics[width=\linewidth]{figures/mira_appendix_challenges.pdf}
+\caption{Phase coverage (left) and pulse response (right). At $300$ N
+we report how many trials finish the reference and how many recover;
+a policy can recover briefly and then fail later.}
+\label{fig:app_phase_and_push}
+\end{appfigure}
+
+\noindent\textbf{Reference starts.}
+Each checkpoint is reset at $256$ evenly spaced phases and scored on
+the remaining clip. The mean available suffix in the last phase bin
+is only $6$--$10$ steps, so these endpoints do not certify execution
+of a whole skill. For every terrain method, Jump Down runs to the
+end from every start and Turning Run fails once, at the same tested
+phase ($0.227$). MIRA completes $250/256$ Backflip suffixes; the three
+historical baseline checkpoints are unavailable for this test.
+
+\smallskip\noindent\textbf{Recovery during Turning Run.}
+We apply a lateral root force for $0.10$ s after step $49$ ($1.63$ s),
+at a turn chosen from the reference path. There are $32$ replicas per
+signed force; the panel pools both directions. Recovery begins at the
+first of six consecutive post-release frames with root position and
+orientation errors at most $0.20$ m and $0.20$ rad, respectively.
+The median among recovered trials is one frame ($0.033$ s) in every
+nonempty condition; no recovery by the end is counted separately.
+At $300$ N, ADD and DeepMimic finish all trials and MIRA finishes $62/64$,
+despite all MIRA trials meeting the recovery threshold.
+All methods finish and recover at $150$ N; none do either at $600$ N.

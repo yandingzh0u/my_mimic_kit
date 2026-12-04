@@ -1,0 +1,81 @@
+{
+  "protocol": {
+    "discriminator_schema": 4,
+    "training_seed": 0,
+    "samples_per_motion": 4096,
+    "sampling_seed": 2026,
+    "sampling": "First indices of a seeded CPU torch.randperm, without replacement.",
+    "direction": "Radial in normalized physical error space, u=z.",
+    "radial_scales": [
+      0.8,
+      1.0,
+      1.2
+    ],
+    "statistic": "(E(0.8*z) - 2*E(z) + E(1.2*z)) / ||z||_2",
+    "negative_count_rule": "Normalized second difference < -negative_tolerance.",
+    "negative_tolerance": 1e-08,
+    "zero_norm_cutoff": 1e-12,
+    "precision": "Float32 physical error extraction and checkpoint normalization; float64 energy forward and statistics.",
+    "controls": "Replace both hidden activations without changing weights, biases, or inputs. No retraining.",
+    "scope": "Midpoints are saved replay; scaled errors need not correspond to valid states. No policy or tracking comparison.",
+    "character": "data/assets/humanoid/humanoid.xml",
+    "character_sha256": "c595f943910c455648e3b1089c8d5be5a2abb7850dbfc8feba952ca68fa67319",
+    "torch_version": "2.7.0+cu128"
+  },
+  "motions": {
+    "soccer": {
+      "checkpoint": "output/mira_cmnn64_group_rms_soccer_cmu_10_02_2000_8192_seed0_20261122/checkpoint.pt",
+      "checkpoint_format_version": 2,
+      "checkpoint_sha256": "3cbd944b6d7200391c647842f5e201ec37482a22788d8361dd6c8defbe8ec30f",
+      "completed_updates": 2000,
+      "training_samples": 524288000,
+      "stored_replay_rows": 200000,
+      "replay_sample_indices_sha256_int64_le": "9dd6249c797d4a801eb26d2698c052ab8f4f3fd27e2fbf7ea8296311c322ea9d",
+      "usable_samples": 4096,
+      "results": {
+        "mixedelu": {
+          "median_normalized_second_difference": -0.001134936359602648,
+          "negative_count": 3976,
+          "negative_fraction": 0.970703125
+        },
+        "all_relu_control": {
+          "median_normalized_second_difference": 0.007756062807088286,
+          "negative_count": 0,
+          "negative_fraction": 0.0
+        },
+        "all_elu_control": {
+          "median_normalized_second_difference": 0.00036895372385237083,
+          "negative_count": 0,
+          "negative_fraction": 0.0
+        }
+      }
+    },
+    "backflip": {
+      "checkpoint": "output/mira_cmnn64_group_rms_backflip_2000_8192_seed0_20261113/checkpoint.pt",
+      "checkpoint_format_version": 2,
+      "checkpoint_sha256": "c30a6850673f515223a7d38c7f8104ccbf8ea533e51fe8b0e2082b1e7caab47b",
+      "completed_updates": 2000,
+      "training_samples": 524288000,
+      "stored_replay_rows": 200000,
+      "replay_sample_indices_sha256_int64_le": "9dd6249c797d4a801eb26d2698c052ab8f4f3fd27e2fbf7ea8296311c322ea9d",
+      "usable_samples": 4096,
+      "results": {
+        "mixedelu": {
+          "median_normalized_second_difference": -0.0007002740179365733,
+          "negative_count": 4095,
+          "negative_fraction": 0.999755859375
+        },
+        "all_relu_control": {
+          "median_normalized_second_difference": 0.011507779496137637,
+          "negative_count": 0,
+          "negative_fraction": 0.0
+        },
+        "all_elu_control": {
+          "median_normalized_second_difference": 0.0005381985482398621,
+          "negative_count": 0,
+          "negative_fraction": 0.0
+        }
+      }
+    }
+  }
+}

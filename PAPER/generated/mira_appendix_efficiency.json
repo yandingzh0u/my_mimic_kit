@@ -1,0 +1,490 @@
+{
+  "seed": 0,
+  "num_envs": 8192,
+  "rollout_steps_per_round": 32,
+  "max_rounds": 2000,
+  "milestone_fraction_of_horizon": 0.95,
+  "milestone_consecutive_checks": 3,
+  "motions": {
+    "sofa003": {
+      "label": "Sofa Sit",
+      "horizon": 171,
+      "log_interval_rounds": 100,
+      "methods": {
+        "AMP": {
+          "source": "output/amp_sofa003_2k_8192_seed0_20261122/train_metrics.jsonl",
+          "sha256": "23418f4b0e26b1dc54e4c2b44998edbf93962e7780440577423330df19ac61c6",
+          "resumes": 1,
+          "milestone": {
+            "round": 1201,
+            "samples": 314834944,
+            "wall_minutes": 118.41831153233846,
+            "train_episode_length": 78.79279327392578,
+            "phase0_episode_length": 171.0
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 198.3219125707944,
+            "train_episode_length": 84.11646270751953,
+            "phase0_episode_length": 171.0
+          }
+        },
+        "DeepMimic": {
+          "source": "output/deepmimic_sofa003_2k_8192_seed0_20261122/train_metrics.jsonl",
+          "sha256": "ad0ca3e81c57efcea9120aea38b320497bb7ca549f8ab1fde9417b89b1b90979",
+          "resumes": 0,
+          "milestone": {
+            "round": 801,
+            "samples": 209977344,
+            "wall_minutes": 50.08588305314382,
+            "train_episode_length": 82.70005798339844,
+            "phase0_episode_length": 171.0
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 125.6488455414772,
+            "train_episode_length": 84.98513793945312,
+            "phase0_episode_length": 171.0
+          }
+        },
+        "ADD": {
+          "source": "output/add_sofa003_2k_8192_seed0_20261122/train_metrics.jsonl",
+          "sha256": "e367b1230a0e6209c2a95e93c8841cc0ceac613a5774b86eddad944862cb5f9c",
+          "resumes": 0,
+          "milestone": {
+            "round": 1101,
+            "samples": 288620544,
+            "wall_minutes": 80.89373214244843,
+            "train_episode_length": 81.71693420410156,
+            "phase0_episode_length": 171.0
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 150.13738175233206,
+            "train_episode_length": 84.8829345703125,
+            "phase0_episode_length": 171.0
+          }
+        },
+        "MIRA": {
+          "source": "output/mira_cmnn64_group_rms_sofa003_2000_8192_seed0_20261122/train_metrics.jsonl",
+          "sha256": "16013c7727c05b344a267b1c889d0e7dc23635f432f545037c62c523fac77dcf",
+          "resumes": 0,
+          "milestone": {
+            "round": 701,
+            "samples": 183762944,
+            "wall_minutes": 50.45191512505214,
+            "train_episode_length": 79.0633773803711,
+            "phase0_episode_length": 171.0
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 144.93972079356513,
+            "train_episode_length": 85.07982635498047,
+            "phase0_episode_length": 171.0
+          }
+        }
+      }
+    },
+    "carry_box": {
+      "label": "Box Carry",
+      "horizon": 197,
+      "log_interval_rounds": 100,
+      "methods": {
+        "AMP": {
+          "source": "output/amp_carry_box_2k_8192_seed0_20261122/train_metrics.jsonl",
+          "sha256": "a9f419500560f4080f539bed5508d8f33b382998586c0b5a382beda38ee1b2af",
+          "resumes": 0,
+          "milestone": null,
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 228.46152181228,
+            "train_episode_length": 157.04774475097656,
+            "phase0_episode_length": 177.48658752441406
+          }
+        },
+        "DeepMimic": {
+          "source": "output/deepmimic_carry_box_2k_8192_seed0_20261122/train_metrics.jsonl",
+          "sha256": "fb64d1ffe3063057b281344052762cdbebc8ec57469c0211228e7c8820b8b7b6",
+          "resumes": 0,
+          "milestone": {
+            "round": 701,
+            "samples": 183762944,
+            "wall_minutes": 53.61704327662786,
+            "train_episode_length": 149.48477172851562,
+            "phase0_episode_length": 195.54315185546875
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 155.33526744445163,
+            "train_episode_length": 162.37380981445312,
+            "phase0_episode_length": 189.7322998046875
+          }
+        },
+        "ADD": {
+          "source": "output/add_carry_box_2k_8192_seed0_20261122/train_metrics.jsonl",
+          "sha256": "afb9d5dceb1c7cf561627b5542c6b0cc06f46e565539e6171edef8d07f3f8554",
+          "resumes": 0,
+          "milestone": null,
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 173.398126578331,
+            "train_episode_length": 161.7623291015625,
+            "phase0_episode_length": 167.89126586914062
+          }
+        },
+        "MIRA": {
+          "source": "output/mira_cmnn68_group_rms_carry_box_2000_8192_seed0_20261122/train_metrics.jsonl",
+          "sha256": "ae677f5850a7c4f139378199d388cf61e5ced9e243b12c455501e51dea08cbfa",
+          "resumes": 0,
+          "milestone": {
+            "round": 1801,
+            "samples": 472121344,
+            "wall_minutes": 155.18613952000936,
+            "train_episode_length": 163.85415649414062,
+            "phase0_episode_length": 191.2720947265625
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 172.313077322642,
+            "train_episode_length": 163.94139099121094,
+            "phase0_episode_length": 186.05284118652344
+          }
+        }
+      }
+    },
+    "soccer_cmu_10_02": {
+      "label": "Soccer",
+      "horizon": 130,
+      "log_interval_rounds": 20,
+      "methods": {
+        "AMP": {
+          "source": "output/amp_soccer_cmu_10_02_2k_8192_seed0_20261122/train_metrics.jsonl",
+          "sha256": "9f94379db99294025cc228f838873a32c6896a64717abb8b67a6407e44cb1f46",
+          "resumes": 0,
+          "milestone": {
+            "round": 61,
+            "samples": 15990784,
+            "wall_minutes": 6.816725413004558,
+            "train_episode_length": 114.78829956054688,
+            "phase0_episode_length": 129.968505859375
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 212.91963696479797,
+            "train_episode_length": 120.98506164550781,
+            "phase0_episode_length": 130.0
+          }
+        },
+        "DeepMimic": {
+          "source": "output/deepmimic_soccer_cmu_10_02_2k_8192_seed0_20261122/train_metrics.jsonl",
+          "sha256": "3dcd6d33a230f49ce356deb1496374853ad86c5b79540cd2eebce5748a40b5ef",
+          "resumes": 0,
+          "milestone": {
+            "round": 441,
+            "samples": 115605504,
+            "wall_minutes": 30.935885806878403,
+            "train_episode_length": 120.54583740234375,
+            "phase0_episode_length": 129.718994140625
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 132.17782638867695,
+            "train_episode_length": 129.13632202148438,
+            "phase0_episode_length": 130.0
+          }
+        },
+        "ADD": {
+          "source": "output/add_soccer_cmu_10_02_2k_8192_seed0_20261122/train_metrics.jsonl",
+          "sha256": "3e21cd4c1c92bbb2c8cdff1fe3d4de227b9069ca8b2c4f2c21af226fdeb08dfc",
+          "resumes": 0,
+          "milestone": {
+            "round": 141,
+            "samples": 36962304,
+            "wall_minutes": 11.591798484325409,
+            "train_episode_length": 116.76524353027344,
+            "phase0_episode_length": 129.27880859375
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 158.27467685540518,
+            "train_episode_length": 122.60942840576172,
+            "phase0_episode_length": 129.510498046875
+          }
+        },
+        "MIRA": {
+          "source": "output/mira_cmnn64_group_rms_soccer_cmu_10_02_2000_8192_seed0_20261122/train_metrics.jsonl",
+          "sha256": "e2878abadbcffd43f941f2ff134ccdceea1fb28cd1fae7c9ce656772fbecc44d",
+          "resumes": 0,
+          "milestone": {
+            "round": 61,
+            "samples": 15990784,
+            "wall_minutes": 5.111735705534617,
+            "train_episode_length": 118.15777587890625,
+            "phase0_episode_length": 130.0
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 152.40632859865823,
+            "train_episode_length": 129.5509490966797,
+            "phase0_episode_length": 130.0
+          }
+        }
+      }
+    },
+    "backflip": {
+      "label": "Backflip",
+      "horizon": 60,
+      "log_interval_rounds": 100,
+      "methods": {
+        "AMP": {
+          "source": "output/amp_backflip_2k_8192_seed0/train_metrics.jsonl",
+          "sha256": "cabd372ed7de491e9afcad8ace538d1b87c46ca804cf221f2bafd69601aea19a",
+          "resumes": 1,
+          "milestone": null,
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 167.65745586156845,
+            "train_episode_length": 56.733116149902344,
+            "phase0_episode_length": 56.78173065185547
+          }
+        },
+        "DeepMimic": {
+          "source": "output/deepmimic_backflip_2k_8192_seed0/train_metrics.jsonl",
+          "sha256": "efeda9eee5a04f8a2696cae5598366bd841dd953f34840b7d5ba977b4f498a9b",
+          "resumes": 0,
+          "milestone": {
+            "round": 701,
+            "samples": 183762944,
+            "wall_minutes": 35.3122346440951,
+            "train_episode_length": 54.866798400878906,
+            "phase0_episode_length": 60.0
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 102.67714386383692,
+            "train_episode_length": 58.54372787475586,
+            "phase0_episode_length": 60.0
+          }
+        },
+        "ADD": {
+          "source": "output/add_backflip_2k_8192_seed0/train_metrics.jsonl",
+          "sha256": "df207e950daf7a1a1833de6ee60cbccebbd0875563ab2373a656e2487a58e576",
+          "resumes": 0,
+          "milestone": {
+            "round": 1401,
+            "samples": 367263744,
+            "wall_minutes": 89.02593993345897,
+            "train_episode_length": 55.47221374511719,
+            "phase0_episode_length": 60.0
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 128.06164699792862,
+            "train_episode_length": 56.15017318725586,
+            "phase0_episode_length": 60.0
+          }
+        },
+        "MIRA": {
+          "source": "output/mira_cmnn64_group_rms_backflip_2000_8192_seed0_20261113/train_metrics.jsonl",
+          "sha256": "548f47c0c1f42357140978f4fa0f35925532c14130a6ef6b20374a194b91abf5",
+          "resumes": 1,
+          "milestone": {
+            "round": 901,
+            "samples": 236191744,
+            "wall_minutes": 58.813259263833366,
+            "train_episode_length": 56.57258987426758,
+            "phase0_episode_length": 60.0
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 132.06491293907166,
+            "train_episode_length": 59.374637603759766,
+            "phase0_episode_length": 60.0
+          }
+        }
+      }
+    },
+    "drop_turn3329": {
+      "label": "Jump Down",
+      "horizon": 86,
+      "log_interval_rounds": 100,
+      "methods": {
+        "AMP": {
+          "source": "output/amp_drop_turn3329_2000_8192_seed0_20261203/train_metrics.jsonl",
+          "sha256": "97e68f36a8b23802dacc4b031243334731bd6fca5ff9679f09dedb963ff040e6",
+          "resumes": 0,
+          "milestone": {
+            "round": 1001,
+            "samples": 262406144,
+            "wall_minutes": 94.48486507733664,
+            "train_episode_length": 42.65201187133789,
+            "phase0_episode_length": 86.0
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 190.7742171883583,
+            "train_episode_length": 43.24931716918945,
+            "phase0_episode_length": 86.0
+          }
+        },
+        "DeepMimic": {
+          "source": "output/deepmimic_drop_turn3329_2000_8192_seed0_20261203/train_metrics.jsonl",
+          "sha256": "7e8fee5772d01f5b97db00f30474bc90dc2129240112228a6a448e987f057803",
+          "resumes": 0,
+          "milestone": {
+            "round": 701,
+            "samples": 183762944,
+            "wall_minutes": 40.719687044620514,
+            "train_episode_length": 43.10878372192383,
+            "phase0_episode_length": 86.0
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 119.6210002541542,
+            "train_episode_length": 43.24774169921875,
+            "phase0_episode_length": 86.0
+          }
+        },
+        "ADD": {
+          "source": "output/add_drop_turn3329_2000_8192_seed0_20261125/train_metrics.jsonl",
+          "sha256": "4ef9f363d95ee21a2feda9039426214a9d8eaf4664e7d260a02284f40ac359ee",
+          "resumes": 0,
+          "milestone": {
+            "round": 901,
+            "samples": 236191744,
+            "wall_minutes": 59.64642716646194,
+            "train_episode_length": 43.022071838378906,
+            "phase0_episode_length": 86.0
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 133.9837223490079,
+            "train_episode_length": 43.25611114501953,
+            "phase0_episode_length": 86.0
+          }
+        },
+        "MIRA": {
+          "source": "output/mira_cmnn64_group_rms_drop_turn3329_2000_8192_seed0_20261125/train_metrics.jsonl",
+          "sha256": "d3cc79d003ffc834bf204ff599368f3af07c16628e7c0df3dd9848d4d0b4d9b8",
+          "resumes": 0,
+          "milestone": {
+            "round": 701,
+            "samples": 183762944,
+            "wall_minutes": 44.22705809275309,
+            "train_episode_length": 42.846580505371094,
+            "phase0_episode_length": 86.0
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 127.71629512310028,
+            "train_episode_length": 43.245323181152344,
+            "phase0_episode_length": 86.0
+          }
+        }
+      }
+    },
+    "platform20": {
+      "label": "Turning Run",
+      "horizon": 88,
+      "log_interval_rounds": 100,
+      "methods": {
+        "AMP": {
+          "source": "output/amp_platform20_2000_8192_seed0_20261203/train_metrics.jsonl",
+          "sha256": "3d1839ea806cea9be23f29ec7425d2820bd565048cc00ef705cd2eae8274b215",
+          "resumes": 0,
+          "milestone": {
+            "round": 901,
+            "samples": 236191744,
+            "wall_minutes": 81.21640932957331,
+            "train_episode_length": 42.40568542480469,
+            "phase0_episode_length": 88.0
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 180.27667103608448,
+            "train_episode_length": 44.12736129760742,
+            "phase0_episode_length": 88.0
+          }
+        },
+        "DeepMimic": {
+          "source": "output/deepmimic_platform20_2000_8192_seed0_20261203/train_metrics.jsonl",
+          "sha256": "9234895bfd1de510091e7f9923f109874f530a0fafa1dd032758242f9aa9dc5a",
+          "resumes": 0,
+          "milestone": {
+            "round": 701,
+            "samples": 183762944,
+            "wall_minutes": 38.404465556144714,
+            "train_episode_length": 43.129085540771484,
+            "phase0_episode_length": 88.0
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 108.51986040671666,
+            "train_episode_length": 44.2116584777832,
+            "phase0_episode_length": 88.0
+          }
+        },
+        "ADD": {
+          "source": "output/add_platform20_2000_8192_seed0_20261125/train_metrics.jsonl",
+          "sha256": "c7a429976343b11ca8834bcce86b9020b523f0c1695da7687a783fed4663c82c",
+          "resumes": 0,
+          "milestone": {
+            "round": 901,
+            "samples": 236191744,
+            "wall_minutes": 55.49410812060038,
+            "train_episode_length": 42.831878662109375,
+            "phase0_episode_length": 88.0
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 123.47081464529037,
+            "train_episode_length": 44.159568786621094,
+            "phase0_episode_length": 88.0
+          }
+        },
+        "MIRA": {
+          "source": "output/mira_cmnn64_group_rms_platform20_2000_8192_seed0_20261125/train_metrics.jsonl",
+          "sha256": "9b086d410e75dfebc35f45cd9c52d0cb748bf64f4c05dac1e3a957fb6eec639c",
+          "resumes": 0,
+          "milestone": {
+            "round": 801,
+            "samples": 209977344,
+            "wall_minutes": 49.32680253187816,
+            "train_episode_length": 42.90248489379883,
+            "phase0_episode_length": 88.0
+          },
+          "endpoint": {
+            "round": 2000,
+            "samples": 524288000,
+            "wall_minutes": 123.66404197216033,
+            "train_episode_length": 44.17222213745117,
+            "phase0_episode_length": 88.0
+          }
+        }
+      }
+    }
+  }
+}

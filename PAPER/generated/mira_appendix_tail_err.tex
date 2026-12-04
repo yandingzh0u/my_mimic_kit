@@ -1,0 +1,25 @@
+\begin{apptable}
+\caption{Absolute tracking errors at P90 and P95, averaged over the five matched motions.}
+\label{tab:app_tail_err}
+\renewcommand{\arraystretch}{1.14}\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Root pose} & \multicolumn{2}{c}{Body pose}
+& \multicolumn{3}{c}{Velocity} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-8}
+Method & Pos. [m] & Rot. [rad] & Pos. [m] & Rot. [rad]
+& Joint [rad/s] & Root [m/s] & Root ang. [rad/s] \\
+\midrule
+\multicolumn{8}{@{}l}{\textbf{P90}} \\
+AMP & 0.13827 & 0.14548 & 0.03818 & 0.16530 & 1.03630 & 0.21457 & 0.63442 \\
+DeepMimic & 0.07746 & 0.13863 & 0.03809 & 0.17521 & 1.06399 & 0.19976 & 0.61926 \\
+ADD & 0.11585 & 0.14227 & 0.06209 & 0.19610 & 0.93310 & 0.24459 & 0.61875 \\
+MIRA & \textbf{0.05067} & \textbf{0.08158} & \textbf{0.02787} & \textbf{0.11744} & \textbf{0.89423} & \textbf{0.14282} & \textbf{0.42661} \\
+\midrule
+\multicolumn{8}{@{}l}{\textbf{P95}} \\
+AMP & 0.15203 & 0.16617 & 0.04207 & 0.18226 & 1.19000 & 0.26407 & 0.79616 \\
+DeepMimic & 0.08683 & 0.16724 & 0.04708 & 0.20688 & 1.30848 & 0.25957 & 0.83338 \\
+ADD & 0.14435 & 0.19568 & 0.08732 & 0.26477 & 1.18578 & 0.32890 & 0.80165 \\
+MIRA & \textbf{0.06040} & \textbf{0.09197} & \textbf{0.03536} & \textbf{0.14568} & \textbf{1.10861} & \textbf{0.19340} & \textbf{0.55478} \\
+\bottomrule\end{tabular*}
+\end{apptable}

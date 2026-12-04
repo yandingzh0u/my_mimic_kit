@@ -1,0 +1,119 @@
+{
+  "protocol": {
+    "sample_count": 4096,
+    "sample_index_sha256": "9dd6249c797d4a801eb26d2698c052ab8f4f3fd27e2fbf7ea8296311c322ea9d",
+    "tolerance": 1e-10,
+    "surface": "Common normalized MIRA replay; finite directions chosen from each frozen score gradient.",
+    "scope": "A null probe does not certify global monotonicity."
+  },
+  "mira": {
+    "checkpoint": "output/mira_cmnn64_group_rms_backflip_2000_8192_seed0_20261113/checkpoint.pt",
+    "checkpoint_sha256": "c30a6850673f515223a7d38c7f8104ccbf8ea533e51fe8b0e2082b1e7caab47b",
+    "model_updates": 2000,
+    "negative_parameters": [
+      0,
+      0,
+      0
+    ],
+    "layer_weight_counts": [
+      21824,
+      174592,
+      512
+    ],
+    "maximum_score_partial": -0.09053277385182816,
+    "rows_with_positive_partial": 0,
+    "finite_steps": {
+      "0.01": {
+        "steepest_nonnegative": {
+          "rows_with_increased_score": 0,
+          "rows_with_increased_reward": 0,
+          "largest_reward_increase": 0.0
+        },
+        "steepest_single_coordinate": {
+          "rows_with_increased_score": 0,
+          "rows_with_increased_reward": 0,
+          "largest_reward_increase": 0.0
+        }
+      },
+      "0.05": {
+        "steepest_nonnegative": {
+          "rows_with_increased_score": 0,
+          "rows_with_increased_reward": 0,
+          "largest_reward_increase": 0.0
+        },
+        "steepest_single_coordinate": {
+          "rows_with_increased_score": 0,
+          "rows_with_increased_reward": 0,
+          "largest_reward_increase": 0.0
+        }
+      },
+      "0.1": {
+        "steepest_nonnegative": {
+          "rows_with_increased_score": 0,
+          "rows_with_increased_reward": 0,
+          "largest_reward_increase": 0.0
+        },
+        "steepest_single_coordinate": {
+          "rows_with_increased_score": 0,
+          "rows_with_increased_reward": 0,
+          "largest_reward_increase": 0.0
+        }
+      }
+    }
+  },
+  "signed": {
+    "checkpoint": "output/mira_signed_weights_backflip_2000_8192_seed0_20261122/checkpoint.pt",
+    "checkpoint_sha256": "8ad6ebdc15af1777c1d4c97388d903ba94d7b4b2eeb9e6b8199a534a11764661",
+    "model_updates": 2000,
+    "negative_parameters": [
+      98,
+      47,
+      0
+    ],
+    "layer_weight_counts": [
+      21824,
+      174592,
+      512
+    ],
+    "maximum_score_partial": -0.0905277924724887,
+    "rows_with_positive_partial": 0,
+    "finite_steps": {
+      "0.01": {
+        "steepest_nonnegative": {
+          "rows_with_increased_score": 0,
+          "rows_with_increased_reward": 0,
+          "largest_reward_increase": 0.0
+        },
+        "steepest_single_coordinate": {
+          "rows_with_increased_score": 0,
+          "rows_with_increased_reward": 0,
+          "largest_reward_increase": 0.0
+        }
+      },
+      "0.05": {
+        "steepest_nonnegative": {
+          "rows_with_increased_score": 0,
+          "rows_with_increased_reward": 0,
+          "largest_reward_increase": 0.0
+        },
+        "steepest_single_coordinate": {
+          "rows_with_increased_score": 0,
+          "rows_with_increased_reward": 0,
+          "largest_reward_increase": 0.0
+        }
+      },
+      "0.1": {
+        "steepest_nonnegative": {
+          "rows_with_increased_score": 0,
+          "rows_with_increased_reward": 0,
+          "largest_reward_increase": 0.0
+        },
+        "steepest_single_coordinate": {
+          "rows_with_increased_score": 0,
+          "rows_with_increased_reward": 0,
+          "largest_reward_increase": 0.0
+        }
+      }
+    }
+  }
+}
