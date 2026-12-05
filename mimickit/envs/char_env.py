@@ -92,20 +92,11 @@ class CharEnv(sim_env.SimEnv):
     
     def _build_kin_char_model(self, char_file):
         _, file_ext = os.path.splitext(char_file)
-        if (file_ext == ".xml"):
-            import anim.mjcf_char_model as mjcf_char_model
-            char_model = mjcf_char_model.MJCFCharModel(self._device)
-        elif (file_ext == ".urdf"):
-            import anim.urdf_char_model as urdf_char_model
-            char_model = urdf_char_model.URDFCharModel(self._device)
-        elif (file_ext == ".usd"):
-            import anim.usd_char_model as usd_char_model
-            char_model = usd_char_model.USDCharModel(self._device)
-        else:
-            print("Unsupported character file format: {:s}".format(file_ext))
-            assert(False)
+        if file_ext != ".xml":
+            raise ValueError("Unsupported character file format: {:s} (expected MJCF .xml)".format(file_ext))
 
-        self._kin_char_model = char_model
+        import anim.mjcf_char_model as mjcf_char_model
+        self._kin_char_model = mjcf_char_model.MJCFCharModel(self._device)
         self._kin_char_model.load(char_file)
         return
     

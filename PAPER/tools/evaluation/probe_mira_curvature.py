@@ -18,8 +18,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "mimickit")]
 from PAPER.tools.paths import recorded_path, resolve_relocated_path
 from anim.mjcf_char_model import MJCFCharModel
 from envs.add_env import build_disc_error_groups
-from learning.mira_model import ADDPairErrorMetrics, MixedELU
-from learning.physical_error_normalizer import PhysicalErrorNormalizer
+from learning.mira_model import ADDPairErrorMetrics, MixedELU, PhysicalErrorNormalizer
 
 RUNS = {
     "soccer": "mira_cmnn64_group_rms_soccer_cmu_10_02_2000_8192_seed0_20261122",
