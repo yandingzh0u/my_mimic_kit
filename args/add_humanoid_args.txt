@@ -1,6 +1,6 @@
 --num_envs 4096
 
---engine_config data/engines/isaac_gym_engine.yaml
+--engine_config data/engines/isaac_lab_engine.yaml
 --env_config data/envs/add_humanoid_env.yaml
 --agent_config data/agents/add_humanoid_agent.yaml
 

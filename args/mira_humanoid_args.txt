@@ -1,0 +1,10 @@
+--mode train
+--num_envs 4096
+
+--engine_config data/engines/isaac_lab_engine.yaml
+--env_config data/envs/add_humanoid_env.yaml
+--agent_config data/agents/mira_humanoid_agent.yaml
+
+--visualize false
+--out_dir output/mira_humanoid
+--max_samples 26214400

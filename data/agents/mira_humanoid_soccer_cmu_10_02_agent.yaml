@@ -1,42 +1,71 @@
-agent_name: MIRA
+agent_name: "MIRA"
+
 model:
-  actor_net: fc_2layers_1024units
+  actor_hidden_dims: [2048, 1024, 512, 256]
   actor_init_output_scale: 0.01
-  actor_std_type: FIXED
+  actor_std_type: "FIXED"
   action_std: 0.05
-  critic_net: fc_2layers_1024units
-actor_optimizer:
-  type: SGD
-  learning_rate: 1e-4
-critic_optimizer:
-  type: SGD
-  learning_rate: 1e-4
-disc_optimizer:
-  type: SGD
-  learning_rate: 0.00025
-  weight_decay: 0.0001
-discount: 0.99498743710662
-steps_per_iter: 32
+  critic_hidden_dims: [512, 512, 256]
+  dynamics_hidden_dims: [2048, 2048, 2048]
+
+discount: 0.98
+td_lambda: 0.95
+steps_per_iter: 16
 iters_per_output: 20
 test_episodes: 32
 normalizer_samples: 100000000
 use_mixed_precision: false
-actor_epochs: 5
-actor_batch_size: 4
-critic_epochs: 2
-critic_batch_size: 2
-disc_epochs: 2
-disc_batch_size: 2
-td_lambda: 0.9746794344808963
-ppo_clip_ratio: 0.2
-norm_adv_clip: 4.0
-action_bound_weight: 10.0
-action_entropy_weight: 0.0
-action_reg_weight: 0.0
+
+traj_buffer_size: 256
+decimation: 4
+include_root_xy: false
+spherical_right_mul: true
+wm_lr: 3e-4
+wm_horizon: 8
+wm_batch_size: 1024
+wm_batches_per_cycle: 14
+wm_warmup_batches: 80
+nominal_error_root_pos: 0.01
+nominal_error_root_ori: 0.02
+nominal_error_joint_ori: 0.1
+nominal_error_root_vel: 0.25
+nominal_error_root_avel: 0.75
+nominal_error_dof_vel: 1.5
+
+policy_lr: 2e-4
+critic_lr: 2e-4
+lr_min_ratio: 0.15
+lr_decay_iters: 400
+policy_beta2: 0.95
+policy_horizon: 12
+policy_batch_size: 1024
+policy_batches_per_cycle: 2
+updates_per_iter: 4
+survival_masking: true
+termination_softness: 0.05
+grad_clip_norm: 1.0
+grad_clip_value: 0.1
+action_bound_weight: 5.0
+action_rate_weight: 0.05
+collect_action_noise: 0.02
+critic_epochs: 5
+critic_minibatches: 4
+bptt_reward_scale: 0.12
+bptt_reward_margin: 3.0
+
+return_sampler_bins: 20
+return_sampler_steepness: 15.0
+return_sampler_explore: 0.4
+return_sampler_keep: 0.1
+return_sampler_memory: 256
+
+disc_optimizer_type: "SGD"
+disc_lr: 2.5e-4
+disc_weight_decay: 0.0001
 disc_buffer_size: 200000
 disc_replay_samples: 1000
+disc_batch_size: 4096
+disc_updates_per_iter: 8
 disc_logit_reg: 0.01
 disc_grad_penalty: 0
-disc_eval_batch_size: 0
-task_reward_weight: 0.0
-disc_reward_weight: 1.0
+disc_group_size_scaling: true

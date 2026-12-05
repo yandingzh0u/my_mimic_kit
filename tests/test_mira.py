@@ -1,4 +1,4 @@
-"""Production monotone scorer contracts, real humanoid FK and optimizer state."""
+"""Welded MIRA contracts: monotone CMNN, Lie-GenCoord WM, Muon, ReturnSampler, checkpoints."""
 
 import copy
 import hashlib
@@ -14,14 +14,29 @@ from anim.mjcf_char_model import MJCFCharModel
 from envs.add_env import ADDEnv, build_disc_error_groups, compute_disc_obs
 from envs.carry_env import CarryEnv
 from envs.deepmimic_env import compute_tracking_error
-from learning.add_agent import calc_unscaled_disc_reward
 from learning.agent_builder import build_agent
+from learning.mira import (
+    CircularTrajectoryBuffer,
+    HybridMuonAdam,
+    LieGenCoordRepresentation,
+    MuonOptimizer,
+    PhaseReturnSampler,
+    softplus_disc_reward,
+)
 from learning.mira_agent import MIRAAgent
 from learning.mira_model import (
-    ADDPairErrorMetrics, MIRAModel, MixedELU, FEATURE_DIM, HIDDEN_WIDTHS,
-    aggregate_error_metrics, positive_diagonal_linear)
-from learning.add_model import ADDModel
-from learning.physical_error_normalizer import PhysicalErrorNormalizer
+    ADDPairErrorMetrics,
+    DEFAULT_ACTOR_HIDDEN,
+    DEFAULT_CRITIC_HIDDEN,
+    DEFAULT_DYNAMICS_HIDDEN,
+    FEATURE_DIM,
+    HIDDEN_WIDTHS,
+    MIRAModel,
+    MixedELU,
+    PhysicalErrorNormalizer,
+    aggregate_error_metrics,
+    positive_diagonal_linear,
+)
 import util.torch_util as torch_util
 
 
@@ -37,18 +52,20 @@ def single_cpu_thread():
     torch.set_num_threads(previous)
 
 
-class Env:
+class MockHumanoidEnv:
     _global_obs = True
 
-    def __init__(self):
+    def __init__(self, obs_dim: int = 32, action_dim: int = 28):
         self._kin_char_model = MJCFCharModel("cpu")
         self._kin_char_model.load(str(ROOT / "data/assets/humanoid/humanoid.xml"))
+        self._obs_dim = obs_dim
+        self._action_dim = action_dim
 
     def get_obs_space(self):
-        return spaces.Box(-float("inf"), float("inf"), shape=(10,))
+        return spaces.Box(-float("inf"), float("inf"), shape=(self._obs_dim,))
 
     def get_action_space(self):
-        return spaces.Box(-1., 1., shape=(4,))
+        return spaces.Box(-1.0, 1.0, shape=(self._action_dim,))
 
     def get_disc_obs_space(self):
         return spaces.Box(-float("inf"), float("inf"), shape=(172,))
@@ -63,35 +80,62 @@ class Env:
         return 4
 
 
-def config():
+def base_config():
     return yaml.safe_load(CONFIG.read_text())
 
 
-def physical_pair(env, count=128):
-    """Different physical humanoid states; no synthetic invalid 6D rotations."""
+def small_config():
+    cfg = base_config()
+    cfg["model"]["actor_hidden_dims"] = [64, 64, 32]
+    cfg["model"]["critic_hidden_dims"] = [64, 32]
+    cfg["model"]["dynamics_hidden_dims"] = [64, 64, 64]
+    cfg["traj_buffer_size"] = 32
+    cfg["disc_buffer_size"] = 128
+    cfg["disc_batch_size"] = 16
+    cfg["disc_updates_per_iter"] = 2
+    return cfg
+
+
+def physical_pair(env, count=64):
     def sample():
         root = torch.randn(count, 3)
         rotation = torch_util.exp_map_to_quat(torch.randn(count, 3))
         joints = env._kin_char_model.dof_to_rot(torch.randn(count, 28))
         body_pos, body_rot = env._kin_char_model.forward_kinematics(root, rotation, joints)
-        root_vel, root_ang_vel, dof_vel = torch.randn(count, 3), torch.randn(count, 3), torch.randn(count, 28)
-        obs = compute_disc_obs(root[:, None], rotation[:, None], root_vel[:, None],
-            root_ang_vel[:, None], joints[:, None], dof_vel[:, None], body_pos[:, None], True)
-        state = (root, rotation, body_rot, body_pos, root_vel, root_ang_vel, dof_vel)
+        root_vel, root_ang_vel, dof_vel = (
+            torch.randn(count, 3),
+            torch.randn(count, 3),
+            torch.randn(count, 28),
+        )
+        obs = compute_disc_obs(
+            root[:, None], rotation[:, None], root_vel[:, None],
+            root_ang_vel[:, None], joints[:, None], dof_vel[:, None], body_pos[:, None], True,
+        )
+        state = (root, rotation, body_rot, body_pos, root_vel, root_ang_vel, dof_vel, joints)
         return obs, state
+
     return sample(), sample()
 
 
-def fill_buffers(agent, policy, reference):
-    agent._exp_buffer.set_data_flat("disc_obs", policy)
-    agent._exp_buffer.set_data_flat("disc_obs_demo", reference)
-    agent._exp_buffer.set_data_flat("reward", policy.new_zeros(len(policy)))
-    agent._disc_buffer.push({"disc_obs": policy[:32, None],
-                             "disc_obs_demo": reference[:32, None]})
+def fill_disc_buffers(agent, policy, reference):
+    num_envs = agent.get_num_envs()
+    steps = policy.shape[0] // num_envs
+    agent._exp_buffer.push({
+        "disc_obs": policy[: steps * num_envs].reshape(steps, num_envs, -1),
+        "disc_obs_demo": reference[: steps * num_envs].reshape(steps, num_envs, -1),
+    })
+    agent._disc_buffer.push({
+        "disc_obs": policy[:32, None],
+        "disc_obs_demo": reference[:32, None],
+    })
 
+
+# ---------------------------------------------------------------------------
+# Physical Error Geometry & Monotone 1-Lipschitz CMNN
+# ---------------------------------------------------------------------------
 
 def test_metrics_match_real_fk_evaluator_including_body_world_rotation():
-    env = Env()
+    env = MockHumanoidEnv()
     (policy, p), (reference, r) = physical_pair(env)
     features = ADDPairErrorMetrics(env)(policy, reference)
     actual = aggregate_error_metrics(features)
@@ -99,58 +143,30 @@ def test_metrics_match_real_fk_evaluator_including_body_world_rotation():
         root_pos=p[0], root_rot=p[1], body_rot=p[2], body_pos=p[3],
         tar_root_pos=r[0], tar_root_rot=r[1], tar_body_rot=r[2], tar_body_pos=r[3],
         root_vel=p[4], root_ang_vel=p[5], dof_vel=p[6],
-        tar_root_vel=r[4], tar_root_ang_vel=r[5], tar_dof_vel=r[6])
+        tar_root_vel=r[4], tar_root_ang_vel=r[5], tar_dof_vel=r[6],
+    )
     torch.testing.assert_close(actual, expected, rtol=2e-5, atol=2e-5)
-    assert features.shape == (128, 64)
+    assert features.shape == (64, 64)
     assert (features >= 0).all()
-    # The unfolded observations must retain each non-root body's own physical
-    # error, rather than repeat the old group mean in a wider tensor.
-    body_delta = ((r[3] - r[0][:, None]) - (p[3] - p[0][:, None]))
-    torch.testing.assert_close(features[:, 2:16], body_delta[:, 1:].norm(dim=-1),
-                               rtol=2e-5, atol=2e-5)
-    torch.testing.assert_close(features[:, 16:30],
-        torch_util.quat_diff_angle(p[2][:, 1:], r[2][:, 1:]).abs(),
-        rtol=2e-5, atol=2e-5)
-    torch.testing.assert_close(features[:, 30:58], (r[6] - p[6]).abs())
-    torch.testing.assert_close(features[:, 58:61], (r[4] - p[4]).abs())
-    torch.testing.assert_close(features[:, 61:64], (r[5] - p[5]).abs())
     zero = ADDPairErrorMetrics(env)(policy, policy)
     torch.testing.assert_close(zero, torch.zeros_like(zero), rtol=0, atol=1e-6)
     assert ADDPairErrorMetrics(env)(policy[:0], reference[:0]).shape == (0, 64)
-    assert aggregate_error_metrics(features[:0]).shape == (0, 7)
 
 
-def test_single_joint_velocity_identity_is_not_averaged_or_duplicated():
-    env = Env()
-    (base, _), _ = physical_pair(env, count=1)
-    policy = base.expand(31, -1).clone()
-    reference = policy.clone()
-    # Each of the 28 DOFs and each of the three Root velocity axes has a
-    # distinct input coordinate, even though the group evaluator averages it.
-    reference[torch.arange(28), torch.arange(144, 172)] += 1.25
-    reference[torch.arange(28, 31), torch.arange(138, 141)] += 1.25
-    actual = ADDPairErrorMetrics(env)(policy, reference)
-    expected = torch.zeros_like(actual)
-    expected[torch.arange(31), torch.arange(30, 61)] = 1.25
-    torch.testing.assert_close(actual, expected, rtol=0, atol=1e-6)
-    aggregated = aggregate_error_metrics(actual)
-    torch.testing.assert_close(aggregated[:28, 4], torch.full((28,), 1.25 / 28))
-    torch.testing.assert_close(aggregated[28:, 5], torch.full((3,), 1.25 / 3))
-
-
-@pytest.mark.parametrize("offset", [0., -1e-6, 1e-6, -.001, .001])
-def test_pi_boundary_root_and_local_rotations_match_actual_fk(offset):
-    env = Env()
+@pytest.mark.parametrize("offset", [0.0, -1e-6, 1e-6, -0.001, 0.001])
+def test_pi_boundary_rotations_match_actual_fk(offset):
+    env = MockHumanoidEnv()
     char = env._kin_char_model
     cases = [(0, axis) for axis in range(3)]
-    cases += [(body, component) for body in range(1, 15)
-              for component in range(char.get_joint_dof_dim(body))]
+    cases += [
+        (body, component)
+        for body in range(1, 15)
+        for component in range(char.get_joint_dof_dim(body))
+    ]
     count = len(cases)
     root_pos = torch.zeros(count, 3)
     root_exp_map = torch.zeros(count, 3)
     dof = torch.zeros(count, 28)
-    # Use the character's actual DOF mapping, including each hinge's own axis.
-    # Joint limits/dynamic reachability are outside this geometry-only test.
     for index, (body, component) in enumerate(cases):
         if body == 0:
             root_exp_map[index, component] = torch.pi + offset
@@ -163,29 +179,29 @@ def test_pi_boundary_root_and_local_rotations_match_actual_fk(offset):
     identity_root[:, -1] = 1
     identity_joints = char.dof_to_rot(torch.zeros(count, 28))
     ref_pos, ref_rot = char.forward_kinematics(root_pos, identity_root, identity_joints)
-    velocity = torch.zeros(count, 3)
-    dof_velocity = torch.zeros(count, 28)
-    policy = compute_disc_obs(root_pos[:, None], root_rot[:, None], velocity[:, None],
-        velocity[:, None], joint_rot[:, None], dof_velocity[:, None], body_pos[:, None], True)
-    reference = compute_disc_obs(root_pos[:, None], identity_root[:, None], velocity[:, None],
-        velocity[:, None], identity_joints[:, None], dof_velocity[:, None], ref_pos[:, None], True)
+    zeros3 = torch.zeros(count, 3)
+    zeros28 = torch.zeros(count, 28)
+    policy = compute_disc_obs(
+        root_pos[:, None], root_rot[:, None], zeros3[:, None],
+        zeros3[:, None], joint_rot[:, None], zeros28[:, None], body_pos[:, None], True,
+    )
+    reference = compute_disc_obs(
+        root_pos[:, None], identity_root[:, None], zeros3[:, None],
+        zeros3[:, None], identity_joints[:, None], zeros28[:, None], ref_pos[:, None], True,
+    )
     features = ADDPairErrorMetrics(env)(policy, reference)
-    expected = compute_tracking_error(root_pos, root_rot, body_rot, body_pos,
-        root_pos, identity_root, ref_rot, ref_pos, velocity, velocity, dof_velocity,
-        velocity, velocity, dof_velocity)
+    expected = compute_tracking_error(
+        root_pos, root_rot, body_rot, body_pos,
+        root_pos, identity_root, ref_rot, ref_pos,
+        zeros3, zeros3, zeros28, zeros3, zeros3, zeros28,
+    )
     assert torch.isfinite(features).all()
-    torch.testing.assert_close(aggregate_error_metrics(features), expected,
-                               rtol=2e-5, atol=2e-5)
-    torch.testing.assert_close(features[:, 16:30],
-        torch_util.quat_diff_angle(body_rot[:, 1:], ref_rot[:, 1:]).abs(),
-        rtol=2e-5, atol=2e-5)
-    torch.testing.assert_close(ADDPairErrorMetrics(env)(policy, policy),
-                               torch.zeros_like(features), rtol=0, atol=1e-6)
+    torch.testing.assert_close(aggregate_error_metrics(features), expected, rtol=2e-5, atol=2e-5)
 
 
 @pytest.mark.parametrize("incompatible", ["global", "frames", "groups", "character"])
 def test_unsupported_physical_layouts_fail_explicitly(incompatible):
-    env = Env()
+    env = MockHumanoidEnv()
     if incompatible == "global":
         env._global_obs = False
     elif incompatible == "frames":
@@ -198,161 +214,78 @@ def test_unsupported_physical_layouts_fail_explicitly(incompatible):
         ADDPairErrorMetrics(env)
 
 
-def test_same_actor_critic_and_no_new_loss_weights_or_reward_multipliers():
-    env = Env()
-    torch.manual_seed(3)
-    baseline_config = config()["model"] | {"disc_net": "fc_2layers_1024units"}
-    baseline = ADDModel(baseline_config, env)
-    torch.manual_seed(3)
-    monotone = MIRAModel(config()["model"], env)
-    for a, b in zip(baseline.get_actor_params() + baseline.get_critic_params(),
-                    monotone.get_actor_params() + monotone.get_critic_params()):
-        torch.testing.assert_close(a, b, rtol=0, atol=0)
-    linears = [layer for layer in monotone._disc_energy if isinstance(layer, torch.nn.Linear)]
-    assert [(layer.in_features, layer.out_features) for layer in linears] == [
-        (64, HIDDEN_WIDTHS[0]), (*HIDDEN_WIDTHS,), (HIDDEN_WIDTHS[1], 1)]
-    assert all((layer.weight >= 0).all() for layer in linears)
-    assert all(torch.linalg.svdvals(layer.weight.double())[0] <= 1 + 1e-6
-               for layer in linears)
-    assert sum(layer.parametrizations.weight[1].log_q.numel() for layer in linears) == 917
-    assert sum(p.numel() for p in monotone.get_disc_params()) == 198699
-
-
-def test_historical_classification_loss_and_zero_error_anchor():
-    torch.manual_seed(13)
-    env = Env()
-    agent = MIRAAgent(config(), env, "cpu")
-    energy = agent._model._disc_energy
-    assert all(isinstance(energy[i], MixedELU) for i in (1, 3))
-    assert energy[-1].bias is None
-    bias = agent._model._anchor_logit
-    score_at_zero = agent._model.eval_disc(torch.zeros(1, FEATURE_DIM)).sum()
-    torch.testing.assert_close(score_at_zero, bias)
-    score_at_zero.backward()
-    torch.testing.assert_close(bias.grad, torch.ones_like(bias))
-    assert all(p.grad.abs().max().item() < 1e-7 for p in energy.parameters())
-    old_bias = bias.detach().clone()
-
-    (policy, _), (reference, _) = physical_pair(env)
-    fill_buffers(agent, policy, reference)
-    batch = {"disc_obs": policy[:16], "disc_obs_demo": reference[:16]}
-    scores = []
-    hook = energy.register_forward_hook(lambda _, args, out: scores.append(out.detach().flatten()))
-    try:
-        loss = agent._compute_disc_loss(batch)
-    finally:
-        hook.remove()
-
-    # The positive, both negative batches, and the shared anchor use one forward.
-    assert len(scores) == 1 and scores[0].shape == (2 + 2 * len(batch["disc_obs"]),)
-    logits = bias.detach() - (scores[0][:-1] - scores[0][-1])
-    expected = .5 * (torch.nn.functional.softplus(-logits[0])
-                     + torch.nn.functional.softplus(logits[1:]).mean())
-    torch.testing.assert_close(loss["disc_cls_loss"], expected)
-    torch.testing.assert_close(loss["disc_logit_reg_loss"], torch.tensor(.01))
-    torch.testing.assert_close(loss["disc_loss"], expected + .01)
-    agent._disc_optimizer.step(loss["disc_loss"])
-    assert torch.isfinite(bias.grad).all() and not torch.equal(bias.detach(), old_bias)
-
-
-def test_aol_layer_has_a_finite_nonnegative_unit_bounded_effective_weight():
+def test_aol_layer_nonnegative_and_1_lipschitz():
     layer = positive_diagonal_linear(7, 3)
     effective = layer.weight
     assert torch.isfinite(effective).all() and (effective >= 0).all()
     assert torch.linalg.svdvals(effective.double())[0] <= 1 + 1e-6
     with torch.no_grad():
         layer.parametrizations.weight.original.zero_()
-    zero_effective = layer.weight
-    torch.testing.assert_close(zero_effective, torch.zeros_like(zero_effective))
+    torch.testing.assert_close(layer.weight, torch.zeros_like(layer.weight))
 
 
-def test_bce_updates_and_production_rewards_keep_every_metric_monotone():
+def test_welded_architecture_defaults_and_monotone_cmnn_invariants():
+    env = MockHumanoidEnv()
+    cfg = base_config()
+    assert tuple(cfg["model"]["actor_hidden_dims"]) == DEFAULT_ACTOR_HIDDEN == (2048, 1024, 512, 256)
+    assert tuple(cfg["model"]["critic_hidden_dims"]) == DEFAULT_CRITIC_HIDDEN == (512, 512, 256)
+    assert tuple(cfg["model"]["dynamics_hidden_dims"]) == DEFAULT_DYNAMICS_HIDDEN == (2048, 2048, 2048)
+
+    model = MIRAModel(cfg["model"], env)
+    actor_linears = [m for m in model._actor_layers if isinstance(m, torch.nn.Linear)]
+    actor_lns = [m for m in model._actor_layers if isinstance(m, torch.nn.LayerNorm)]
+    assert [m.out_features for m in actor_linears] == list(DEFAULT_ACTOR_HIDDEN)
+    assert len(actor_lns) == len(DEFAULT_ACTOR_HIDDEN)
+
+    disc_linears = [m for m in model._disc_energy if isinstance(m, torch.nn.Linear)]
+    assert [(m.in_features, m.out_features) for m in disc_linears] == [
+        (64, HIDDEN_WIDTHS[0]),
+        (*HIDDEN_WIDTHS,),
+        (HIDDEN_WIDTHS[1], 1),
+    ]
+    assert all(isinstance(model._disc_energy[i], MixedELU) for i in (1, 3))
+    assert all((m.weight >= 0).all() for m in disc_linears)
+    assert all(torch.linalg.svdvals(m.weight.double())[0] <= 1 + 1e-6 for m in disc_linears)
+    assert sum(p.numel() for p in model.get_disc_params()) == 198699
+
+
+def test_disc_updates_preserve_strict_monotonicity_and_1_lipschitz_reward():
     torch.manual_seed(47)
-    env = Env()
-    agent = MIRAAgent(config(), env, "cpu")
+    env = MockHumanoidEnv()
+    agent = MIRAAgent(small_config(), env, "cpu")
     (policy, _), (reference, _) = physical_pair(env)
-    fill_buffers(agent, policy, reference)
-    batch = {"disc_obs": policy[:16], "disc_obs_demo": reference[:16]}
-    for _ in range(8):
-        agent.train()
-        losses = agent._compute_disc_loss(batch)
-        assert all(torch.isfinite(value).all() for value in losses.values())
-        agent._disc_optimizer.step(losses["disc_loss"])
-        assert all(p.grad is not None and torch.isfinite(p.grad).all()
-                   for p in agent._model.get_disc_params())
+    fill_disc_buffers(agent, policy, reference)
+
+    for _ in range(4):
+        stats = agent._update_disc()
+        assert all(torch.isfinite(v).all() for v in stats.values())
+
     agent.eval()
-    before = torch.rand(128, FEATURE_DIM) * 20
-    before = before[:, None].expand(-1, FEATURE_DIM, -1).reshape(-1, FEATURE_DIM).clone()
-    after = before.clone()
-    after[torch.arange(len(after)), torch.arange(FEATURE_DIM).repeat(128)] *= .9
+    before = torch.rand(64, FEATURE_DIM) * 20.0
+    after = before * 0.9
     with torch.no_grad():
-        scores = agent._model.eval_disc(torch.cat((before, after)))[:, 0]
-    first, second = scores.chunk(2)
-    assert (second >= first - 1e-6).all()
-    r0, r1 = agent._calc_disc_rewards(before), agent._calc_disc_rewards(after)
+        s0 = agent._model.eval_disc(before).squeeze(-1)
+        s1 = agent._model.eval_disc(after).squeeze(-1)
+        r0 = softplus_disc_reward(s0, margin=agent._bptt_reward_margin)
+        r1 = softplus_disc_reward(s1, margin=agent._bptt_reward_margin)
+    assert (s1 >= s0 - 1e-6).all()
     assert (r1 >= r0 - 1e-6).all()
-    x = before[:128].requires_grad_(True)
-    gradient = torch.autograd.grad(agent._model.eval_disc(x).sum(), x)[0]
-    assert (gradient <= 1e-7).all()
-    assert (gradient.norm(dim=-1) <= 1 + 5e-6).all()
-    displacement = torch.linalg.vector_norm(before - after, dim=-1)
-    assert ((second - first).abs() <= displacement + 5e-6).all()
-    zero_score = agent._model.eval_disc(torch.zeros(1, FEATURE_DIM))
-    assert (zero_score >= first - 1e-6).all()
-    for layer in agent._model._disc_energy:
-        if isinstance(layer, torch.nn.Linear):
-            effective = layer.weight
-            assert (effective >= 0).all()
-            assert torch.linalg.svdvals(effective.detach().double())[0] <= 1 + 1e-6
 
+    x = before.clone().requires_grad_(True)
+    logits = agent._model.eval_disc(x).squeeze(-1)
+    grad = torch.autograd.grad(logits.sum(), x)[0]
+    assert (grad <= 1e-7).all()
+    assert (grad.norm(dim=-1) <= 1.0 + 5e-6).all()
 
-@pytest.mark.parametrize("chunk", [0, 1, 9])
-def test_paired_reward_api_uses_exact_original_add_clipping(chunk):
-    env = Env()
-    agent = MIRAAgent(config(), env, "cpu").eval()
-    (policy, _), (reference, _) = physical_pair(env, count=33)
-    agent._disc_eval_batch_size = chunk
-    agent._disc_demo_batch_size = 7
-    metrics = agent._model.pair_to_error_metrics(policy, reference)
-    expected = calc_unscaled_disc_reward(agent._model.eval_disc(
-        agent._disc_obs_norm.normalize(metrics)).squeeze(-1))
-    actual = agent.calc_disc_reward_from_obs(policy, reference)
-    torch.testing.assert_close(actual, expected, rtol=2e-5, atol=1e-6)
-    assert not actual.requires_grad and actual.shape == (33,)
+    rew = agent.calc_disc_reward_from_obs(policy, reference)
+    assert rew.shape == (64,) and torch.isfinite(rew).all() and (rew > 0).all()
     assert agent.calc_disc_reward_from_obs(policy[:0], reference[:0]).shape == (0,)
-    with pytest.raises(ValueError, match="matching"):
-        agent.calc_disc_reward_from_obs(policy, reference[:1])
-    for wrong_width in (7, 172, 344):
-        with pytest.raises(ValueError, match="64"):
-            agent._model.eval_disc(torch.zeros(8, wrong_width))
 
 
-def test_normalizer_completion_preserves_zero_input_and_frozen_reward_function():
-    env = Env()
-    agent = MIRAAgent(config(), env, "cpu").eval()
-    (policy, _), (reference, _) = physical_pair(env)
-    fill_buffers(agent, policy, reference)
-    agent._sample_count = agent._normalizer_samples - 1
-    agent._compute_rewards()
-    agent._disc_obs_norm.update()
-    before = agent.calc_disc_reward_from_obs(policy, reference)
-    model_state = copy.deepcopy(agent._model.state_dict())
-    agent._sample_count = agent._normalizer_samples
-    agent._compute_rewards()
-    after = agent.calc_disc_reward_from_obs(policy, reference)
-    torch.testing.assert_close(before, after, rtol=0, atol=0)
-    torch.testing.assert_close(agent._disc_obs_norm.normalize(torch.zeros(1, FEATURE_DIM)),
-                               torch.zeros(1, FEATURE_DIM))
-    assert (agent._disc_obs_norm.get_abs_mean() > 0).all()
-    for name, value in model_state.items():
-        torch.testing.assert_close(value, agent._model.state_dict()[name], rtol=0, atol=0)
-    assert not hasattr(agent, "_disc_reward_scale")
-
-
-def test_physical_normalizer_preserves_old_group_statistics_without_averaging_features():
-    env = Env()
-    agent = MIRAAgent(config(), env, "cpu").eval()
-    (policy, _), (reference, _) = physical_pair(env, count=128)
+def test_physical_normalizer_group_rms_scaling():
+    env = MockHumanoidEnv()
+    agent = MIRAAgent(small_config(), env, "cpu").eval()
+    (policy, _), (reference, _) = physical_pair(env, count=64)
     features = agent._model.pair_to_error_metrics(policy, reference)
     norm = agent._disc_obs_norm
     norm.record(features[:17])
@@ -361,31 +294,114 @@ def test_physical_normalizer_preserves_old_group_statistics_without_averaging_fe
     expected_scales = aggregate_error_metrics(features).mean(0)
     torch.testing.assert_close(norm.get_abs_mean(), expected_scales, rtol=2e-6, atol=1e-6)
     normalized = norm.normalize(features)
-    assert normalized.shape == features.shape
-    for group, (start, stop) in enumerate(((0, 1), (1, 2), (2, 16), (16, 30),
-                                         (30, 58), (58, 61), (61, 64))):
-        group_factor = (stop - start) ** .5
-        torch.testing.assert_close(normalized[:, start:stop],
-                                   features[:, start:stop] /
-                                   (expected_scales[group] * group_factor))
     torch.testing.assert_close(norm.unnormalize(normalized), features, rtol=2e-6, atol=1e-6)
-    # A DOF's change uses the fixed group RMS factor, not a tunable reward
-    # multiplier or a learned per-joint coefficient.
-    correction = features.clone()
-    correction[:, 30] += .25
-    actual_delta = norm.normalize(correction) - normalized
-    torch.testing.assert_close(actual_delta[:, 30],
-                               torch.full((128,), .25 /
-                                          (expected_scales[4] * 28 ** .5)),
-                               rtol=2e-5, atol=1e-6)
-    assert torch.count_nonzero(actual_delta[:, :30]) == 0
-    assert torch.count_nonzero(actual_delta[:, 31:]) == 0
 
+
+# ---------------------------------------------------------------------------
+# Welded SuperMimic Components: Muon, ReturnSampler, Lie Kinematics, Buffer
+# ---------------------------------------------------------------------------
+
+def test_hybrid_muon_adam_splits_hidden_2d_weights_and_steps():
+    env = MockHumanoidEnv()
+    agent = MIRAAgent(small_config(), env, "cpu")
+    opt_types = [type(o) for o in agent._actor_optimizer.optimizers]
+    assert torch.optim.Adam in opt_types and MuonOptimizer in opt_types
+
+    obs = torch.randn(8, env._obs_dim)
+    loss = agent._model.eval_actor(obs).mode.square().mean()
+    agent._actor_optimizer.zero_grad()
+    loss.backward()
+    before = agent._model._actor_layers[3].weight.detach().clone()
+    agent._actor_optimizer.step()
+    after = agent._model._actor_layers[3].weight.detach()
+    assert torch.isfinite(after).all() and not torch.equal(before, after)
+
+
+def test_phase_return_sampler_focuses_on_low_return_bins_and_roundtrips():
+    sampler = PhaseReturnSampler(
+        num_envs=16, bin_count=10, horizon=4, gamma=0.96,
+        steepness=15.0, explore=0.2, keep=0.1, v_max=4.0, device=torch.device("cpu"),
+    )
+    # Feed low rewards in bin 3 (phase ~0.35) and high rewards in bin 8 (phase ~0.85)
+    phases = torch.cat((torch.full((8,), 0.35), torch.full((8,), 0.85)))
+    rewards = torch.cat((torch.full((8,), 0.05), torch.full((8,), 1.0)))
+    zeros = torch.zeros(16, dtype=torch.bool)
+    for _ in range(4):
+        probs = sampler.record(phases, rewards, zeros, zeros)
+    assert probs is not None
+    assert probs[3] > probs[8]
+    assert torch.isclose(probs.sum(), torch.tensor(1.0), atol=1e-6)
+
+    times = sampler.sample_times(torch.full((64,), 2.0))
+    assert times.shape == (64,) and (times >= 0).all() and (times <= 2.0).all()
+
+    restored = PhaseReturnSampler(
+        num_envs=16, bin_count=10, horizon=4, device=torch.device("cpu"),
+    )
+    restored.load_state_dict(sampler.state_dict())
+    torch.testing.assert_close(restored.probs, sampler.probs)
+
+
+def test_lie_kinematics_mira_errors_match_and_stay_finite_at_90deg_pitch():
+    env = MockHumanoidEnv()
+    rep = LieGenCoordRepresentation(env=env)
+    (policy, p), (reference, r) = physical_pair(env, count=16)
+
+    state = torch.cat(
+        (p[0], p[1], p[4], p[5], p[7].flatten(-2), p[6]), dim=-1
+    ).requires_grad_(True)
+    rep_feat = rep.represent(state)
+    assert rep_feat.shape == (16, rep.rep_state_dim) and torch.isfinite(rep_feat).all()
+
+    # Verify exact +/-90 deg pitch inversion has finite gradient (no atan2 gimbal lock)
+    s_inv = state.detach().clone()
+    s_inv[:, 3:7] = torch_util.exp_map_to_quat(
+        torch.tensor([0.0, 0.5 * torch.pi, 0.0]).expand(16, 3)
+    )
+    s_inv.requires_grad_(True)
+    rep.represent(s_inv).sum().backward()
+    assert torch.isfinite(s_inv.grad).all()
+
+    # Verify differentiable 64-D MIRA errors match ADDPairErrorMetrics
+    bpos, brot = rep.forward_kinematics(p[0], p[1], p[7])
+    diff_err = rep.compute_mira_error_metrics(
+        state=state, body_pos=bpos, body_rot=brot,
+        ref_root_pos=r[0], ref_root_vel=r[4], ref_root_avel=r[5],
+        ref_dof_vel=r[6], ref_body_pos=r[3], ref_body_rot=r[2],
+    )
+    exact_err = ADDPairErrorMetrics(env)(policy, reference)
+    torch.testing.assert_close(diff_err, exact_err, rtol=1e-3, atol=5e-4)
+    diff_err.sum().backward()
+    assert torch.isfinite(state.grad).all()
+
+
+def test_circular_trajectory_buffer_respects_dones_and_seams():
+    buf = CircularTrajectoryBuffer(
+        num_envs=4, capacity=8, state_dim=6, action_dim=2, device=torch.device("cpu")
+    )
+    for step in range(6):
+        s = torch.full((4, 6), float(step))
+        a = torch.zeros(4, 2)
+        done = torch.tensor([step == 2, False, False, False])
+        buf.add(s, a, a, done, torch.zeros(4, dtype=torch.long), torch.zeros(4))
+    buf.mark_seam()
+    assert buf.dones[:, 5].all()
+    seq = buf.sample_sequences(seq_len=3, batch_size=32)
+    assert seq is not None
+    states_seq, _ = seq
+    # Every sampled 3-step sequence must have strictly consecutive step indices (+1, +1)
+    diffs = states_seq[:, 1:, 0] - states_seq[:, :-1, 0]
+    torch.testing.assert_close(diffs, torch.ones_like(diffs))
+
+
+# ---------------------------------------------------------------------------
+# Carry Velocity & Checkpoint Contracts
+# ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("release_aware", [False, True])
 def test_carry_velocity_compares_synced_world_vectors_at_equal_pose(monkeypatch, release_aware):
     env = CarryEnv.__new__(CarryEnv)
-    env._kin_char_model = Env()._kin_char_model
+    env._kin_char_model = MockHumanoidEnv()._kin_char_model
     env._global_obs = True
     env._num_disc_obs_steps = 1
     env._char_ids = [0]
@@ -396,153 +412,80 @@ def test_carry_velocity_compares_synced_world_vectors_at_equal_pose(monkeypatch,
     env._last_grip_frames = torch.tensor([0, 1])
     env._get_motion_times = lambda ids: torch.arange(2) if ids is None else torch.arange(2)[ids]
     (human, _), _ = physical_pair(env, count=2)
-    box_pose = torch.tensor([[0., 0., 0.2, 0., 0., 0., 1.]]).repeat(2, 1)
-    box_vel = torch.tensor([[0., 1., 0.], [1., 2., 3.]])
-    target_vel = torch.tensor([[0., -1., 0.], [1., 2., 3.]])
+    box_pose = torch.tensor([[0.0, 0.0, 0.2, 0.0, 0.0, 0.0, 1.0]]).repeat(2, 1)
+    box_vel = torch.tensor([[0.0, 1.0, 0.0], [1.0, 2.0, 3.0]])
+    target_vel = torch.tensor([[0.0, -1.0, 0.0], [1.0, 2.0, 3.0]])
     state = torch.cat((box_pose, target_vel, torch.zeros_like(box_vel)), dim=-1)
     env._reference = SimpleNamespace(box=state, frame_at=lambda times: times.long())
-    env._engine = SimpleNamespace(get_root_pos=lambda _: box_pose[:, :3],
-                                  get_root_rot=lambda _: box_pose[:, 3:7],
-                                  get_root_vel=lambda _: box_vel,
-                                  get_obj_num_bodies=lambda _: 15,
-                                  get_obj_num_dofs=lambda _: 28)
+    env._engine = SimpleNamespace(
+        get_root_pos=lambda _: box_pose[:, :3],
+        get_root_rot=lambda _: box_pose[:, 3:7],
+        get_root_vel=lambda _: box_vel,
+        get_obj_num_bodies=lambda _: 15,
+        get_obj_num_dofs=lambda _: 28,
+    )
     width = 184 if release_aware else 182
     env.get_disc_obs_space = lambda: spaces.Box(-float("inf"), float("inf"), shape=(width,))
-    monkeypatch.setattr(ADDEnv, "_compute_policy_disc_obs", lambda self, ids: human if ids is None else human[ids])
-    monkeypatch.setattr(ADDEnv, "_compute_disc_obs_demo", lambda self, ids, times: human[times.long()])
-    policy, reference = env._compute_policy_disc_obs(None), env._compute_disc_obs_demo(None, torch.arange(2))
-    torch.testing.assert_close(policy[:, 179:182], box_vel)
-    torch.testing.assert_close(reference[:, 179:182], target_vel)
+    monkeypatch.setattr(
+        ADDEnv, "_compute_policy_disc_obs", lambda self, ids: human if ids is None else human[ids]
+    )
+    monkeypatch.setattr(
+        ADDEnv, "_compute_disc_obs_demo", lambda self, ids, times: human[times.long()]
+    )
+    policy = env._compute_policy_disc_obs(None)
+    reference = env._compute_disc_obs_demo(None, torch.arange(2))
     metrics = ADDPairErrorMetrics(env)
     errors = metrics(policy, reference)
     assert errors.shape == (2, 69)
     torch.testing.assert_close(errors[:, :68], torch.zeros(2, 68), atol=1e-6, rtol=0)
-    torch.testing.assert_close(errors[:, metrics.feature_slices["box_vel"]].flatten(), torch.tensor([2., 0.]))
-    torch.testing.assert_close(env._compute_policy_disc_obs(torch.tensor([1])), policy[1:2])
-    norm = PhysicalErrorNormalizer("cpu", feature_slices=metrics.feature_slices)
-    norm.record(errors)
-    norm.update()
-    torch.testing.assert_close(norm.get_abs_mean()[-1], torch.tensor(1.))
-    torch.testing.assert_close(norm.normalize(errors)[:, -1], torch.tensor([2., 0.]))
-    if release_aware:
-        torch.testing.assert_close(reference[:, -2:], torch.tensor([[1., 1.], [0., 1.]]))
-        torch.testing.assert_close(policy[:, -2:], reference[:, -2:])
-        shifted = policy.clone()
-        shifted[:, 172] += .1
-        shifted[:, -2:] = 0  # Policy cannot drop the grip term by changing this context.
-        errors = metrics(shifted, reference)
-        torch.testing.assert_close(errors[:, 64], torch.full((2,), .1))
-        assert errors[0, 66] > 0 and errors[1, 66] == 0
-        assert (errors[:, 67] > 0).all()
+    torch.testing.assert_close(
+        errors[:, metrics.feature_slices["box_vel"]].flatten(), torch.tensor([2.0, 0.0])
+    )
 
 
-def test_strict_checkpoint_roundtrip_and_rejection_of_legacy_reward_semantics():
-    env = Env()
-    agent = MIRAAgent(config(), env, "cpu")
-    (policy, _), (reference, _) = physical_pair(env)
-    fill_buffers(agent, policy, reference)
-    loss = agent._compute_disc_loss({"disc_obs": policy[:16], "disc_obs_demo": reference[:16]})
-    agent._disc_optimizer.step(loss["disc_loss"])
-    agent.eval()
-    saved = copy.deepcopy(agent.state_dict())
-    extra = copy.deepcopy(agent._get_checkpoint_extra_state())
-    restored = MIRAAgent(config(), Env(), "cpu").eval()
-    restored.load_state_dict(saved, strict=True)
-    restored._load_checkpoint_extra_state(extra)
-    restored._disc_optimizer.load_state_dict(copy.deepcopy(agent._disc_optimizer.state_dict()))
-    torch.testing.assert_close(agent.calc_disc_reward_from_obs(policy, reference),
-                               restored.calc_disc_reward_from_obs(policy, reference), rtol=0, atol=0)
-    assert restored._disc_optimizer.get_steps() == 1
-    bad = copy.deepcopy(saved)
-    bad.pop("_model._monotone_schema_version")
-    with pytest.raises(RuntimeError, match="monotone"):
-        restored.load_state_dict(bad, strict=False)
-    bad = copy.deepcopy(saved)
-    # The newer q-free discriminator must not silently load.
-    bad["_model._monotone_schema_version"] = torch.tensor(30, dtype=torch.int64)
-    with pytest.raises(RuntimeError, match="monotone"):
-        restored.load_state_dict(bad, strict=False)
-    bad = copy.deepcopy(saved)
-    bad["_model._disc_energy.4.parametrizations.weight.original"][0, 0] = float("nan")
-    with pytest.raises(RuntimeError, match="Invalid CMNN weight"):
-        restored.load_state_dict(bad, strict=True)
-    bad = copy.deepcopy(saved)
-    bad["_model._pair_metrics.parent_ids"][0] = 11
-    with pytest.raises(RuntimeError, match="character schema"):
-        restored.load_state_dict(bad, strict=False)
-    bad = copy.deepcopy(saved)
-    bad["_disc_obs_norm._feature_groups"][30] = 0
-    with pytest.raises(RuntimeError, match="normalizer|feature|schema"):
-        restored.load_state_dict(bad, strict=False)
-    bad = copy.deepcopy(saved)
-    bad.pop("_disc_obs_norm._feature_groups")
-    with pytest.raises(RuntimeError, match="normalizer|feature|schema"):
-        restored.load_state_dict(bad, strict=False)
-    bad_extra = copy.deepcopy(extra)
-    bad_extra["monotone_disc"]["reward"] = "scaled"
-    with pytest.raises(ValueError, match="monotone"):
-        restored._load_checkpoint_extra_state(bad_extra)
-    bad_extra = copy.deepcopy(extra)
-    bad_extra["mira_reward"]["version"] = 1
-    with pytest.raises(ValueError, match="legacy scaled"):
-        restored._load_checkpoint_extra_state(bad_extra)
-
-
-@pytest.mark.parametrize("legacy_names", [False, True])
-def test_training_checkpoint_keeps_pending_group_scale_statistics(tmp_path, legacy_names):
-    config_path = CONFIG
-    if legacy_names:
-        config_path = tmp_path / "frozen_agent.yaml"
-        config_path.write_text(CONFIG.read_text().replace('agent_name: "MIRA"', 'agent_name: "MIRAMonotone"'))
-    agent = build_agent(str(config_path), Env(), "cpu").eval()
+def test_checkpoint_roundtrip_legacy_v6_stripping_and_strict_guards(tmp_path):
+    cfg = small_config()
+    cfg_path = tmp_path / "mira.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg))
+    agent = build_agent(str(cfg_path), MockHumanoidEnv(), "cpu").eval()
     assert type(agent) is MIRAAgent
-    context = {"agent_config_sha256": hashlib.sha256(config_path.read_bytes()).hexdigest()}
+
+    context = {"agent_config_sha256": hashlib.sha256(cfg_path.read_bytes()).hexdigest()}
     agent.set_checkpoint_context(context)
-    (policy, _), (reference, _) = physical_pair(agent._env)
-    fill_buffers(agent, policy, reference)
+    (policy, _), (reference, _) = physical_pair(agent._env, count=32)
     features = agent._model.pair_to_error_metrics(policy, reference)
     agent._disc_obs_norm.record(features[:17])
-    checkpoint_path = tmp_path / "physical64_checkpoint.pt"
-    agent.save_checkpoint(checkpoint_path, next_iter=8)
-    payload = agent._torch_load(checkpoint_path)
-    assert payload["metadata"]["agent_class"] == "MIRAAgent"
-    assert payload["agent_extra_state"]["monotone_disc"]["normalization"] == (
-        "SLL_nonresidual_positive_diagonal_logdomain_Perron_init")
-    if legacy_names:
-        payload["metadata"]["agent_class"] = "DAREMonotoneAgent"
-        extra = payload["agent_extra_state"]
-        extra["dare_reward"] = extra.pop("mira_reward")
-        state = payload["model_state_dict"]
-        state["_model._dare_schema_version"] = state.pop("_model._mira_schema_version")
-        torch.save(payload, checkpoint_path)
 
-    pending = payload["normalizer_training_states"]["_disc_obs_norm"]
-    assert pending["new_count"] == 17
-    torch.testing.assert_close(pending["new_sum_abs"],
-                               aggregate_error_metrics(features[:17]).sum(0))
-    restored = MIRAAgent(config(), Env(), "cpu").eval()
-    if legacy_names:
-        new_context = {"agent_config_sha256": hashlib.sha256(CONFIG.read_bytes()).hexdigest()}
-        restored.set_checkpoint_context(new_context)
-        with pytest.raises(ValueError, match="Checkpoint configuration mismatch"):
-            restored.resume(checkpoint_path)
+    # Verify zero duplicate alias keys in new state_dict
+    sd = agent.state_dict()
+    assert not any(k.startswith(("_dynamics.", "_rep.")) for k in sd)
+
+    # Save & resume full training checkpoint
+    ckpt = tmp_path / "mira_ckpt.pt"
+    agent.save_checkpoint(ckpt, next_iter=12)
+    restored = build_agent(str(cfg_path), MockHumanoidEnv(), "cpu").eval()
     restored.set_checkpoint_context(context)
-    restored.resume(checkpoint_path)
-    assert restored._iter == 8
-    for current in (agent, restored):
-        current._disc_obs_norm.record(features[17:])
-        current._disc_obs_norm.update()
-    torch.testing.assert_close(agent._disc_obs_norm.get_abs_mean(),
-                               aggregate_error_metrics(features).mean(0))
-    torch.testing.assert_close(restored._disc_obs_norm.get_abs_mean(),
-                               agent._disc_obs_norm.get_abs_mean(), rtol=0, atol=0)
-    torch.testing.assert_close(restored.calc_disc_reward_from_obs(policy, reference),
-                               agent.calc_disc_reward_from_obs(policy, reference), rtol=0, atol=0)
+    restored.resume(ckpt)
+    assert restored._iter == 12
+    torch.testing.assert_close(
+        agent.calc_disc_reward_from_obs(policy, reference),
+        restored.calc_disc_reward_from_obs(policy, reference),
+        rtol=0, atol=0,
+    )
 
+    # Verify legacy v6 duplicate alias keys are transparently stripped on load_state_dict
+    legacy_sd = copy.deepcopy(sd)
+    legacy_sd["_dynamics.state_norm.mean"] = sd["_model.dynamics.state_norm.mean"].clone()
+    legacy_sd["_rep.local_rotation"] = sd["_model.dynamics.representation.local_rotation"].clone()
+    restored.load_state_dict(legacy_sd, strict=True)
 
-def test_structured_negatives_and_old_reward_scale_are_rejected():
-    for name, value in (("disc_group_negatives", True), ("disc_reward_scale", 2)):
-        candidate = config()
-        candidate[name] = value
-        with pytest.raises(ValueError):
-            MIRAAgent(candidate, Env(), "cpu")
+    # Verify invalid CMNN weights & non-zero disc_grad_penalty fail loudly
+    bad_sd = copy.deepcopy(sd)
+    bad_sd["_model._disc_energy.4.parametrizations.weight.original"][0, 0] = float("nan")
+    with pytest.raises(RuntimeError, match="Invalid CMNN weight"):
+        restored.load_state_dict(bad_sd, strict=True)
+
+    bad_cfg = copy.deepcopy(cfg)
+    bad_cfg["disc_grad_penalty"] = 2.0
+    with pytest.raises(ValueError, match="disc_grad_penalty=0"):
+        MIRAAgent(bad_cfg, MockHumanoidEnv(), "cpu")

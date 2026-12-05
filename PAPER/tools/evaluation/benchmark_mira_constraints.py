@@ -14,7 +14,7 @@ from torch.nn.utils.parametrizations import spectral_norm
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "mimickit"))
-from learning.diagonal_normalization import PositiveDiagonalRescaling
+from learning.mira_model import PositiveDiagonalRescaling
 
 
 class ControlledLinear(nn.Linear):
