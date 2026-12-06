@@ -1,0 +1,426 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Anonymous manuscript draft.
+% Red \todo{...} / \tbd marks are placeholders for results not yet produced.
+% Search for "todo" before submission. Layout is tuned at the very end.
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\documentclass[letterpaper, 10pt, conference]{ieeeconf}
+\IEEEoverridecommandlockouts
+\overrideIEEEmargins
+\usepackage{amsmath,amssymb,booktabs,multirow,graphicx,xcolor,cite,url,microtype,newtxtext,newtxmath,algorithm,algorithmic,dblfloatfix,placeins,balance}
+\ifdefined\XeTeXversion
+  \AtBeginDocument{\special{pdf:put @catalog << /PageLayout /OneColumn /PageMode /UseNone >>}}
+\else
+  \ifdefined\pdfcatalog
+    \pdfcatalog{/PageLayout /OneColumn /PageMode /UseNone}
+  \fi
+\fi
+\newcommand{\vect}[1]{\mathbf{#1}}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\tbd}{\textcolor{red}{TBD}}
+\newcommand{\tbdstd}{\textcolor{red}{\,$\pm$\,TBD}}
+\newcommand{\tbdcell}{\textcolor{red}{TBD\,$\pm$\,TBD}}
+\definecolor{MiraGainBg}{HTML}{EAF5F2}
+\setcounter{topnumber}{3}
+\setcounter{dbltopnumber}{3}
+\setcounter{totalnumber}{4}
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\dbltopfraction}{0.92}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.05}
+\renewcommand{\floatpagefraction}{0.80}
+\renewcommand{\dblfloatpagefraction}{0.80}
+\setlength{\dblfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\makeatletter
+\newcommand{\MiraFigureType}{\def\@captype{figure}}
+\newenvironment{mirainlinefigure}{\par\smallskip\noindent\begin{minipage}{\linewidth}\MiraFigureType\centering}{\end{minipage}\par\smallskip}
+\makeatother
+
+\title{\LARGE \bf MIRA: Monotonic Imitation Rewards via Adversarial Learning}
+\author{Anonymous Authors}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+\pagestyle{empty}
+
+\begin{abstract}
+Humanoid motion imitation requires jointly balancing multiple tracking
+objectives, including position, orientation, and velocity. Conventional
+reward functions rely on manually designed weights and scales, often
+requiring repeated tuning across different motions. This paper presents
+MIRA, a monotonic imitation reward method based on adversarial learning.
+MIRA represents deviations between the current state and a synchronized
+reference state as nonnegative physical errors, and constructs a monotone,
+globally $1$-Lipschitz discriminator using nonnegative weights and
+diagonal normalization to adaptively learn trade-offs among different
+errors while ensuring that reducing errors never decreases the reward.
+Experimental results across diverse simulated humanoid motions demonstrate
+that MIRA achieves accurate and stable motion tracking, outperforming
+existing methods in both tracking accuracy and motion quality.
+\end{abstract}
+
+\input{introduction_mira.tex}
+\input{related_work_mira.tex}
+\input{background_mira.tex}
+
+\section{MIRA: Monotonic Imitation Rewards via Adversarial Learning}
+\label{sec:mira}
+
+\subsection{Adversarial Imitation Reward Framework}
+\label{sec:reward}
+
+Physics-based motion imitation requires tracking multiple quantities,
+including position, orientation, and velocity, at the same time. To
+avoid manually designing a complex reward function, MIRA formulates
+reference tracking as an adversarial game in error space, where the
+discriminator outputs the imitation reward directly from tracking
+errors. Let $\mathbf{z}_t\in\mathbb{R}_{\geq0}^{d}$ be the normalized
+error vector between the robot's current state and the synchronized
+reference state at time step $t$. The all-zero vector $\mathbf{0}$
+corresponds to ideal tracking without deviation. Unlike fitting a
+complex distribution of reference motions in the original state space,
+the error space represents all ideally tracked states as a single
+positive sample $\mathbf{0}$. The discriminator
+$D_\theta(\mathbf{z})=\operatorname{sigmoid}\bigl(-f_\theta(\mathbf{z})\bigr)
+\in(0,1)$ negates the output of a scalar network
+$f_\theta:\mathbb{R}_{\geq0}^{d}\to\mathbb{R}$ and applies a sigmoid.
+It represents the probability of classifying the input $\mathbf{z}$
+as positive. A larger $f_\theta(\mathbf{z})$ corresponds to a smaller
+$D_\theta(\mathbf{z})$. In the adversarial game, the discriminator
+$D_\theta$ seeks to widen the gap between its outputs for zero error
+$\mathbf{0}$ and for policy error samples, while the policy $\pi$ seeks
+to narrow this gap by reducing tracking errors. Their minimax objective is
+\begin{equation}
+\min_{\pi}\;\max_{D_\theta}\;
+\log D_\theta(\mathbf{0})
++\mathbb{E}_{\mathbf{z}\sim q_\pi}\!\bigl[
+\log\bigl(1-D_\theta(\mathbf{z})\bigr)\bigr],
+\label{eq:mira_game}
+\end{equation}
+where $q_\pi$ is the error distribution produced by policy $\pi$.
+When updating the discriminator with the policy fixed, maximizing the
+game objective above is equivalent to minimizing the binary
+cross-entropy loss
+\begin{equation}
+\mathcal{L}_D=-\log D_\theta(\mathbf{0})
+-\mathbb{E}_{\mathbf{z}\sim q_-}\!\bigl[
+\log\bigl(1-D_\theta(\mathbf{z})\bigr)\bigr],
+\label{eq:mira_loss}
+\end{equation}
+where the negative sample distribution $q_-$ consists of samples from
+the current policy and from experience replay. When updating the policy
+with the discriminator fixed, the first term of the game objective,
+$\log D_\theta(\mathbf{0})$, is independent of the policy parameters.
+Minimizing the second term is equivalent to maximizing its negative,
+which gives the per-step imitation reward
+\begin{equation}
+r_t=-\log\!\bigl(1-D_\theta(\mathbf{z}_t)\bigr).
+\label{eq:reward}
+\end{equation}
+During training, we alternate between updating the discriminator
+according to $\mathcal{L}_D$ and updating the policy with $r_t$ as its
+imitation reward using the differentiable world-model optimization
+introduced in Section~\ref{sec:mira_training}.
+
+However, directly using an unconstrained neural network to solve the
+game with a single positive sample leads to two forms of degeneracy.
+First, because the only positive sample is the single point
+$\mathbf{0}$, an unconstrained discriminator minimizing the
+classification loss theoretically needs only to output a high score at
+zero and scores close to zero for all nonzero errors. As a result, its
+output drops sharply as soon as the input deviates slightly from zero,
+causing nonzero errors of different magnitudes to receive nearly the
+same low reward and making it impossible to distinguish tracking
+quality. Second, the classification objective
+only requires separating zero error from policy errors and does not
+constrain the relative scores of nonzero errors. Thus, even if one
+state has larger errors in every component than another, an
+unconstrained discriminator may still give it a higher reward. To
+address this, MIRA expresses state deviations as nonnegative physical
+errors and imposes structural constraints on the discriminator, so
+that the imitation reward is componentwise nonincreasing and has a
+bounded rate of change in the normalized error space. Once these
+constraints prevent discriminator degeneracy, the discriminator continues
+to update as the policy error distribution changes, automatically
+adjusting how it combines the errors and the scales at which the
+reward decays, without requiring fixed weights or scales to be set
+manually in advance.
+
+\subsection{Scale-Balanced Physical Error Space}
+\label{sec:physical_errors}
+
+Because the monotone discriminator assigns higher rewards to smaller
+inputs, signed state differences cannot be used directly. If differences
+could take negative values, the policy could raise its reward by driving
+them more negative rather than toward zero; for example, a velocity
+difference shifting from $0\,\mathrm{m/s}$ to $-1\,\mathrm{m/s}$ yields
+a smaller input and higher reward while moving farther from the
+reference. Moreover, robot orientations are typically represented by 6D
+rotation vectors in observations, and subtracting two 6D vectors
+directly does not accurately capture the true angular deviation. MIRA
+therefore converts deviations between the current state and the
+synchronized reference state into a nonnegative physical error vector
+composed of seven groups,
+\begin{equation}
+\mathbf{e}_t=\bigl[
+e_{\mathrm{rp}},\,e_{\mathrm{rr}},\,\mathbf{e}_{\mathrm{bp}},\,
+\mathbf{e}_{\mathrm{br}},\,\mathbf{e}_{\mathrm{dv}},\,
+\mathbf{e}_{\mathrm{rv}},\,\mathbf{e}_{\mathrm{rav}}
+\bigr]\in\mathbb{R}_{\geq0}^{d},
+\label{eq:physical_errors}
+\end{equation}
+corresponding, in order, to the world-frame Euclidean distance of the
+root position, the world-frame geodesic rotation angle of the root, the
+Euclidean distances of non-root rigid bodies after subtracting root
+translation in world axes, the world-frame geodesic rotation angles of
+non-root rigid bodies, and the componentwise absolute differences in
+joint velocity, root linear velocity, and root angular velocity.
+Subtracting root translation from non-root body positions prevents
+global drift from being counted again on every limb, decoupling global
+trajectory error from local pose error, while retaining separate
+components for each body and joint lets the discriminator assign
+distinct weights to individual limbs and joints.
+
+Feeding $\mathbf{e}_t$ directly to the discriminator still introduces
+two scale imbalances. Physical groups differ in units and numerical
+ranges, and under an $\ell_2$ sensitivity bound, a $d_g$-dimensional
+limb or joint group naturally has an $\ell_2$ norm $\sqrt{d_g}$ times
+larger than a one-dimensional root group, allowing high-dimensional
+groups to dominate discrimination while root tracking is overlooked. To
+balance both effects, MIRA computes the historical mean $\sigma_g$ of
+each error group early in training, fixes it as a shared within-group
+scale, and divides each group by $\sqrt{d_g}$, yielding the normalized
+error vector
+\begin{equation}
+\mathbf{z}_t=\operatorname{concat}_{g=1}^{G}\!\left(
+\frac{\mathbf{e}_t^{(g)}}{\max(\sigma_g,\epsilon)\sqrt{d_g}}\right),
+\label{eq:physical_normalization}
+\end{equation}
+where $\mathbf{e}_t^{(g)}$ and $d_g$ denote the error vector and
+dimension of group $g$, and $\epsilon$ is a numerical stability
+constant. After normalization, error groups whose components lie at
+similar multiples of their historical scales share comparable $\ell_2$
+norms, and identical physical deviations map consistently to the same
+normalized input $\mathbf{z}_t$ throughout subsequent training.
+
+\subsection{Constrained Monotone Discriminator}
+\label{sec:critic}
+
+For the discriminator output $D_\theta(\mathbf{z})$ and the imitation
+reward $r(\mathbf{z})$ to be nonincreasing as nonnegative physical
+errors increase, it suffices for the scalar network $f_\theta$ of
+the discriminator $D_\theta$ to be nondecreasing in its inputs.
+First, to ensure the monotonicity of each linear transformation,
+we square the entries of the unconstrained parameter matrix
+$V\in\mathbb{R}^{m\times n}$ to obtain the nonnegative weight matrix
+$P=V^{\odot 2}$. With convex activations such as $\operatorname{ReLU}$
+or $\operatorname{ELU}$ in the hidden layers and nonnegative weights,
+the network can represent only convex functions and cannot slow
+its growth or saturate at large errors. We therefore adopt MixedELU, a monotonically increasing and
+$1$-Lipschitz mixed activation, in the hidden
+layers~\cite{runje2023constrained}.
+
+However, constraining only the weights to be nonnegative and the
+activations to be monotone does not limit the weight magnitudes.
+If the weights are too large, the discriminator becomes overly
+sensitive to changes in its input. The reward drops sharply as
+soon as the input error deviates slightly from zero, making
+nonzero errors of different magnitudes indistinguishable. To
+address this, we require each linear transformation to be
+$1$-Lipschitz with respect to the $\ell_2$ norm of its input, which
+is equivalent to requiring that the spectral norm of the effective
+weight matrix $W$ be at most $1$, i.e., $W^\top W\preceq I$.
+Conventional spectral normalization uniformly scales the entire
+matrix by its largest singular value, setting $W=P/\|P\|_2$.
+However, computing or iteratively estimating the largest singular
+value at each update incurs additional computational cost. To
+avoid computing singular values while keeping the weights nonnegative,
+we instead scale the columns of $P$ by a positive diagonal
+matrix $C$, giving the effective weights $W=PC$~\cite{araujo2023unified}.
+Substituting this into $W^\top W\preceq I$ and multiplying on both
+sides by $C^{-1}$ gives the equivalent constraint
+\begin{equation}
+P^\top P\preceq C^{-2},
+\label{eq:diagonal_condition}
+\end{equation}
+meaning that every eigenvalue of the symmetric matrix
+$M=C^{-2}-P^\top P$ is nonnegative. To avoid computing the
+eigenvalues directly, the Gershgorin circle theorem guarantees
+that they are all nonnegative if
+$M_{ii}\geq\sum_{j\ne i}|M_{ij}|$. Since $P$ is entrywise
+nonnegative, this condition simplifies to
+\begin{equation}
+\begin{aligned}
+C_{ii}^{-2}-(P^\top P)_{ii}
+&\geq\sum_{j\ne i}(P^\top P)_{ij}\\
+&\Longleftrightarrow\quad C_{ii}^{-2}\geq\sum_{j=1}^{n}(P^\top P)_{ij}.
+\end{aligned}
+\end{equation}
+To avoid unduly limiting the network's expressiveness, we take
+the tightest lower bound for $C_{ii}^{-2}$, obtaining
+$C=\operatorname{diag}(P^\top P\mathbf{1})^{-1/2}$. This gives
+the closed-form effective weights that satisfy both $W\geq 0$ and
+$\|W\|_2\leq 1$:
+\begin{equation}
+W=P\operatorname{diag}(P^\top P\mathbf{1})^{-1/2},
+\label{eq:diagonal_weights}
+\end{equation}
+where $\mathbf{1}\in\mathbb{R}^{n}$ is the all-ones vector.
+This closed-form construction offers advantages in both computation
+and expressiveness. Computationally, evaluating $P^\top P\mathbf{1}$
+as $P^\top(P\mathbf{1})$ requires only two matrix--vector products.
+It neither forms the $n\times n$ matrix $P^\top P$ explicitly nor
+incurs the cost of iteratively estimating the singular value at
+each step of spectral normalization. It also avoids the second-order
+backpropagation required by gradient penalties. In terms of
+expressiveness, conventional spectral normalization uniformly scales
+the whole weight matrix by a single largest singular value, suppressing
+even columns with smaller magnitudes. The positive diagonal matrix
+$C$ scales each column independently, leaving more room for relative
+trade-offs among input error dimensions while satisfying $\|W\|_2\leq 1$.
+
+Taking the gradient of the imitation reward
+$r(\mathbf{z})=-\log\bigl(1-D_\theta(\mathbf{z})\bigr)$ gives
+\begin{equation}
+\begin{aligned}
+\nabla_{\mathbf{z}}r(\mathbf{z})
+&=\frac{\nabla_{\mathbf{z}}D_\theta(\mathbf{z})}
+{1-D_\theta(\mathbf{z})}\\
+&=-\frac{D_\theta(\mathbf{z})\bigl(1-D_\theta(\mathbf{z})\bigr)}
+{1-D_\theta(\mathbf{z})}\nabla_{\mathbf{z}}f_\theta(\mathbf{z})\\
+&=-D_\theta(\mathbf{z})\nabla_{\mathbf{z}}f_\theta(\mathbf{z}).
+\end{aligned}
+\end{equation}
+Since the effective weights of every layer of $f_\theta$ satisfy
+$W\geq 0$ and $\|W\|_2\leq 1$, and the hidden activations are
+monotonically increasing and $1$-Lipschitz, the chain rule gives
+$\nabla_{\mathbf{z}}f_\theta(\mathbf{z})\geq 0$ and
+$\|\nabla_{\mathbf{z}}f_\theta(\mathbf{z})\|_2\leq 1$.
+Together with $D_\theta(\mathbf{z})\in(0,1)$, this immediately yields
+$\nabla_{\mathbf{z}}r(\mathbf{z})\leq 0$ and
+$\|\nabla_{\mathbf{z}}r(\mathbf{z})\|_2\leq 1$.
+Thus, the imitation reward $r(\mathbf{z})$ is componentwise
+nonincreasing and globally $1$-Lipschitz on
+$\mathbb{R}_{\geq0}^{d}$, and it attains its global maximum at
+$\mathbf{z}=\mathbf{0}$.
+
+\input{training_mira.tex}
+\input{experiments_mira.tex}
+
+\section{Discussion and Limitations}
+\label{sec:limitations}
+MIRA demonstrates that imposing exact structural priors on an
+adversarial error-space discriminator resolves the core failure modes of
+single-anchor imitation rewards without sacrificing data-driven
+adaptivity. Componentwise monotonicity guarantees that improving any
+subset of physical tracking errors without worsening others can never
+reduce the imitation reward, while leaving cross-objective trade-offs
+among position, orientation, and velocity to emerge naturally from
+rollout data. Our Backflip ablations and shared-replay sensitivity
+probes verify that nonnegative weights, $\sqrt{d_g}$ group-width
+correction, and closed-form diagonal $1$-Lipschitz normalization play
+distinct, non-interchangeable roles in preserving error ordering,
+preventing high-dimensional limb groups from drowning out root pose, and
+averting sigmoid saturation.
+
+Moreover, pairing a smooth, globally $1$-Lipschitz reward surface with
+differentiable world-model policy optimization yields a strong synergy.
+Because the analytic reward gradient $\nabla_{\mathbf{z}}r(\mathbf{z}_t)$
+is strictly nonpositive and bounded everywhere in error space,
+first-order backpropagation through multi-step imagined rollouts stays
+well-conditioned and converts adaptive error weighting into consistently
+higher tracking accuracy than both zero-order reinforcement learning
+baselines and handcrafted Gaussian tracking rewards on the same world
+model.
+
+Several limitations remain for future investigation. Our current study
+trains specialist policies per reference motion in simulation without
+evaluating a single generalist controller over large multi-skill motion
+libraries. In addition, all experiments are conducted in rigid-body
+simulation with known state estimation; extending MIRA's monotone
+error-space reward to partial proprioceptive observations, multi-skill
+generalist controllers, and sim-to-real deployment on physical humanoid
+robots constitutes a natural next step.
+
+\section{Conclusion}
+\label{sec:conclusion}
+We presented MIRA, a monotonic adversarial imitation reward framework
+that learns synchronized humanoid tracking rewards directly from
+dimension-balanced nonnegative physical errors. By combining nonnegative
+weight parameterizations, MixedELU hidden activations, $\sqrt{d_g}$
+group-width normalization, and closed-form diagonal $1$-Lipschitz column
+scaling, MIRA guarantees componentwise nonincreasing rewards and bounded
+input sensitivity by construction without gradient penalties or
+iterative singular-value estimation, and pairs naturally with
+first-order differentiable world-model policy optimization. Across
+diverse simulated humanoid motions, MIRA consistently lowers all seven
+standard tracking errors, tightens error tails, raises strict
+simultaneous pose precision, and improves contact and velocity quality
+over handcrafted, adversarial, score-matching, and world-model
+baselines.
+
+\begin{thebibliography}{99}
+\balance
+\small
+\setlength{\itemsep}{2.4pt}
+\bibitem{peng2018deepmimic}
+X.~B. Peng, P.~Abbeel, S.~Levine, and M.~van~de~Panne, ``DeepMimic:
+Example-guided deep reinforcement learning of physics-based character
+skills,'' \emph{ACM Trans. Graph.}, vol.~37, no.~4, 2018.
+\bibitem{luo2023phc}
+Z.~Luo, J.~Cao, A.~W. Winkler, K.~Kitani, and W.~Xu, ``Perpetual humanoid
+control for real-time simulated avatars,'' in \emph{Proc. ICCV}, 2023.
+\bibitem{tessler2023maskedmimic}
+C.~Tessler, Y.~Guo, O.~Nabati, G.~Chechik, and X.~B. Peng, ``MaskedMimic:
+Unified physics-based character control through masked motion inpainting,''
+\emph{ACM Trans. Graph.}, 2024.
+\bibitem{ho2016gail}
+J.~Ho and S.~Ermon, ``Generative adversarial imitation learning,'' in
+\emph{Advances in Neural Information Processing Systems}, 2016.
+\bibitem{peng2021amp}
+X.~B. Peng, Z.~Ma, P.~Abbeel, S.~Levine, and A.~Kanazawa, ``AMP: Adversarial
+motion priors for stylized physics-based character control,'' \emph{ACM Trans.
+Graph.}, vol.~40, no.~4, 2021.
+\bibitem{zhang2025add}
+Z.~Zhang, S.~Bashkirov, D.~Yang, Y.~Shi, M.~Taylor, and X.~B. Peng,
+``Physics-based motion imitation with adversarial differential
+discriminators,'' in \emph{SIGGRAPH Asia Conf. Papers}, 2025.
+\bibitem{gulrajani2017improved}
+I.~Gulrajani, F.~Ahmed, M.~Arjovsky, V.~Dumoulin, and A.~Courville,
+``Improved training of Wasserstein GANs,'' in \emph{Advances in Neural
+Information Processing Systems}, 2017.
+\bibitem{miyato2018spectral}
+T.~Miyato, T.~Kataoka, M.~Koyama, and Y.~Yoshida, ``Spectral normalization
+for generative adversarial networks,'' in \emph{Proc. ICLR}, 2018.
+\bibitem{runje2023constrained}
+D.~Runje and S.~M. Shankaranarayana, ``Constrained monotonic neural
+networks,'' in \emph{Proc. ICML}, 2023, pp.~29338--29353.
+\bibitem{araujo2023unified}
+A.~Araujo \textit{et al.}, ``A unified algebraic perspective on Lipschitz
+neural networks,'' in \emph{Proc. ICLR}, 2023.
+\bibitem{prach2022almost}
+B.~Prach and C.~H. Lampert, \textquotedblleft Almost-orthogonal layers for efficient
+general-purpose Lipschitz networks,\textquotedblright{} in \emph{Proc. ECCV}, 2022.
+\bibitem{schulman2017ppo}
+J.~Schulman, F.~Wolski, P.~Dhariwal, A.~Radford, and O.~Klimov, ``Proximal
+policy optimization algorithms,'' arXiv:1707.06347, 2017.
+\bibitem{schulman2016gae}
+J.~Schulman, P.~Moritz, S.~Levine, M.~Jordan, and P.~Abbeel,
+``High-dimensional continuous control using generalized advantage
+estimation,'' in \emph{Proc. ICLR}, 2016.
+\bibitem{makoviychuk2021isaacgym}
+V.~Makoviychuk \textit{et al.}, ``Isaac Gym: High performance GPU-based
+physics simulation for robot learning,'' in \emph{Proc. NeurIPS Datasets
+and Benchmarks}, 2021.
+\bibitem{mittal2023isaaclab}
+M.~Mittal \textit{et al.}, ``Orbit: A unified simulation framework for
+interactive robot learning environments,'' \emph{IEEE Robot. Autom.
+Lett.}, vol.~8, no.~6, 2023.
+\bibitem{he2024omnih2o}
+T.~He \textit{et al.}, \textquotedblleft OmniH2O: Universal and dexterous human-to-humanoid
+whole-body teleoperation and learning,\textquotedblright{} arXiv:2406.08858, 2024.
+\input{expanded_references.tex}
+\end{thebibliography}
+\end{document}

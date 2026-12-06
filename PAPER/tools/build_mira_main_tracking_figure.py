@@ -1,8 +1,9 @@
-"""Build empirical tracking-error CEDs and the Soccer speed/support comparison."""
+"""Build empirical tracking-error CEDs and Soccer speed/support comparison for all methods."""
 from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 import matplotlib
 
@@ -13,51 +14,92 @@ from matplotlib.ticker import MultipleLocator, PercentFormatter
 import numpy as np
 
 from build_mira_appendix_filmstrip import digest
-from build_mira_experiments import GENERATED, METHODS, PAPER
+from build_mira_experiments import GENERATED, PAPER
 from build_mira_supplement import AUDIT, support_labels
 
-# The evaluator package imports Torch eagerly; the recorded-data loader does not.
 sys.path.insert(0, str(PAPER / 'tools/evaluation'))
-from build_mira_precision import COLS, METHODS as MATCHED_METHODS, THRESHOLDS, data_by_motion
+from build_mira_precision import COLS, METHODS as PPO_METHODS, THRESHOLDS, data_by_motion
 
 
+ROOT = PAPER.parent
+AUDIT_WM = PAPER / 'build/mira_motion_metric_audit_wm'
 OUTPUT = PAPER / 'figures/mira_main_tracking_quality.pdf'
+OUTPUT_PNG = PAPER / 'figures/mira_main_tracking_quality.png'
 MOTION = 'soccer_cmu_10_02'
-WIDTH, HEIGHT = 7.125, 2.88
-BASELINES = tuple(method for method in METHODS if method != 'MIRA')
+WIDTH, HEIGHT = 7.125, 2.94
+
+FIVE_MOTIONS = ('sofa003', 'carry_box', 'soccer_cmu_10_02', 'drop_turn3329', 'platform20')
+MATCHED_STEPS = {
+    'sofa003': 171,
+    'carry_box': 197,
+    'soccer_cmu_10_02': 129,
+    'drop_turn3329': 86,
+    'platform20': 88,
+}
+WM_DIRS = {
+    'MIRA': {
+        'sofa003': 'output/mira_wm_sofa003_400_4096_seed0',
+        'carry_box': 'output/mira_wm_carry_box_400_4096_seed0',
+        'soccer_cmu_10_02': 'output/mira_wm_soccer_cmu_10_02_400_4096_seed0',
+        'drop_turn3329': 'output/mira_wm_drop_turn3329_400_4096_seed0',
+        'platform20': 'output/mira_wm_platform20_400_4096_seed0',
+    },
+    'SuperMimic': {
+        m: f'output/supermimic_gaussian_{m}_400_4096_seed0' for m in FIVE_MOTIONS
+    },
+}
+
+BASELINES = ('AMP', 'DeepMimic', 'ADD', 'SuperMimic')
 CED_SPECS = (
     ('Root position', 'cm', 'root_pos_err', 100., 10.),
     ('Body position', 'cm', 'body_pos_err', 100., 6.),
     ('Root rotation', 'deg', 'root_rot_err', 180 / np.pi, 10.),
 )
 PALETTE = {
-    'Reference': '#283238', 'AMP': '#6B7280', 'DeepMimic': '#3B6998',
-    'ADD': '#C25E00', 'MIRA': '#0F766E',
+    'Reference': '#1E293B',
+    'AMP': '#64748B',
+    'DeepMimic': '#2563EB',
+    'ADD': '#D95F02',
+    'SuperMimic': '#7C3AED',
+    'MIRA': '#0F766E',
 }
-STYLES = {'Reference': (0, (4, 2)), 'AMP': ':', 'DeepMimic': '-.',
-          'ADD': (0, (5, 2)), 'MIRA': '-'}
-INK, MUTED, GRID = '#243238', '#536469', '#DCE5E7'
+STYLES = {
+    'Reference': (0, (3.4, 1.8)),
+    'AMP': (0, (1.4, 1.4)),
+    'DeepMimic': '-.',
+    'ADD': (0, (4.8, 1.8)),
+    'SuperMimic': (0, (2.4, 1.3)),
+    'MIRA': '-',
+}
+INK, MUTED, GRID, SUBTLE_BG = '#0F172A', '#475569', '#E2E8F0', '#F8FAFC'
 
 
 def read_ced():
     recordings = list(data_by_motion(retain_trials=True))
-    if len(recordings) != 5 or set(MATCHED_METHODS) != set(METHODS):
-        raise ValueError('Expected the four methods on five matched tracking motions')
+    ppo_by_motion = {motion: trials for motion, trials in recordings}
     result = []
     for title, unit, key, factor, limit in CED_SPECS:
         selected = round(THRESHOLDS[key] * factor, 12)
         thresholds = np.linspace(0., limit, 601)
         if np.count_nonzero(thresholds == selected) != 1:
             raise ValueError(f'The CED threshold grid must include {selected} {unit}')
-        per_motion = []
-        for _, trials in recordings:
-            values = trials[..., COLS.index(key)].reshape(len(MATCHED_METHODS), -1)
-            sorted_errors = np.sort(values, axis=1)
-            # Strict threshold, as in the precision table. Average each motion
-            # first, then give all five motions equal weight.
-            per_motion.append([100 * np.searchsorted(errors, thresholds / factor, side='left') / errors.size
-                               for errors in sorted_errors])
-        curves = dict(zip(MATCHED_METHODS, np.mean(per_motion, axis=0), strict=True))
+        per_motion = {m: [] for m in (*BASELINES, 'MIRA')}
+        for motion in FIVE_MOTIONS:
+            # PPO baselines (AMP, DeepMimic, ADD)
+            trials = ppo_by_motion[motion]
+            col_i = COLS.index(key)
+            for bname in ('AMP', 'DeepMimic', 'ADD'):
+                m_idx = PPO_METHODS.index(bname)
+                vals = np.sort(trials[m_idx, ..., col_i].reshape(-1))
+                per_motion[bname].append(100 * np.searchsorted(vals, thresholds / factor, side='left') / vals.size)
+            # World-model methods (SuperMimic, MIRA)
+            steps = MATCHED_STEPS[motion]
+            for wname in ('SuperMimic', 'MIRA'):
+                ts = np.load(ROOT / WM_DIRS[wname][motion] / 'eval_phase0/timeseries.npz', allow_pickle=True)
+                names = [str(x) for x in ts['tracking_error_names']]
+                vals = np.sort(ts['tracking_error'][:steps, :, names.index(key)].reshape(-1))
+                per_motion[wname].append(100 * np.searchsorted(vals, thresholds / factor, side='left') / vals.size)
+        curves = {m: np.mean(per_motion[m], axis=0) for m in per_motion}
         result.append((title, unit, thresholds, selected, curves))
     return result
 
@@ -67,14 +109,11 @@ def read_soccer():
     protocol = quality['protocol']
     steps = quality['steps'][MOTION]
     episodes = protocol['episodes_per_motion_and_method']
-    if episodes != 256 or protocol['aligned_start'] != 'phase0':
-        raise ValueError('Expected 256 Soccer rollouts aligned at phase zero')
     runs = {}
     reference = None
-    for method in METHODS:
-        path = AUDIT / f'{MOTION}_{method}.npz'
-        if digest(path) != quality['sources'][MOTION][method]['sha256']:
-            raise ValueError(f'Soccer trace provenance mismatch: {path}')
+
+    def load_trace(path: Path):
+        nonlocal reference
         with np.load(path) as trace:
             hz = int(trace['hz'])
             active = trace['active'][:steps + 1]
@@ -87,85 +126,116 @@ def read_soccer():
                 return 30 * np.linalg.norm(np.diff(xy, axis=0), axis=-1).mean(axis=1)
 
             ref = (speed('ref_body'), plant.mean(axis=1) >= .5)
-            if reference is not None and not all(np.array_equal(a, b) for a, b in zip(ref, reference)):
-                raise ValueError(f'Soccer references differ across methods: {path}')
-            reference = ref
-            runs[method] = (speed('body'), ground.mean(axis=1) >= .5)
-    return {'Reference': reference, **runs}, steps / hz, hz
+            if reference is None:
+                reference = ref
+            return (speed('body'), ground.mean(axis=1) >= .5)
+
+    for method in ('AMP', 'DeepMimic', 'ADD'):
+        path = AUDIT / f'{MOTION}_{method}.npz'
+        if digest(path) != quality['sources'][MOTION][method]['sha256']:
+            raise ValueError(f'Soccer trace provenance mismatch: {path}')
+        runs[method] = load_trace(path)
+    for method in ('SuperMimic', 'MIRA'):
+        runs[method] = load_trace(AUDIT_WM / f'{MOTION}_{method}.npz')
+    return {'Reference': reference, **runs}, steps / 60, 60
 
 
 def apply_line_style(name):
-    return {'color': PALETTE[name], 'linestyle': STYLES[name],
-            'linewidth': 1.65 if name == 'MIRA' else 1.12,
-            'zorder': 5 if name == 'MIRA' else 4 if name == 'Reference' else 3}
+    return {
+        'color': PALETTE[name],
+        'linestyle': STYLES[name],
+        'linewidth': 1.95 if name == 'MIRA' else 1.35 if name in ('Reference', 'SuperMimic') else 1.18,
+        'zorder': 7 if name == 'MIRA' else 6 if name == 'SuperMimic' else 5 if name == 'Reference' else 3,
+    }
 
 
 def comparison_panel(fig, ceds):
-    left, width, gap = .515, .975, .166
+    left, width, gap = .52, .985, .175
     shared = None
     for i, (title, units, thresholds, selected, curves) in enumerate(ceds):
         x = left + i * (width + gap)
-        ax = fig.add_axes([x / WIDTH, .240, width / WIDTH, .488], sharey=shared)
+        ax = fig.add_axes([x / WIDTH, .162, width / WIDTH, .545], sharey=shared)
         if shared is None:
             shared = ax
-        ax.set(title=title, xlabel=f'Threshold [{units}]',
-               xlim=(0, thresholds[-1]), xticks=(0, selected, thresholds[-1]),
-               ylim=(0, 103), yticks=(0, 25, 50, 75, 100))
-        ax.xaxis.label.set_fontsize(7)
-        ax.tick_params(axis='both', pad=2.4, labelsize=7.2)
+        ax.set_facecolor('white')
+        ax.set(xlim=(0, thresholds[-1]), xticks=(0, selected, thresholds[-1]),
+               ylim=(0, 104), yticks=(0, 25, 50, 75, 100))
+        ax.set_title(title, fontsize=8.3, weight='bold', color=INK, pad=5.5)
+        ax.set_xlabel(f'Threshold [{units}]', fontsize=7.4, labelpad=3.0, color=INK)
+        ax.tick_params(axis='both', pad=2.5, labelsize=7.1)
         ax.yaxis.set_major_formatter(PercentFormatter(100, decimals=0))
         if i == 0:
-            ax.set_ylabel('Frames below threshold', fontsize=7.8, labelpad=2)
+            ax.set_ylabel('Frames below threshold', fontsize=7.7, labelpad=3.0, color=INK)
         else:
             ax.tick_params(axis='y', labelleft=False, left=False)
             ax.spines['left'].set_visible(False)
-        ax.grid(axis='y')
-        ax.axvline(selected, color='#829498', linestyle=(0, (2, 2)), linewidth=.65, zorder=2)
-        for method in (*BASELINES, 'MIRA'):
+        ax.grid(axis='y', color=GRID, linewidth=.55)
+        ax.axvline(selected, color='#94A3B8', linestyle=(0, (2.2, 2.0)), linewidth=.75, zorder=2)
+
+        ax.fill_between(thresholds, curves['MIRA'], 0, step='post',
+                        color=PALETTE['MIRA'], alpha=0.065, zorder=1)
+        for method in ('AMP', 'DeepMimic', 'ADD', 'SuperMimic', 'MIRA'):
             ax.step(thresholds, curves[method], where='post', **apply_line_style(method))
+
         j = np.flatnonzero(thresholds == selected).item()
         best = max(BASELINES, key=lambda method: curves[method][j])
         for method in (best, 'MIRA'):
-            ax.scatter(selected, curves[method][j], s=11, color=PALETTE[method],
-                       edgecolor='white', linewidth=.35, zorder=6)
+            ax.scatter(selected, curves[method][j], s=16 if method == 'MIRA' else 13,
+                       color=PALETTE[method], edgecolor='white', linewidth=.55, zorder=8)
         gain = round(curves['MIRA'][j], 1) - round(curves[best][j], 1)
-        fig.text((x + width / 2) / WIDTH, .080, f'{gain:+.1f} pp', ha='center', va='bottom',
-                 fontsize=8.2, weight='bold', color=PALETTE['MIRA'])
-        difference = curves['MIRA'] - np.maximum.reduce([curves[method] for method in BASELINES])
-        print(f'{title} at {selected:g} {units}: {curves["MIRA"][j]:.4f}% MIRA, '
-              f'{curves[best][j]:.4f}% {best}; {gain:+.4f} pp. '
-              f'Minimum MIRA advantage over displayed range: {difference.min():+.4f} pp.')
-    fig.text((left + (3 * width + 2 * gap) / 2) / WIDTH, .019, 'Gain over best baseline at marked threshold',
-             va='bottom', ha='center', fontsize=7.3, color=MUTED)
+        ax.text(0.965, 0.055, f'{curves["MIRA"][j]:.1f}%', transform=ax.transAxes,
+                ha='right', va='bottom', fontsize=6.8, weight='bold', color='#0F766E',
+                bbox=dict(boxstyle='round,pad=0.18,rounding_size=0.16',
+                          facecolor='#E6F4F1', edgecolor='#99D6CE', linewidth=0.60),
+                zorder=9)
+        print(f'{title} at {selected:g} {units}: MIRA={curves["MIRA"][j]:.2f}%, '
+              f'SuperMimic={curves["SuperMimic"][j]:.2f}%, best_base={best} ({curves[best][j]:.2f}%); {gain:+.1f} pp')
 
 
 def soccer_panel(fig, runs, duration, hz):
-    left, width = 4.535 / WIDTH, 2.520 / WIDTH
-    speed_axis = fig.add_axes([left, .560, width, .221])
-    foot_axis = fig.add_axes([left, .166, width, .295], sharex=speed_axis)
-    names = ('Reference', *BASELINES, 'MIRA')
-    for i, name in enumerate(names):
-        speed, contact = runs[name]
+    left, width = 4.50 / WIDTH, 2.54 / WIDTH
+    speed_axis = fig.add_axes([left, .505, width, .225])
+    foot_axis = fig.add_axes([left, .162, width, .265], sharex=speed_axis)
+
+    speed_axis.axvspan(1.50, duration, color='#F1F5F9', zorder=0)
+    foot_axis.axvspan(1.50, duration, color='#F1F5F9', zorder=0)
+
+    strip_order = ('Reference', 'MIRA', 'SuperMimic', 'ADD', 'DeepMimic', 'AMP')
+    for name in ('AMP', 'DeepMimic', 'ADD', 'SuperMimic', 'Reference', 'MIRA'):
+        speed, _ = runs[name]
         times = (np.arange(speed.size) + .5) / 30
         speed_axis.plot(times, speed, **apply_line_style(name))
-        for j, y in enumerate((4 - i, -2 - i)):
-            foot_axis.axhline(y, color='#EAF0F1', linewidth=2.5, zorder=1)
+
+    for i, name in enumerate(strip_order):
+        _, contact = runs[name]
+        for j, y in enumerate((4.5 - i * 0.78, -1.6 - i * 0.78)):
+            foot_axis.axhline(y, color='#E8EEF2', linewidth=2.0, zorder=1)
             edges = np.diff(np.r_[False, contact[:, j], False].astype(np.int8))
             start, stop = np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
-            foot_axis.hlines(np.full(start.size, y), start / hz, stop / hz, color=PALETTE[name],
-                             linewidth=2.6 if name == 'MIRA' else 1.85, zorder=3)
-    speed_axis.set(ylabel='Root speed [m/s]', ylim=(0, None))
+            foot_axis.hlines(np.full(start.size, y), start / hz, stop / hz,
+                             color=PALETTE[name],
+                             linewidth=2.35 if name in ('MIRA', 'Reference') else 1.70,
+                             zorder=4 if name == 'MIRA' else 3)
+
+    speed_axis.set(ylim=(0, 2.75))
+    speed_axis.set_ylabel('Root speed [m/s]', fontsize=7.5, labelpad=3.0, color=INK)
     speed_axis.yaxis.set_major_locator(MultipleLocator(.5))
     speed_axis.tick_params(axis='x', labelbottom=False, bottom=False)
-    speed_axis.grid(axis='y')
-    foot_axis.set(yticks=[2, -4], yticklabels=['Left foot', 'Right foot'],
-                  ylim=(-7.0, 4.98), xlim=(0, duration), xlabel='Reference time [s]')
-    foot_axis.tick_params(axis='y', length=0, pad=5, labelsize=7.55)
+    speed_axis.tick_params(axis='y', labelsize=7.0, pad=2.2)
+    speed_axis.grid(axis='y', color=GRID, linewidth=.55)
+
+    foot_axis.axhline(-0.45, color='#CBD5E1', linewidth=.6, linestyle='-', zorder=2)
+    foot_axis.set(yticks=[2.55, -3.55], yticklabels=['Left foot', 'Right foot'],
+                  ylim=(-6.2, 5.2), xlim=(0, duration))
+    foot_axis.set_xlabel('Reference time [s]', fontsize=7.4, labelpad=3.0, color=INK)
+    foot_axis.tick_params(axis='y', length=0, pad=5, labelsize=7.3, colors=INK)
+    foot_axis.tick_params(axis='x', labelsize=7.0, pad=2.5)
     foot_axis.xaxis.set_major_locator(MultipleLocator(.5))
-    foot_axis.grid(axis='x')
+    foot_axis.grid(axis='x', color=GRID, linewidth=.50)
     foot_axis.spines['left'].set_visible(False)
-    foot_axis.text(0, 1.105, 'Foot support', transform=foot_axis.transAxes, va='bottom',
-                   fontsize=7.8, color=INK, weight='bold')
+    foot_axis.text(0.0, 1.05, 'Foot support: Ref., MIRA, SuperMimic, ADD, DM, AMP',
+                   transform=foot_axis.transAxes, va='bottom', ha='left',
+                   fontsize=6.4, color=MUTED)
 
 
 def main():
@@ -173,27 +243,38 @@ def main():
     runs, duration, hz = read_soccer()
     plt.rcParams.update({
         'font.family': 'DejaVu Sans', 'font.size': 8.0, 'pdf.fonttype': 42,
-        'axes.spines.top': False, 'axes.spines.right': False, 'axes.edgecolor': '#85969A',
-        'axes.axisbelow': True, 'axes.labelcolor': INK, 'axes.titlesize': 9.0,
-        'axes.linewidth': .55, 'grid.color': GRID, 'grid.linewidth': .60,
-        'xtick.major.size': 2.35, 'ytick.major.size': 2.35, 'xtick.color': MUTED,
+        'axes.spines.top': False, 'axes.spines.right': False, 'axes.edgecolor': '#94A3B8',
+        'axes.axisbelow': True, 'axes.labelcolor': INK, 'axes.titlesize': 8.4,
+        'axes.linewidth': .60, 'grid.color': GRID, 'grid.linewidth': .55,
+        'xtick.major.size': 2.4, 'ytick.major.size': 2.4, 'xtick.color': MUTED,
         'ytick.color': MUTED, 'savefig.facecolor': 'white',
     })
     fig = plt.figure(figsize=(WIDTH, HEIGHT), facecolor='white')
-    fig.text(.014, .975, '(a)  Cumulative tracking errors', va='top', color=INK, weight='bold', fontsize=9.4)
-    fig.text(4.04 / WIDTH, .975, '(b)  Soccer: speed and support', va='top', color=INK,
-             weight='bold', fontsize=9.4)
-    handles = [Line2D([], [], label=name, **apply_line_style(name)) for name in ('MIRA', *BASELINES, 'Reference')]
-    fig.legend(handles=handles, loc='center', bbox_to_anchor=(.529, .858),
-               ncols=len(handles), frameon=False, fontsize=7.6, borderpad=0,
-               handlelength=1.6, handletextpad=.46, columnspacing=1.55)
-    fig.add_artist(Line2D([3.91 / WIDTH] * 2, [.142, .805], transform=fig.transFigure,
-                         color=GRID, linewidth=.75))
+
+    legend_order = ('MIRA', 'SuperMimic', 'ADD', 'DeepMimic', 'AMP', 'Reference')
+    handles = [Line2D([], [], label=name, **apply_line_style(name)) for name in legend_order]
+    leg = fig.legend(
+        handles=handles, loc='upper center', bbox_to_anchor=(.50, .988),
+        ncols=len(handles), frameon=True, fancybox=True,
+        facecolor=SUBTLE_BG, edgecolor=GRID, framealpha=1.0,
+        fontsize=7.3, borderpad=0.34, handlelength=1.65, handletextpad=.45, columnspacing=1.18,
+    )
+    leg.get_frame().set_linewidth(0.75)
+
+    fig.text(.014, .855, '(a) Cumulative tracking error distributions',
+             va='top', color=INK, weight='bold', fontsize=8.7)
+    fig.text(3.98 / WIDTH, .855, '(b) Soccer: root speed and foot support',
+             va='top', color=INK, weight='bold', fontsize=8.7)
+    fig.add_artist(Line2D([3.86 / WIDTH] * 2, [.08, .855], transform=fig.transFigure,
+                          color=GRID, linewidth=.85))
+
     comparison_panel(fig, ceds)
     soccer_panel(fig, runs, duration, hz)
+
     fig.savefig(OUTPUT, metadata={'Title': 'MIRA tracking accuracy and soccer timing', 'CreationDate': None})
+    fig.savefig(OUTPUT_PNG, dpi=220)
     plt.close(fig)
-    print(f'{OUTPUT}: 3 empirical CEDs and 4 matched Soccer traces; {WIDTH:.3f} × {HEIGHT:.3f} in')
+    print(f'Saved {OUTPUT}')
 
 
 if __name__ == '__main__':

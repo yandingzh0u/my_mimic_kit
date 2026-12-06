@@ -1,159 +1,85 @@
 \section{Related Work}
 \label{sec:related_work}
 
-\subsection{Physics-Based Humanoid Motion Tracking}
+\subsection{Humanoid Motion Tracking}
 
-Physics-based animation has long used reference poses or trajectories
-to structure whole-body control. SIMBICON builds feedback around a
-state machine of target poses~\cite{yin2007simbicon}. Sampling-based
-contact-rich motion control searches for control sequences that
-reproduce examples in simulation, while contact-invariant optimization
-jointly searches over motion and contact
-choices~\cite{liu2010sampling,mordatch2012contact}. DeepMimic instead
-learns a feedback policy from simulated experience using an explicit
-tracking reward. Its state initialization and termination schemes
-allow an agent to train on different phases of challenging
-trajectories~\cite{peng2018deepmimic}. These methods establish the
-importance of both matching the reference and producing states the
-character can reach under its own dynamics.
+Training controllers with reference motions enables humanoids to acquire
+diverse complex skills directly from motion data. DeepMimic combines
+reference trajectory tracking with reinforcement learning, reproducing a
+wide range of highly dynamic behaviors through explicit multi-term
+tracking rewards~\cite{peng2018deepmimic}. Building on this framework,
+methods such as PHC, MaskedMimic, and GMT broaden the coverage of a
+single policy to handle large motion libraries, fall recovery, and
+incomplete target inputs~\cite{luo2023phc,tessler2023maskedmimic,chen2025gmt}.
+For real-robot deployment, OmniH2O, ASAP, and BeyondMimic pair motion
+tracking with teleoperation, residual action correction, and diffusion
+policies for physical humanoid control and skill
+composition~\cite{he2024omnih2o,he2025asap,liao2026beyondmimic}. Another
+line of work improves training efficiency, including SHAC, DiffMimic,
+and SuperMimic, by using differentiable physics simulation or a learned
+differentiable world model to replace zero-order policy gradients with
+first-order updates~\cite{xu2022shac,ren2023diffmimic,liao2026supermimic}.
+However, most of these methods still rely on manually designed weighted
+exponential tracking rewards that require specifying weights and decay
+scales in advance for positions, orientations, velocities, and
+interacted objects~\cite{peng2018deepmimic,luo2023phc}. Because physical
+units and variation ranges differ substantially across motions and
+object-interaction tasks, transferring such rewards to new skills often
+requires repeated manual tuning.
 
-Subsequent work broadened the range of motions and of reference
-signals a controller can follow. Won \emph{et al.} combine specialized
-controllers for clusters of similar behaviors into a single
-controller~\cite{won2020scalable}, while PHC trains progressive
-control modules and incorporates recovery from falls for continuous
-tracking~\cite{luo2023phc}. QuestSim estimates whole-body motion from
-sparse sensors; MaskedMimic generalizes the conditioning interface
-to arbitrary subsets of target motion information and casts the
-missing targets as an inpainting
-problem~\cite{winkler2022questsim,tessler2023maskedmimic}. PDP trains
-a diffusion controller from expert actions and includes corrective
-actions outside the reference trajectories in the training
-data~\cite{truong2024pdp}. PhysDiff uses a physics-based motion
-projection inside a motion generation process, so the tracker helps
-correct the output of a generative model~\cite{yuan2023physdiff}.
-PARC closes a different loop: it tracks generated terrain traversal
-motions in simulation, then uses the corrected motions to train the
-generator again~\cite{xu2025parc}.
+\subsection{Adversarial Imitation Learning}
 
-On hardware, OmniH2O uses kinematic targets as a common interface for
-teleoperation and autonomous execution; ASAP learns an action
-correction to reduce the dynamics gap between the simulator and
-robot~\cite{he2024omnih2o,he2025asap}. GMT uses adaptive motion
-sampling and a mixture of experts to learn a single tracker across
-diverse motions~\cite{chen2025gmt}. BeyondMimic uses a shared tracking
-formulation across agile skills and learns a guided diffusion policy
-to compose them for downstream tasks~\cite{liao2026beyondmimic}.
-SuperMimic pursues data and compute efficiency through a learned
-differentiable model for policy updates~\cite{liao2026supermimic}.
-These systems improve the reference interface, controller coverage,
-training pipeline, or transfer to hardware. We study the reward
-used to train a tracker in simulation and hold the control
-interface fixed for the policy comparisons.
-
-\subsection{Adversarial Imitation Learning for Control}
-
-GAIL learns a policy by matching expert and policy occupancy measures
-through discrimination~\cite{ho2016gail}. AIRL uses an adversarial
-formulation to recover a reward intended to transfer between different
-dynamics~\cite{fu2018airl}. The variational discriminator bottleneck
-constrains the information available to the discriminator to help
-maintain informative training signals~\cite{peng2019vdb}. The target
-for GAIL-style imitation is agreement in a distribution of behavior;
-the discriminator need not receive a designated reference state for
-each policy state.
-
-In physical character control, AMP applies this idea to transitions
-in motion data, providing a style reward that can be used with a task
-objective~\cite{peng2021amp}. ASE builds reusable skills from
-unstructured motion clips, and CALM encodes reference clips into
-controllable latent behaviors~\cite{peng2022ase,tessler2023calm}.
-Scene-conditioned adversarial imitation incorporates object context
-into the discriminator, so its judgments reflect whether a movement
-is plausible for a given scene~\cite{hassan2023interphys}. These
-methods show how the choice of discriminator input sets the
-meaning of successful imitation: a movement can be typical of
-the reference data and still be mistimed for the clip being tracked.
-
-ADD is the closest precedent for the setting studied here. It
-constructs a reference--policy feature difference at each step
-and uses the all-zero difference as the positive example
-\cite{zhang2025add}. This preserves the synchronized comparison
-while delegating the objective aggregation to the discriminator.
-ADD penalizes the discriminator's input gradients on negative
-samples, but this penalty does not enforce a global sensitivity
-bound or an order among physical error magnitudes.
-MIRA retains the zero-error adversarial objective, changes the
-coordinates in which errors are measured, and enforces the order
-by construction. In this way, the learned reward may adapt as
-the policy changes without reversing its preference when one
-error falls and the others stay fixed.
-
-\subsection{Multi-Objective Optimization and Reward Learning}
-
-Tracking several quantities can be treated as an objective
-aggregation problem. Weighted scalarization specifies an exchange
-rate among objectives; with exponential losses, both the weights and
-the individual decay scales affect this rate. In contrast, the
-multiple-gradient descent algorithm seeks a common descent direction
-using the gradients of individual objectives, an idea also used to
-train networks on multiple tasks~\cite{desideri2012mgda,sener2018multitask}.
-Uncertainty-based weighting and GradNorm adapt the influence of
-training losses using estimated task noise or the size of their
-gradients~\cite{kendall2018multi,chen2018gradnorm}. These approaches
-act on separate differentiable objectives or on their updates.
-
-In reinforcement learning, multi-objective maximum a posteriori
-policy optimization forms objective-specific improvements and
-combines them under scale-invariant preference
-constraints~\cite{abdolmaleki2020mompo}. It addresses the important
-case where the user can specify preferences over behavior.
-MIRA instead has one synchronized reference per rollout and
-learns a scalar reward from the joint tracking error. It fixes
-only a partial order: if every component is no larger, the
-reward cannot be worse. States with a mix of larger and smaller
-errors remain incomparable under this order, leaving the
-discriminator to learn how to value these trade-offs. This structural
-partial order ensures that every componentwise tracking improvement is
-rewarded while letting the discriminator adaptively learn trade-offs
-across competing objectives.
+To reduce manual reward engineering, adversarial imitation learning uses
+a discriminator to learn rewards directly from data~\cite{ho2016gail}.
+In GAIL-style approaches, the discriminator distinguishes expert data
+from policy samples, while the policy receives higher rewards by
+narrowing the gap between them~\cite{ho2016gail}. In humanoid control,
+AMP applies adversarial discrimination to state transitions from motion
+datasets, allowing policies to maintain natural movement styles while
+completing downstream tasks~\cite{peng2021amp}. Following this idea,
+ASE, CALM, and InterPhys further enable reusable skill learning,
+conditioned motion control, and human--scene
+interaction~\cite{peng2022ase,tessler2023calm,hassan2023interphys}.
+These methods require only that the policy match the reference dataset
+in overall behavior distribution rather than aligning each time step to
+a designated reference trajectory, which limits their suitability for
+precise replication of individual motions~\cite{peng2021amp,peng2022ase}.
+For synchronized reference tracking, ADD feeds the feature difference
+between the policy and the synchronized reference state to a
+discriminator with the all-zero difference as the sole positive sample,
+avoiding manually assigned per-term weights~\cite{zhang2025add}.
+Nevertheless, unconstrained neural discriminators still rely on
+regularization such as gradient penalties to stabilize training, and the
+classification objective itself does not guarantee that reducing errors
+always increases the reward.
 
 \subsection{Monotone and Lipschitz-Constrained Networks}
 
-Monotone networks encode known directions of influence between
-inputs and outputs. Min--max networks and deep lattices impose
-such restrictions through their parameterizations
-\cite{sill1997monotone,you2017lattice}. Sign constraints with
-nondecreasing activations give a simple layerwise construction.
-With only convex, nondecreasing activations and nonnegative
-weights, however, the resulting function is also convex; convexity
-is a useful inductive bias for some problems
-\cite{amos2017icnn}, but it excludes responses that flatten as
-tracking errors grow. Mixed activations recover concave and
-saturating responses while preserving order
-\cite{runje2023constrained}. A separate line of work uses
-residual connections and Lipschitz constraints to guarantee
-partial monotonicity in selected input
-coordinates~\cite{nolte2023expressive}.
-
-Lipschitz control limits the magnitude of an input's influence.
-Gradient penalties regularize the critic's derivatives on
-sampled inputs~\cite{gulrajani2017improved}, while spectral
-normalization divides a layer by an estimate of its largest
-singular value~\cite{miyato2018spectral}. GroupSort with
-norm-constrained layers and Cayley-parameterized orthogonal
-layers pursue stronger norm control while retaining useful
-gradients~\cite{anil2019sorting,trockman2021cayley}. Algebraic
-approaches such as almost-orthogonal layers and the unified
-diagonal construction can enforce a Euclidean norm bound
-without extracting singular values
-\cite{prach2022almost,araujo2023unified}. A norm bound alone
-allows signed weights and does not determine the direction
-in which a score should change. MIRA uses a positive diagonal
-rescaling of nonnegative weights to satisfy both requirements,
-and defines the input groups so that the resulting Euclidean
-bound is expressed in comparable, dimensionless physical
-errors. Together, dimension-balanced physical error coordinates,
-nonnegative weights, and closed-form diagonal scaling yield a reward
-network that is simultaneously componentwise monotone and globally
-$1$-Lipschitz in error space.
+Monotone networks enforce monotonic input--output behavior through
+architectural constraints, with early constructions based on min--max
+networks and deep lattice networks~\cite{sill1997monotone,you2017lattice}.
+In multilayer perceptrons, pairing nonnegative weights with monotone
+activations is the simplest construction, yet using only convex
+activations such as ReLU or ELU restricts the network to convex
+functions~\cite{amos2017icnn}. To overcome this restriction, Runje and
+Shankaranarayana introduce constrained monotonic neural networks with
+mixed monotone activations~\cite{runje2023constrained}, while Nolte
+\emph{et al.} combine residual connections with Lipschitz constraints to
+achieve partial monotonicity~\cite{nolte2023expressive}. Separately,
+Lipschitz constraints bound how rapidly network outputs can change with
+respect to their inputs, preventing a discriminator from becoming overly
+sensitive to small errors. Soft approaches penalize input gradient norms
+at sampled points~\cite{gulrajani2017improved}, whereas hard approaches
+include spectral normalization via iterative estimation of the largest
+singular value~\cite{miyato2018spectral} and algebraic layer
+parameterizations based on orthogonalization or positive diagonal
+rescaling~\cite{anil2019sorting,trockman2021cayley,prach2022almost,araujo2023unified}.
+Monotone architectures alone do not bound output sensitivity, whereas
+standard Lipschitz layers allow negative weights and cannot guarantee a
+partial order over tracking errors. In this paper, we combine
+nonnegative weights and closed-form positive diagonal rescaling over
+dimension-balanced nonnegative physical errors so that the learned
+adversarial reward is simultaneously componentwise monotone and globally
+$1$-Lipschitz, stabilizing discriminator training while supplying
+bounded analytic gradients directly for first-order world-model policy
+optimization.

@@ -16,11 +16,16 @@ from envs.carry_env import CarryEnv
 from envs.deepmimic_env import compute_tracking_error
 from learning.agent_builder import build_agent
 from learning.mira import (
+    BallObjectAdapter,
+    BoxCarryObjectAdapter,
     CircularTrajectoryBuffer,
     HybridMuonAdam,
     LieGenCoordRepresentation,
     MuonOptimizer,
+    NullSceneObjectAdapter,
     PhaseReturnSampler,
+    compute_soft_termination,
+    env_has_scene_geometry,
     softplus_disc_reward,
 )
 from learning.mira_agent import MIRAAgent
@@ -489,3 +494,148 @@ def test_checkpoint_roundtrip_legacy_v6_stripping_and_strict_guards(tmp_path):
     bad_cfg["disc_grad_penalty"] = 2.0
     with pytest.raises(ValueError, match="disc_grad_penalty=0"):
         MIRAAgent(bad_cfg, MockHumanoidEnv(), "cpu")
+
+
+# ---------------------------------------------------------------------------
+# Universal Elevation-Invariant Termination, Auto Scene XY, & Rigid Objects
+# ---------------------------------------------------------------------------
+
+def test_soft_termination_is_elevation_invariant_including_negative_z():
+    root_pos = torch.tensor([[0.0, 0.0, -0.44], [0.0, 0.0, -0.44]])
+    ref_root_pos = torch.tensor([[0.0, 0.0, -0.44], [0.0, 0.0, 0.90]])
+    root_rot = torch.tensor([[0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0]])
+    body_pos = root_pos[:, None, :].expand(2, 15, 3)
+    ref_body_pos = ref_root_pos[:, None, :].expand(2, 15, 3)
+
+    prob = compute_soft_termination(
+        root_pos=root_pos, root_rot=root_rot, body_pos=body_pos,
+        ref_root_pos=ref_root_pos, ref_root_rot=root_rot, ref_body_pos=ref_body_pos,
+    )
+    # Exact tracking at z = -0.44 (Jump Down lower ledge) must NOT falsely terminate.
+    assert prob[0].item() < 1e-4
+    # Large relative deviation from reference MUST terminate smoothly.
+    assert prob[1].item() > 0.99
+
+
+def test_auto_include_root_xy_detects_scene_geometry():
+    flat = MockHumanoidEnv()
+    assert not env_has_scene_geometry(flat)
+    assert LieGenCoordRepresentation(flat, include_root_xy="auto").include_root_xy is False
+
+    terrain = MockHumanoidEnv()
+    terrain._engine = SimpleNamespace(get_timestep=lambda: 1.0 / 30.0, _sim_steps=4, _has_ground_mesh=True)
+    assert env_has_scene_geometry(terrain)
+    assert LieGenCoordRepresentation(terrain, include_root_xy="auto").include_root_xy is True
+
+    sofa = MockHumanoidEnv()
+    sofa._static_object_specs = [{"file": "sofa.usd"}]
+    assert env_has_scene_geometry(sofa)
+    assert LieGenCoordRepresentation(sofa, include_root_xy="auto").include_root_xy is True
+
+
+def test_ball_object_adapter_integration_obs_and_residual_action():
+    env = MockHumanoidEnv()
+    env._ball_id = 1
+    env._action_bound_low = torch.full((28,), -2.0)
+    env._action_bound_high = torch.full((28,), 2.0)
+    env._reference_fps = 60
+    env._residual_limit = 0.2
+    env._guide = {"commands": torch.linspace(-0.5, 0.5, 28).unsqueeze(0).repeat(10, 1)}
+
+    rep = LieGenCoordRepresentation(env=env, include_root_xy="auto")
+    assert isinstance(rep.scene_object, BallObjectAdapter)
+    assert rep.include_root_xy is True
+    assert rep.full_state_dim == 97 + 6
+    assert rep.prediction_dim == 34 + 3
+
+    # Verify differentiable residual action mapping matches CMUSoccerEnv
+    act = torch.randn(4, 28, requires_grad=True)
+    t = torch.tensor([0.0, 1.0 / 60.0, 2.0 / 60.0, 3.0 / 60.0])
+    mapped = rep.map_action(act, torch.zeros(4, dtype=torch.long), t, env)
+    assert mapped.shape == (4, 28)
+    mapped.sum().backward()
+    assert torch.isfinite(act.grad).all() and (act.grad.abs() > 0).any()
+
+    # Verify differentiable ball state integration and 6-D actor obs tail
+    state = torch.zeros(4, rep.full_state_dim)
+    state[:, 6] = 1.0
+    state[:, 13 + 3 : 13 + 14 * 4 : 4] = 1.0
+    state[:, 97:100] = torch.tensor([1.2, -0.5, 0.11])
+    state.requires_grad_(True)
+    pred = torch.randn(4, rep.prediction_dim) * 0.1
+    next_state = rep.apply_prediction(state, pred)
+    rpos, rrot, _, _, jrot, _ = rep.unpack(next_state)
+    bpos, _ = rep.forward_kinematics(rpos, rrot, jrot)
+    tail = rep.scene_object.compute_actor_obs_tail(
+        rep.unpack_object(next_state), rpos, rrot, bpos, t, env
+    )
+    assert tail.shape == (4, 6)
+    tail.sum().backward()
+    assert torch.isfinite(state.grad).all()
+
+
+def test_box_carry_object_adapter_matches_carry_geometry_and_stays_finite():
+    from util.carry_geometry import CarryGeometry
+
+    env = MockHumanoidEnv()
+    env.tracks_box = True
+    env.tracks_box_velocity = False
+    env.grip_release_aware = False
+    env._box_id = 1
+    env._box_size = torch.tensor([0.4, 0.3, 0.3])
+    env._geometry = CarryGeometry(env._box_size)
+    env._box_motion_preview = True
+    env._box_preview_steps = 3
+    env._reference_centered_action = True
+    env._action_preview = 3
+    env._action_bound_low = torch.full((28,), -2.0)
+    env._action_bound_high = torch.full((28,), 2.0)
+
+    ref_box = torch.zeros(10, 13)
+    ref_box[:, 0:3] = torch.tensor([0.5, 0.0, 0.6])
+    ref_box[:, 6] = 1.0
+    ref_hands = torch.zeros(10, 2, 3)
+    ref_hands[:, 0] = torch.tensor([0.5, 0.15, 0.6])
+    ref_hands[:, 1] = torch.tensor([0.5, -0.15, 0.6])
+    env._reference = SimpleNamespace(
+        box=ref_box,
+        hand_pos=ref_hands,
+        dof_pos=torch.zeros(10, 28),
+        frame_at=lambda times: (times * 30.0).round().long().clamp(0, 9),
+    )
+
+    rep = LieGenCoordRepresentation(env=env, include_root_xy="auto")
+    assert isinstance(rep.scene_object, BoxCarryObjectAdapter)
+    assert rep.full_state_dim == 97 + 13
+    assert rep.prediction_dim == 34 + 6
+
+    (_, p), (_, r) = physical_pair(env, count=8)
+    box_state = ref_box[:8].clone()
+    box_state[:, 0:3] += 0.05 * torch.randn(8, 3)
+    box_state[:, 3:7] = torch_util.exp_map_to_quat(0.1 * torch.randn(8, 3))
+    state = torch.cat((p[0], p[1], p[4], p[5], p[7].flatten(-2), p[6], box_state), dim=-1)
+    state.requires_grad_(True)
+
+    bpos, brot = rep.forward_kinematics(p[0], p[1], p[7])
+    t = torch.zeros(8)
+    err = rep.compute_mira_error_metrics(
+        state=state, body_pos=bpos, body_rot=brot,
+        ref_root_pos=r[0], ref_root_vel=r[4], ref_root_avel=r[5],
+        ref_dof_vel=r[6], ref_body_pos=r[3], ref_body_rot=r[2],
+        motion_time=t, env=env,
+    )
+    assert err.shape == (8, 68)
+    exact_carry = env._geometry(
+        box_state[:, :7], ref_box[:8, :7],
+        bpos[:, rep.scene_object.hand_ids], ref_hands[:8],
+    )
+    torch.testing.assert_close(err[:, 64:68], exact_carry, rtol=1e-3, atol=5e-4)
+
+    obs_tail = rep.scene_object.compute_actor_obs_tail(
+        rep.unpack_object(state), p[0], p[1], bpos, t, env
+    )
+    # 3 (rel pos) + 6 (rot) + 3 (vel) + 3 (avel) + 3 (ref delta) + 6 (res rot) + 6 (hands) + 6 (ref hands delta) + 6 (preview) = 42
+    assert obs_tail.shape == (8, 42)
+    (err.sum() + obs_tail.sum()).backward()
+    assert torch.isfinite(state.grad).all()
+

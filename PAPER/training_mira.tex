@@ -1,42 +1,79 @@
-\subsection{Training Procedure and Implementation}
+\subsection{Differentiable World-Model Policy Optimization}
 \label{sec:mira_training}
-Algorithm~\ref{alg:mira_training} summarizes the alternating policy and
-discriminator updates. On the first rollout, we initialize each group's
-historical scale $\sigma_g$ before assigning rewards; we continue
-updating $\sigma_g$ during the first $10^8$ transitions and then freeze
-the scales so that identical physical deviations map to identical
-normalized inputs $\mathbf{z}_t$ throughout subsequent training.
-Synchronized policy and reference features are stored in a replay buffer
-$\mathcal{B}$. Mixing current-rollout and replayed error vectors exposes
-the discriminator to deviations that the current policy no longer visits
-frequently, while only current-rollout rewards $r_t$ enter advantage
-estimation via GAE~\cite{schulman2016gae} and policy optimization via
-PPO~\cite{schulman2017ppo}.
+
+Zero-order reinforcement learning methods such as
+PPO~\cite{schulman2017ppo} rely only on scalar rewards and must estimate
+update directions across high-dimensional joints through random action
+sampling, introducing gradient variance that limits final tracking
+accuracy. Because MIRA's imitation reward is smooth and differentiable
+everywhere, backpropagating its analytic gradient directly indicates how
+each joint should adjust to lower tracking errors. Since a physics
+simulator is non-differentiable and cannot pass reward gradients back to
+the policy, we follow SuperMimic~\cite{liao2026supermimic} and train a
+differentiable neural world model $\mathcal{F}_\psi$ to replace the
+simulator for predicting robot motion. Consistent with the simulator,
+$\mathcal{F}_\psi$ takes the robot's current physical state $s_t$,
+comprising root pose, root velocity, joint orientations, and joint
+velocities, together with the policy action $a_t$, and predicts the next
+physical state $s_{t+1}$.
+
+At the start of each training iteration, the current policy rolls out in
+the physics simulator to collect multiple continuous trajectories in
+parallel and stores them in a replay buffer $\mathcal{B}$. To train the
+world model, we randomly slice batches of contiguous $K$-step trajectory
+segments from $\mathcal{B}$. Starting from the initial real state of
+each segment, we repeatedly feed the predicted state and the recorded
+action back into $\mathcal{F}_\psi$ for $K$ consecutive steps and
+minimize the multi-step prediction error against the ground-truth
+trajectory, preventing compounding rollout drift that arises from
+single-step supervision alone.
+
+To update the policy, we freeze the parameters of $\mathcal{F}_\psi$ and
+the discriminator $D_\theta$, and sample real starting states
+$\tilde{s}_0$ from $\mathcal{B}$. At rollout step $k$, the policy takes
+the observation $\tilde{o}_k$ corresponding to $\tilde{s}_k$ and outputs
+action $\tilde{a}_k = \pi(\tilde{o}_k)$, from which the world model
+predicts the next state
+$\tilde{s}_{k+1} = \mathcal{F}_\psi(\tilde{s}_k, \tilde{a}_k)$.
+Differentiable forward kinematics then computes all rigid-body world
+positions and orientations from $\tilde{s}_{k+1}$, compares them against
+the synchronized reference state $\hat{s}_{k+1}$ to obtain the
+normalized error vector $\tilde{\mathbf{z}}_{k+1}$, and evaluates the
+frozen discriminator to produce the differentiable reward $\tilde{r}_k$.
+Feeding $\tilde{s}_{k+1}$ back as the current state for the next step,
+the policy and frozen world model alternate in this loop for $H$ steps,
+producing a differentiable reward $\tilde{r}_k$ at every step. To combine
+these $H$-step rewards with long-horizon future returns beyond step $H$,
+we define the policy objective as
+\begin{equation}
+\mathcal{J}(\pi)=\mathbb{E}_{\tilde{s}_0\sim\mathcal{B}}\!\left[
+\sum_{k=0}^{H-1}\gamma^k \tilde{r}_k
++\gamma^H V_\phi(\tilde{o}_H)\right],
+\label{eq:wm_policy_obj}
+\end{equation}
+where $V_\phi(\tilde{o}_H)$ estimates the remaining discounted return
+after step $H$. We update the actor $\pi$ by directly backpropagating
+analytic gradients of $\mathcal{J}(\pi)$ through the $H$-step rollout
+via gradient ascent, and update the critic $V_\phi$ by mean-squared
+regression onto generalized advantage estimation
+targets~\cite{schulman2016gae} computed from the imagined rewards and
+terminal value estimate. Algorithm~\ref{alg:mira_training} summarizes
+the complete alternating training loop, with shared hyperparameters
+reported in Section~\ref{sec:setup} and Table~\ref{tab:config}.
 
 \begin{algorithm}[!t]
-\caption{MIRA alternating policy and reward training}
+\caption{MIRA training with a differentiable world model}
 \label{alg:mira_training}
 \begin{algorithmic}[1]
-\STATE Initialize policy $\pi$, value network $V_\phi$, constrained discriminator $D_\theta$, and replay buffer $\mathcal{B}$.
+\STATE Initialize policy $\pi$, critic $V_\phi$, world model $\mathcal{F}_\psi$, discriminator $D_\theta$, and replay buffer $\mathcal{B}$.
 \FOR{each training iteration}
-  \STATE Roll out $\pi$ in simulation to collect synchronized pairs $(s_t, \hat{s}_t)$ and append to $\mathcal{B}$.
-  \STATE Compute nonnegative physical errors $\mathbf{e}_t$ via~\eqref{eq:physical_errors}; initialize $\sigma_g$ on the first rollout.
-  \STATE Normalize $\mathbf{z}_t$ via~\eqref{eq:physical_normalization} and evaluate rewards $r_t = -\log(1 - D_\theta(\mathbf{z}_t))$ via~\eqref{eq:reward}.
-  \STATE Compute GAE advantages~\cite{schulman2016gae} and update $(\pi, V_\phi)$ with PPO~\cite{schulman2017ppo}.
-  \STATE Sample negative batch $\mathbf{z}\sim q_-$ from current rollout and $\mathcal{B}$; update $D_\theta$ by minimizing $\mathcal{L}_D$ in~\eqref{eq:mira_loss} with effective weights~\eqref{eq:diagonal_weights}.
-  \STATE Update running group scales $\sigma_g$ during the warm-up phase.
+  \STATE Roll out $\pi$ in simulation to collect parallel continuous trajectories $(s_t, a_t, \hat{s}_t)$ and store them in $\mathcal{B}$.
+  \STATE Compute errors $\mathbf{e}_t$ via~\eqref{eq:physical_errors}, update $\sigma_g$ during warm-up, and normalize $\mathbf{z}_t$ via~\eqref{eq:physical_normalization}.
+  \STATE Sample $\mathbf{z}\sim q_-$ from the current rollout and $\mathcal{B}$; update $D_\theta$ by minimizing~\eqref{eq:mira_loss} with weights~\eqref{eq:diagonal_weights}.
+  \STATE Slice contiguous $K$-step segments from $\mathcal{B}$ and train $\mathcal{F}_\psi$ by multi-step state-prediction error.
+  \STATE Freeze $\mathcal{F}_\psi$ and $D_\theta$; sample start states $\tilde{s}_0$ from $\mathcal{B}$ and alternate $\tilde{a}_k = \pi(\tilde{o}_k)$ and $\tilde{s}_{k+1} = \mathcal{F}_\psi(\tilde{s}_k, \tilde{a}_k)$ for $H$ steps.
+  \STATE At each step $k$, compute $\tilde{\mathbf{z}}_{k+1}$ from $\tilde{s}_{k+1}$ via differentiable forward kinematics and score $\tilde{r}_k$ via~\eqref{eq:reward}.
+  \STATE Update actor $\pi$ by backpropagating $\nabla_\pi\mathcal{J}(\pi)$ in~\eqref{eq:wm_policy_obj}, and fit critic $V_\phi$ with GAE~\cite{schulman2016gae}.
 \ENDFOR
 \end{algorithmic}
 \end{algorithm}
-
-\noindent\textbf{Implementation details.}
-To ensure numerical stability, we floor $1 - D_\theta(\mathbf{z}_t)$ at
-$10^{-4}$ when evaluating~\eqref{eq:reward}, which preserves both the
-monotone ordering and the global $1$-Lipschitz bound. The discriminator
-balances positive ($\mathbf{0}$) and negative ($q_-$) classes with equal
-total loss weight, uses mild output-weight regularization, and requires
-no gradient penalty. For object-manipulation tasks such as Box Carry,
-four nonnegative object pose and contact errors are appended to
-$\mathbf{e}_t$; all other motions use the $64$-dimensional humanoid
-error vector alone. Appendix~\ref{app:protocol} lists shared
-hyperparameters and network widths.

@@ -1,13 +1,13 @@
 % Unified single-block Backflip ablation table across all seven tracking errors.
-\begin{table*}[!t]
+\begin{table*}[!tb]
 \caption{Backflip structural ablations across all seven standard tracking errors.
 Lower error and higher step completion are better.
-$^{*}$No diagonal normalization terminates early at step~26 (errors averaged over steps~1--26);
-MIRA also achieves lower error on all seven metrics over that matched 26-step prefix
-(Fig.~\ref{fig:app_ablation_effects}).}
+$^{*}$No diagonal normalization terminates early at step~26, so its errors are averaged
+over steps~1--26; MIRA also achieves lower error on all seven metrics over that matched
+26-step prefix as shown in Fig.~\ref{fig:ablation_sensitivity}(a).}
 \label{tab:ablation}
 \centering\footnotesize
-\renewcommand{\arraystretch}{1.14}\setlength{\tabcolsep}{2.8pt}
+\renewcommand{\arraystretch}{1.12}\setlength{\tabcolsep}{2.8pt}
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lc*{7}{r}@{}}\toprule
 & & \multicolumn{2}{c}{Root pose} & \multicolumn{2}{c}{Body pose}
 & \multicolumn{3}{c}{Velocity error} \\

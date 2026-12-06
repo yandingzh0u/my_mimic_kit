@@ -659,6 +659,7 @@ class IsaacLabEngine(engine.Engine):
 
         physics_material = sim_utils.RigidBodyMaterialCfg(static_friction=1.0, dynamic_friction=1.0,
                                                           restitution=0.0)
+        self._has_ground_mesh = mesh_file is not None
         if mesh_file is not None:
             self._build_ground_mesh(mesh_file, physics_material, ground_col)
             return

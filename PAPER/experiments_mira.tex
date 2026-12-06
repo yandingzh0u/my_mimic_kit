@@ -1,158 +1,305 @@
 \section{Experiments}
+\label{sec:experiments}
 
 \subsection{Experimental Setup}
 \label{sec:setup}
-We compare MIRA with AMP~\cite{peng2021amp},
-DeepMimic~\cite{peng2018deepmimic}, and ADD~\cite{zhang2025add}
-using a $28$-DoF humanoid in Isaac Lab
-\cite{mittal2023isaaclab,makoviychuk2021isaacgym} across six diverse
-reference motions spanning scene interaction, object manipulation,
-dynamic kicking, terrain traversal, and acrobatics
-(Fig.~\ref{fig:main_sim_frames}).
-Within each motion, methods share the simulator, reference, and
-control interface. Each policy uses $2{,}000$ updates with $8{,}192$
-parallel environments and $32$ steps per update
-($5.24\times10^8$ transitions, seed~0).
-Physics and joint-position control run at $120$ and $30$ Hz,
-respectively ($240$ and $60$ Hz for Soccer).
-We evaluate deterministic policies on the same start state and
-synchronized reference in $256$ replicas per configuration.
-The five-motion aggregate uses windows shared by all four methods.
-Backflip is analyzed separately because the historical baseline
-runs did not all cover the same window. Appendix~\ref{app:protocol}
-gives the per-motion windows and error definitions.
+We evaluate MIRA on a $28$-DoF simulated humanoid in Isaac
+Lab~\cite{mittal2023isaaclab,makoviychuk2021isaacgym} across six diverse
+reference motions spanning seated descent, object transport, dynamic
+kicking, agile inversion, ledge landing, and stepped platform traversal,
+illustrated in Fig.~\ref{fig:main_sim_frames}. Sofa Sit requires
+lowering the pelvis onto a seat while maintaining stable foot support.
+Box Carry coordinates whole-body balance and arm trajectories with a
+movable box. Soccer combines rapid swing timing with a sharp support
+transition at twice the control frequency of the other clips. Backflip
+tests explosive takeoff, full airborne inversion, and landing recovery
+over two seconds. Jump Down descends from an elevated ledge onto a lower
+surface, while Turning Run steps onto a platform and redirects heading
+across it~\cite{xu2025parc}. All surrounding terrain and object geometry
+remain active in the simulator throughout both training and evaluation.
 
-\begin{figure*}[!tp]
+We compare MIRA against five representative motion-imitation baselines
+spanning handcrafted tracking rewards, distribution-matching priors,
+differential adversarial discriminators, and differentiable world-model
+imitation. Specifically, we evaluate AMP~\cite{peng2021amp},
+SMP~\cite{mu2025smp}, DeepMimic~\cite{peng2018deepmimic},
+ADD~\cite{zhang2025add}, and SuperMimic~\cite{liao2026supermimic}.
+Within each motion, all methods share identical simulator dynamics,
+reference clips, and control interfaces. The four PPO-based baselines
+AMP, SMP, DeepMimic, and ADD train for $2{,}000$ updates across
+$8{,}192$ parallel environments with $32$ steps per update, totaling
+$5.24\times10^8$ transitions. SuperMimic and MIRA share the exact same
+differentiable world-model architecture, actor and critic networks, and
+optimization schedule of $400$ iterations across $4{,}096$ environments
+with $16$ steps per iteration, totaling $2.62\times10^7$ transitions,
+differing only in replacing SuperMimic's handcrafted Gaussian tracking
+reward with MIRA's monotone $1$-Lipschitz adversarial reward. Physics and joint-position PD control run at $120$ and $30$~Hz,
+respectively, and at $240$ and $60$~Hz for Soccer. All completed runs
+use seed~$0$; red dashes in Tables~\ref{tab:nominal_results}--\ref{tab:motion_quality}
+mark the four remaining SMP clips currently pending completion.
+Table~\ref{tab:config} summarizes MIRA's unified discriminator and
+world-model hyperparameters shared across all six motions.
+
+\begin{table}[!tb]
+\centering\scriptsize
+\caption{Unified MIRA discriminator and world-model settings.}
+\label{tab:config}
+\renewcommand{\arraystretch}{1.14}\setlength{\tabcolsep}{2.5pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}ll@{}}
+\toprule
+Component & Setting \\
+\midrule
+Discriminator & $64\to341\to512\to1$, MixedELU, $68$-D on Box Carry \\
+Linear layers & Nonnegative weights, closed-form diagonal $1$-Lipschitz \\
+Error scales & Warm-up mean $\sigma_g$, floor $10^{-4}$, $\sqrt{d_g}$ group scaling \\
+Disc. update & SGD $2.5\times10^{-4}$, weight decay $10^{-4}$, logit reg. $0.01$ \\
+Disc. buffer & $2\times10^5$ replay capacity, zero gradient penalty \\
+\midrule
+World model & $[2048,2048,2048]$ dynamics, $K=8$, horizon $H=12$ \\
+Actor / critic & $[2048,1024,512,256]$ actor, $[512,512,256]$ critic \\
+Schedule & $400$ iters, $4{,}096$ envs, $16$ steps/iter, $\gamma=0.96$ \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{figure*}[!t]
 \centering
 \includegraphics[width=\textwidth]{figures/mira_main_sim_frames.pdf}
 \caption{Six MIRA rollouts in Isaac Lab. Turning Run, Jump Down, and
-Backflip span two rows ($12$ frames each) to capture platform traversal,
-ledge descent, and airborne inversion; Sofa Sit, Box Carry, and Soccer
-span one row ($6$ frames each). Timestamps indicate elapsed simulator time.}
+Backflip span two rows of $12$ frames each to capture platform
+traversal, ledge descent, and airborne inversion; Sofa Sit, Box Carry,
+and Soccer span one row of $6$ frames each. Timestamps denote elapsed
+simulator time.}
 \label{fig:main_sim_frames}
 \end{figure*}
 
-The six references test different kinds of tracking errors. On Sofa Sit,
-the pelvis descends into a seat while the feet remain near their support
-positions. Box Carry couples hand and body motion to a moving object.
-Soccer tests the timing of a fast swing and a change of support at twice
-the other tasks' control rate. Backflip separates takeoff, inversion, and
-landing over two seconds. The terrain motions test tracking through
-different height changes: Jump Down lands on a lower surface, while
-Turning Run steps onto a platform and changes direction on it.
-The object and terrain are part of the simulator during both training
-and evaluation.
+All evaluations run deterministic mean-action policies from the initial
+reference frame without automatic resets across $256$ parallel replicas.
+The six-motion aggregate averages equally over Sofa Sit, Box Carry,
+Soccer, Backflip, Jump Down, and Turning Run on synchronized evaluation
+windows of $171$, $197$, $129$, $60$, $86$, and $88$ control steps,
+respectively, so that longer clips do not dominate the benchmark. Tail
+error percentiles and strict frame-precision distributions aggregate
+over the five motions where all compared methods complete the full
+matched window.
 
-All tracking metrics compare simulated states to the reference at the
-same elapsed time. Averaging per motion first keeps longer clips from
-dominating the benchmark across the seven standard root pose, body pose,
-and velocity error metrics in Table~\ref{tab:nominal_results}.
+We report seven standard instantaneous tracking errors measured at
+identical elapsed times against the synchronized reference. Root
+position error is the Euclidean world-frame distance of the pelvis,
+whereas body position error averages Euclidean distances over all $15$
+rigid-body origins after subtracting each state's root translation in
+world axes. Root and body rotation errors measure world-frame geodesic
+angles, with body rotation averaged across all $15$ bodies. Joint
+velocity, root linear velocity, and root angular velocity errors average
+absolute componentwise differences. To evaluate frame-level reliability
+and physical naturalness, strict tracking precision computes the share
+of aligned replica-frames satisfying root position error below $5$~cm,
+body position error below $3$~cm, root rotation error below $5^\circ$,
+and all three tolerances simultaneously. On Sofa Sit, Box Carry, and
+Soccer, motion quality further measures horizontal root speed
+correlation $r$ with the reference, foot-support intersection over union
+between reference sole-plant labels and simulated ground contact above
+$5$~N, average sole slip speed during shared support, and third-order
+world-frame body jerk at $30$~Hz.
 
-\subsection{Tracking Accuracy and Motion Quality}
+\subsection{Motion Tracking Accuracy}
 \label{sec:tracking_tasks}
-\input{generated/mira_main_nominal.tex}
-Across the five motions with synchronized four-method tests, MIRA
-achieves the lowest mean error on all seven standard tracking metrics
-(Table~\ref{tab:nominal_results}). Relative to the lowest baseline error
-in each column, root position and root-relative body position errors drop
-by $38.9\%$ and $31.0\%$, root rotation error drops by $35.4\%$, and root
-linear and angular velocity errors drop by $28.9\%$ and $24.9\%$.
-All seven aggregate gains persist when any single motion is omitted from
-the benchmark (Appendix~\ref{app:motion_results}).
+\input{generated/mira_main_nominal_v2.tex}
 
-\begin{figure*}[!t]
+Table~\ref{tab:nominal_results} reports the six-motion macro-averaged
+tracking errors including Backflip across all seven standard metrics.
+MIRA achieves the lowest mean error on every single metric across all
+compared baselines. Relative to the PPO baselines AMP, DeepMimic, and
+ADD, MIRA cuts root position error from $48.97$~mm to $22.93$~mm, root
+rotation error from $3.71^\circ$ to $1.19^\circ$, root-relative body
+position error from $27.46$~mm to $11.51$~mm, and body rotation error
+from $5.77^\circ$ to $2.74^\circ$, while reducing joint, root linear,
+and root angular velocity errors to $0.397$~rad/s, $0.080$~m/s, and
+$0.147$~rad/s. Crucially, against SuperMimic on the exact same
+differentiable world model and optimization schedule, MIRA still wins
+all seven metrics across all six motions, lowering mean root position
+error from $30.26$~mm to $22.93$~mm, root rotation error from
+$1.46^\circ$ to $1.19^\circ$, body position error from $17.94$~mm to
+$11.51$~mm, body rotation error from $3.54^\circ$ to $2.74^\circ$, and
+all three velocity errors.
+
+\input{generated/mira_per_motion_v2.tex}
+
+Table~\ref{tab:per_motion_errors} breaks down all seven tracking metrics
+for each individual motion in unified physical units. MIRA reaches
+sub-centimeter root-relative body pose accuracy on Sofa Sit, Box Carry,
+Soccer, and Jump Down, achieving $3.54$~mm body position error and
+$0.59^\circ$ root rotation error on Box Carry alongside $0.69^\circ$
+root rotation error on the airborne Backflip. On the completed SMP
+clips Sofa Sit and Box Carry, the score-matching distribution prior
+completes both clips reliably yet trails synchronized imitation methods
+with $73.81$~mm and $47.26$~mm root position error, comparable to AMP.
+Across all six controlled comparisons against SuperMimic on the same
+world model, MIRA wins $36$ out of $42$ motion-by-metric entries and
+leads on a majority of metrics for every clip, sweeping all seven
+metrics on both Box Carry and Jump Down and six of seven on Soccer,
+Backflip, and Turning Run. Notably, MIRA reduces Box Carry body
+position error from $10.87$~mm to $3.54$~mm, Soccer root position error
+from $40.94$~mm to $13.28$~mm, and Backflip root rotation error from
+$1.81^\circ$ to $0.69^\circ$. These matched comparisons confirm that
+MIRA's monotone $1$-Lipschitz reward geometry yields consistent tracking
+gains beyond what differentiable world-model optimization alone
+provides.
+
+\input{generated/mira_tail_errors_v2.tex}
+
+Mean tracking error alone can mask intermittent drift or contact-phase
+spikes, so Table~\ref{tab:tail_err} examines full error distributions
+via RMSE, P90, and P95 pooled across all replica-frames within each
+motion before averaging across the five matched motions. MIRA achieves
+the lowest tail error on $20$ out of $21$ comparisons, sweeping all
+seven RMSE and P90 metrics and six of seven P95 metrics. In particular,
+MIRA holds P95 root position error to $37.35$~mm versus $54.21$~mm for
+SuperMimic and $86.83$~mm for DeepMimic, and holds P95 body position
+error to $17.17$~mm versus $25.08$~mm for SuperMimic and $87.32$~mm for
+ADD, avoiding the heavy tail degradation exhibited by unconstrained
+adversarial discriminators.
+
+\subsection{Tracking Precision and Motion Quality}
+\label{sec:precision_quality}
+\input{generated/mira_precision_quality_v2.tex}
+
+\begin{figure*}[!tb]
 \centering
-\includegraphics[width=\textwidth]{figures/mira_main_tracking_quality.pdf}
-\caption{Tracking precision and motion timing.
+\includegraphics[width=0.97\textwidth]{figures/mira_main_tracking_quality.pdf}
+\caption{Tracking precision and motion timing across compared methods.
 \textbf{(a)} Cumulative fractions of frames below each error tolerance,
-averaged equally across five motions. Dashed vertical lines mark
-the tolerances reported in Table~\ref{tab:motion_quality}.
-\textbf{(b)} Soccer horizontal root speed and foot support. Curves show
-mean speed; strips mark support in at least half of the replicas.
-Reference support is inferred from sole height and speed.}
+averaged equally across five motions; vertical dashed lines mark the
+tolerances in Table~\ref{tab:motion_quality} and badges report MIRA's
+frame precision at each marked threshold. \textbf{(b)} Soccer horizontal
+root speed and foot support strips; shaded region highlights late
+deceleration.}
 \label{fig:main_tracking_quality}
 \end{figure*}
 
-\noindent\textbf{Tracking precision.}
-MIRA satisfies all three pose tolerances simultaneously in $82.3\%$ of
-frames, $16.0$ percentage points above the strongest baseline
-(Table~\ref{tab:motion_quality}), and leads at every marked tolerance
-threshold (Fig.~\ref{fig:main_tracking_quality}(a)). Across the full
-error distribution, MIRA also lowers all seven RMSE, P90, and P95
-tracking errors, with P95 reductions ranging from $6.5\%$ to $44.7\%$
-(Appendix~\ref{app:tail_errors}).
+Table~\ref{tab:motion_quality} evaluates strict frame-level pose
+precision across the five matched motions alongside physical motion
+quality on Sofa Sit, Box Carry, and Soccer. MIRA satisfies all three
+pose tolerances simultaneously on $90.2\%$ of aligned frames, surpassing
+SuperMimic at $84.6\%$, ADD at $66.3\%$, DeepMimic at $45.9\%$, and AMP
+at $33.7\%$, while reaching $100.0\%$ simultaneous tight pose precision
+on Sofa Sit and $99.8\%$ on Box Carry.
+Figure~\ref{fig:main_tracking_quality}(a) confirms that MIRA achieves
+the steepest cumulative accuracy rise across root and body position
+tolerances, reaching $92.9\%$ within $5$~cm root position and $99.0\%$
+within $3$~cm body position while matching SuperMimic near $98\%$ on
+root rotation.
 
-\noindent\textbf{Tracking over a motion.}
-Figure~\ref{fig:app_phase_error} separates tracking into four
-consecutive quarters of each reference window. MIRA has the lowest
-mean on three of seven metrics in Q1, six in Q2, and all seven in
-both Q3 and Q4, with root position and root linear and angular velocity
-errors lowest in every quarter. The Q3 and Q4 sweep across all seven
-metrics persists when any single motion is omitted.
+On the four physical motion-quality measures in
+Table~\ref{tab:motion_quality}, MIRA achieves the highest horizontal
+root speed correlation at $0.9960$ and outperforms SuperMimic across all
+four motion-quality metrics, lowering planted stance slip from
+$3.258$~cm/s to $2.515$~cm/s and body jerk from $183.14$~m/s$^3$ to
+$181.72$~m/s$^3$ while improving foot-support IoU to $72.35\%$. As
+illustrated in Fig.~\ref{fig:main_tracking_quality}(b), during the late
+deceleration phase of Soccer after $1.5$~s, ADD diverges in horizontal
+speed and breaks right-foot contact prematurely, while SuperMimic drags
+left-foot contact past the reference lift-off; in contrast, MIRA tracks
+the reference speed profile closely and matches both left-foot lift-off
+and continuous right-foot support to the end of the clip.
 
-\begin{figure*}[!t]
-\centering
-\includegraphics[width=.84\textwidth]{figures/mira_appendix_phase_errors.pdf}
-\caption{Tracking error across four quarters of the reference window.
-Each point averages the error over one quarter and weights the five
-motions equally. The final panel counts the metrics with the lowest
-mean error for MIRA.}
-\label{fig:app_phase_error}
-\end{figure*}
-
-\noindent\textbf{Motion quality.}
-On Sofa Sit, Box Carry, and Soccer, MIRA leads on all four
-mean motion-quality measures; stance slip is $14.0\%$ below the next
-best baseline. On Soccer, MIRA more closely follows the late
-deceleration than ADD and retains right-foot support to the end of
-the evaluated clip (Fig.~\ref{fig:main_tracking_quality}(b)).
-\input{generated/mira_precision_quality.tex}
-
-\subsection{Structure Ablations}
+\subsection{Structural Ablations and Discriminator Sensitivity}
 \label{sec:ablation}
-We retrain on Backflip with signed weights, without the group-width
-factor $\sqrt{d_g}$, or without diagonal normalization. The signed
-variant retains the spectral bound; the group-width variant retains
-the historical scales; the no-diagonal variant retains nonnegative
-weights and the same initial effective weights.
+To isolate the role of each structural constraint inside MIRA's
+discriminator cleanly, we conduct controlled ablations on the agile
+$60$-step Backflip task under a shared training pipeline. Starting from
+MIRA, we independently remove one ingredient at a time, testing signed
+weights that retain the spectral bound, removal of the $\sqrt{d_g}$
+group-width correction while keeping historical group scales $\sigma_g$,
+and removal of closed-form diagonal normalization while keeping
+nonnegative weights and matched initial effective weight magnitudes.
 
-Over the complete $60$-step Backflip, allowing signed weights
-increases all seven errors. Removing group-width scaling increases
-root rotation error sixfold, from $1.80^\circ$ to $10.80^\circ$,
-and roughly doubles body position error. Removing diagonal
-normalization ends the rollouts after step $26$. On those same
-$26$ steps, MIRA reduces root rotation and angular velocity errors
-by $76.1\%$ and $72.4\%$. Its root rotation error in the last
-shared interval is $1.08^\circ$ versus $15.91^\circ$
-(Fig.~\ref{fig:main_ablation_intervals}).
-
-Table~\ref{tab:ablation} reports all seven tracking errors and step
-completion across the four configurations, and
-Fig.~\ref{fig:app_ablation_effects} quantifies MIRA's relative error
-reduction against each ablation over pairwise matched windows.
 \input{generated/mira_matched_ablation_table.tex}
 
-\begin{figure*}[!t]
+\begin{figure*}[!tb]
 \centering
-\includegraphics[width=.58\textwidth]{figures/mira_main_ablation_intervals.pdf}
-\caption{Backflip root rotation and angular velocity errors over four
-intervals of the $26$-step window shared by all ablations.}
-\label{fig:main_ablation_intervals}
+\includegraphics[width=\textwidth]{figures/mira_ablation_sensitivity.pdf}
+\caption{Backflip structural ablations and shared-replay discriminator
+sensitivity. \textbf{(a)} Relative error reduction of MIRA over each
+ablated variant evaluated on pairwise matched step windows.
+\textbf{(b)} Frozen discriminator responses across $4{,}096$ shared
+Backflip replay error vectors scaled by $\alpha$, showing medians and
+interquartile ranges together with paired reward drops
+$r(0.8\mathbf{z})-r(1.2\mathbf{z})$ under both trained and zero-aligned
+anchors.}
+\label{fig:ablation_sensitivity}
 \end{figure*}
 
-\subsection{Discriminator Sensitivity}
-\label{sec:reward_sensitivity}
-We feed $4{,}096$ Backflip replay errors to the frozen discriminators
-using a common input scale. Without diagonal normalization, the median
-input-gradient norm of the pre-sigmoid output rises from $0.988$ to
-$9.271$ ($9.4\times$), but the median reward drop between
-$0.8\mathbf z$ and $1.2\mathbf z$ falls from $0.1688$ to $0.000973$
-(about $173\times$ smaller). At recorded inputs, the share of rewards
-below $0.01$ rises from $0\%$ to $90.97\%$.
+Table~\ref{tab:ablation} and Fig.~\ref{fig:ablation_sensitivity}(a)
+demonstrate that all three constraints contribute distinct,
+complementary stability and accuracy gains. First, relaxing weight
+nonnegativity to signed weights degrades all seven tracking metrics over
+the full $60$-step Backflip, increasing root rotation error from
+$1.80^\circ$ to $2.33^\circ$ and root angular velocity error from
+$0.238$ to $0.270$~rad/s. Because signed weights allow nonmonotonic
+reward surfaces, reducing one error component can inadvertently decrease
+the reward. Second, dropping $\sqrt{d_g}$ group-width scaling allows
+high-dimensional limb and joint groups to overwhelm the $1$-dimensional
+root pose groups under the $\ell_2$ Lipschitz constraint, inflating root
+rotation error sixfold from $1.80^\circ$ to $10.80^\circ$, doubling body
+position error from $38.6$~mm to $78.8$~mm, and more than tripling root
+angular velocity error to $0.795$~rad/s. Third, removing diagonal
+normalization causes rollouts to fail early after step~$26$; even on
+that matched $26$-step prefix, MIRA lowers every error metric, cutting
+root rotation error by $76.1\%$ and root angular velocity error by
+$72.4\%$.
 
-With both zero-error outputs set to zero at inference, the median drop
-is still $0.1058$ for MIRA versus $1.82\times10^{-5}$ without
-diagonal normalization, a gap of about $5{,}800\times$
-(Fig.~\ref{fig:main_reward_contrast}; additional statistics in
-Appendix~\ref{app:mechanism}). Aligning the offsets does not
-recover reward differences on these fixed inputs.
+To verify directly why removing diagonal normalization destabilizes
+training, we evaluate both frozen discriminators on the same $4{,}096$
+Backflip replay error vectors using identical group scales, as shown in
+Fig.~\ref{fig:ablation_sensitivity}(b). Radially scaling each error
+vector $\alpha\mathbf{z}$ probes the reward landscape on fixed inputs
+without trajectory confounding. Without diagonal normalization, the
+median pre-sigmoid input-gradient norm jumps $9.4\times$ from $0.988$ to
+$9.271$, pushing outputs deep into sigmoid saturation. Consequently, the
+fraction of recorded replay inputs receiving near-zero reward below
+$0.01$ surges from $0.00\%$ for MIRA to $90.97\%$, and the median paired
+reward contrast $r(0.8\mathbf{z})-r(1.2\mathbf{z})$ collapses $173\times$
+from $0.1688$ to $0.000973$. Even after shifting both discriminators so
+that their zero-error anchor outputs are identical at inference, MIRA
+maintains a median reward drop of $0.1058$ versus $1.82\times10^{-5}$
+without diagonal normalization, a $5{,}800\times$ contrast gap showing
+that anchor alignment alone cannot recover reward discriminability once
+Lipschitz control is lost.
+
+\subsection{Discriminator Constraint Overhead}
+\label{sec:efficiency}
+Because closed-form diagonal scaling evaluates $P^\top(P\mathbf{1})$ via
+two matrix--vector products, enforcing MIRA's global $1$-Lipschitz bound
+incurs negligible computational overhead. We benchmark a
+$64\to341\to512\to1$ MixedELU discriminator in FP32 on a single GeForce
+RTX~5080 across identical batches containing one zero-error positive
+anchor plus either $2{,}048$ or $32{,}768$ negative samples, reporting
+the median CUDA-event time over eight blocks of ten forward, loss, and
+backward passes excluding warm-up and optimizer steps.
+
+\begin{table}[!tb]
+\centering\scriptsize
+\caption{Discriminator forward, loss, and backward time in milliseconds
+on one RTX~5080, including one zero-error positive anchor per batch.}
+\label{tab:constraint_cost}
+\renewcommand{\arraystretch}{1.14}\setlength{\tabcolsep}{3.0pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+Constraint scheme & $2{,}048$ neg. & $32{,}768$ neg. \\
+\midrule
+Closed-form diagonal & \textbf{1.25} & \textbf{5.85} \\
+Spectral norm, one power iter. & 1.74 & 5.87 \\
+Learned diagonal, log-domain & 2.33 & 7.49 \\
+Squared input-gradient penalty & 2.05 & 13.96 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+As reported in Table~\ref{tab:constraint_cost}, closed-form diagonal
+normalization is the fastest constraint at both batch sizes, requiring
+$1.25$~ms at $2{,}048$ negatives and $5.85$~ms at $32{,}768$ negatives.
+It eliminates the iterative singular-value updates of spectral
+normalization~\cite{miyato2018spectral} while avoiding the second-order
+backpropagation of squared input-gradient penalties, which more than
+doubles discriminator step cost to $13.96$~ms at the full batch size.

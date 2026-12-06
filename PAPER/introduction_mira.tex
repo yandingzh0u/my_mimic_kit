@@ -54,7 +54,8 @@ trade-offs among tracking objectives as the policy improves.
 \includegraphics[width=\textwidth]{figures/mira_pipeline_reference.pdf}
 \caption{MIRA overview. Normalized physical errors and the zero-error
 positive sample train a monotone, Lipschitz-constrained discriminator.
-The imitation reward guides PPO policy updates in simulation.}
+The resulting imitation reward guides policy updates in simulation through
+a differentiable world model.}
 \label{fig:pipeline}
 \end{figure*}
 

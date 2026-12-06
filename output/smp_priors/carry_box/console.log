@@ -1,0 +1,21 @@
+/home/y/miniconda3/envs/env_isaaclab/lib/python3.11/site-packages/requests/__init__.py:113: RequestsDependencyWarning: urllib3 (2.6.3) or chardet (7.4.3)/charset_normalizer (3.3.2) doesn't match a supported version!
+  warnings.warn(
+Logging data to output/smp_priors/carry_box/log.txt
+Loading 1/1 motion files: data/motions/humanoid/humanoid_carry_box.pkl
+Loaded motion file: data/motions/humanoid/humanoid_carry_box.pkl
+Loaded 1 motions with a total length of 6.567s.
+TinyMDM input_dim=1140 (10 x 114)
+Using DiT architecture
+Using model EMA
+Number of TinyMDM parameters: 2.72 M
+[TinyMDM] iter=5001/50000 loss=0.190804 elapsed=53.5s
+[TinyMDM] iter=10001/50000 loss=0.107128 elapsed=106.6s
+[TinyMDM] iter=15001/50000 loss=0.084867 elapsed=160.0s
+[TinyMDM] iter=20001/50000 loss=0.071729 elapsed=213.5s
+[TinyMDM] iter=25001/50000 loss=0.062589 elapsed=267.0s
+[TinyMDM] iter=30001/50000 loss=0.055755 elapsed=320.6s
+[TinyMDM] iter=35001/50000 loss=0.050425 elapsed=374.2s
+[TinyMDM] iter=40001/50000 loss=0.046301 elapsed=427.7s
+[TinyMDM] iter=45001/50000 loss=0.043032 elapsed=481.4s
+[TinyMDM] iter=50000/50000 loss=0.040382 elapsed=535.9s
+Saved TinyMDM prior to output/smp_priors/carry_box/model.pt
