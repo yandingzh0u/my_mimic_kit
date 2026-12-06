@@ -1,55 +1,43 @@
 \section{Background}
 \subsection{Reference-Conditioned Motion Tracking}
-We treat tracking a reference trajectory as a finite-horizon Markov
-decision process $(\mathcal S,\mathcal A,\mathcal P,r,\gamma)$.
-The state $s_t$ includes the simulated robot and, where applicable,
-the manipulated object. Including the reference phase makes the
-time-dependent tracking objective a function of state. The controller
-receives an observation $o_t$ of the simulated state and reference
-context. Let $\hat s_t$ be the synchronized reference state and
-$\phi_g$ extract the physical quantities for objective group $g$.
-We optimize the expected discounted rollout return
+We formulate reference motion tracking as a finite-horizon Markov
+decision process $(\mathcal{S}, \mathcal{A}, \mathcal{P}, r, \gamma)$.
+At time step $t$, the state $s_t \in \mathcal{S}$ includes the physical
+state of the simulated humanoid and, in object-interaction tasks, the
+state of the manipulated object. Let $\hat{s}_t$ denote the synchronized
+reference state at time step $t$. The policy $\pi$ receives an
+observation $o_t$ constructed from the current state and reference
+context, and outputs an action $a_t \in \mathcal{A}$ specifying desired
+joint positions executed by low-level PD controllers. The policy
+optimization objective is to maximize the expected discounted return
 \[
-J(\pi)=\mathbb E_{\pi,\mathcal P}\!
- \left[\sum_{t=0}^{T-1}\gamma^t r_t\right],
+J(\pi)=\mathbb{E}_{\pi,\mathcal{P}}\!
+\left[\sum_{t=0}^{T-1}\gamma^t r_t\right],
 \]
-where $T$ is the episode length. A policy action supplies desired
-joint positions. The simulator's PD drives act on position and
-velocity deviations from the command, subject to actuator limits.
-Reference positions are tracking targets for the policy; simulator
-contacts and actuation determine which target states can be
-reproduced. Within each motion, all reward methods use the same
-control and reference interfaces.
+where $T$ is the episode length and $r_t$ is the per-step tracking
+reward at time step $t$.
 
-\subsection{Handcrafted Objective Scalarization}
-Traditional methods partition the tracking quantities into $G$ objective
-groups and assign a separate weight and error scale to each group. A
-representative handcrafted reward is
+\subsection{Handcrafted Multi-Objective Tracking Rewards}
+In motion tracking, the policy must simultaneously match multiple groups
+of physical quantities, including root trajectories, whole-body poses,
+joint velocities, and interacted objects. Conventional methods partition
+these tracking quantities into $G$ physical groups, extract the
+quantities of group $g$ via $\varphi_g$, and construct a composite
+weighted exponential tracking reward~\cite{peng2018deepmimic}
 \begin{equation}
 r_t^{\mathrm{hand}}
 =\sum_{g=1}^{G} w_g
 \exp\!\Bigl[-\alpha_g
-\bigl\|\phi_g(\hat{s}_t)-\phi_g(s_t)\bigr\|_2^2\Bigr],
+\bigl\|\varphi_g(\hat{s}_t)-\varphi_g(s_t)\bigr\|_2^2\Bigr],
 \label{eq:hand}
 \end{equation}
-where $w_g$ and $\alpha_g$ specify a group's weight and scale before
-training~\cite{peng2018deepmimic}. The latter sets the error range
-where the exponential is sensitive; the former sets how much improving
-that group can change the total reward. The marginal reward for
-improving one group depends on that group's error alone in this
-separable form. Contact can couple the objectives physically: for
-example, reproducing a root motion while planting a foot can require
-a different joint configuration from the reference. MIRA learns the
-aggregation from the observed joint distribution of errors.
-
-\subsection{Differential Adversarial Objectives}
-\label{sec:learned}
-ADD~\cite{zhang2025add} uses the signed differential between
-synchronized reference and policy features. It labels zero as the
-ideal differential and trains a discriminator to separate it from
-policy samples. The learned score distinguishes the ideal state
-without specifying a separate reward kernel for each feature. A
-classification loss can separate the samples even with a score that
-disagrees with the ordering of two nonzero errors. The method
-below defines this ordering in physical error space and constrains
-the discriminator that supplies the policy reward.
+where $w_g$ and $\alpha_g$ are the group weight and error decay scale
+specified manually before training. In this additive form, $\alpha_g$
+determines the sensitive error range of each group, $w_g$ fixes the
+relative trade-off across groups, and the marginal reward gain for
+reducing one group's error is independent of the others. Because contact
+constraints couple physical objectives and error scales vary
+substantially across motions, manually setting general and well-balanced
+weights and scales in advance is difficult. Adversarial imitation
+learning instead employs a discriminator to learn a scalar reward $r_t$
+directly from data.

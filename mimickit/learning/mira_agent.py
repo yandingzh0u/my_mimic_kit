@@ -9,7 +9,7 @@ adaptive hard-phase ReturnSampler.
 from __future__ import annotations
 
 import math
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import torch
 import torch.nn.functional as F
@@ -25,6 +25,8 @@ from learning.mira import (
     PhysicalErrorNormalizer,
     aggregate_physical_groups,
     compute_gae_returns,
+    compute_gaussian_tracking_reward,
+    compute_gaussian_tracking_reward_from_metrics,
     compute_soft_termination,
     physical_feature_slices,
     prefetch_reference_horizon,
@@ -54,10 +56,17 @@ class MIRAAgent(base_agent.BaseAgent):
     def _load_params(self, config: dict) -> None:
         super()._load_params(config)
 
+        # Reward mode: "mira" (default monotone 1-Lipschitz discriminator) or
+        # "gaussian" (SuperMimic handcrafted Gaussian-kernel baseline on same WM)
+        self._reward_mode = str(config.get("reward_mode", "mira")).lower()
+        if self._reward_mode not in ("mira", "gaussian"):
+            raise ValueError(f"Unsupported reward_mode: {self._reward_mode}")
+
         # World-model & trajectory replay parameters
         self._traj_buffer_size = int(config.get("traj_buffer_size", 256))
-        self._decimation = int(config.get("decimation", 4))
-        self._include_root_xy = bool(config.get("include_root_xy", False))
+        decimation = config.get("decimation", None)
+        self._decimation = int(decimation) if decimation is not None else None
+        self._include_root_xy = config.get("include_root_xy", "auto")
         self._spherical_right_mul = bool(config.get("spherical_right_mul", True))
 
         self._wm_lr = float(config.get("wm_lr", 3e-4))
@@ -144,15 +153,10 @@ class MIRAAgent(base_agent.BaseAgent):
             env=self._env,
             representation=rep,
         )
-        contact_ids = getattr(self._env, "_contact_body_ids", None)
-        if contact_ids is not None and contact_ids.numel() > 0:
-            allowed = {int(i) for i in contact_ids.detach().cpu().tolist()}
-            non_contact = [i for i in range(self._rep.num_joints) if i not in allowed]
-            self._non_contact_body_ids = torch.tensor(
-                non_contact, device=self._device, dtype=torch.long
-            )
-        else:
-            self._non_contact_body_ids = torch.empty(0, device=self._device, dtype=torch.long)
+        # Register Bryson's-rule weights for any coupled dynamic scene objects (ball / box)
+        for name, nom_err in self._rep.scene_object.default_nominal_errors().items():
+            key = f"nominal_error_{name}"
+            self._bryson_weights[name] = 1.0 / (float(config.get(key, nom_err)) ** 2)
         self._pos_diff = torch.zeros(self._model._pair_metrics.feature_dim, device=self._device)
 
     def _build_optimizer(self, config: dict) -> None:
@@ -283,9 +287,14 @@ class MIRAAgent(base_agent.BaseAgent):
         self._pending_action = action_clean
         self._pending_motion_id = self._env._motion_ids.detach().clone()
         self._pending_motion_time = self._env._get_motion_times().detach().clone()
+        with torch.no_grad():
+            phys_action = self._rep.map_action(
+                action_clean, self._pending_motion_id, self._pending_motion_time, self._env
+            )
+        self._pending_phys_action = phys_action
         if self._pending_finite.any():
             self._iter_states.append(state_clean[self._pending_finite])
-            self._iter_actions.append(action_clean[self._pending_finite])
+            self._iter_actions.append(phys_action[self._pending_finite])
 
     def _step_env(self, action):
         obs, r, done, info = super()._step_env(action)
@@ -310,7 +319,7 @@ class MIRAAgent(base_agent.BaseAgent):
         is_done = (done != base_env.DoneFlags.NULL.value) | bad_env
         self._traj_buffer.add(
             state=self._pending_state,
-            action=self._pending_action,
+            action=self._pending_phys_action,
             prev_action=self._prev_env_action,
             done=is_done,
             motion_id=self._pending_motion_id,
@@ -348,6 +357,8 @@ class MIRAAgent(base_agent.BaseAgent):
         metrics = self._pair_error_metrics_chunked(policy, reference)
         if metrics.shape[0] == 0:
             return metrics.new_zeros((0,))
+        if self._reward_mode == "gaussian":
+            return compute_gaussian_tracking_reward_from_metrics(metrics, self._rep.dt)
         logits = self._model.eval_disc(self._disc_obs_norm.normalize(metrics)).squeeze(-1)
         return self._bptt_reward_scale * softplus_disc_reward(logits, margin=self._bptt_reward_margin)
 
@@ -364,10 +375,13 @@ class MIRAAgent(base_agent.BaseAgent):
             all_demo.reshape(-1, all_demo.shape[-1]),
         )
         flat_m = torch.nan_to_num(flat_m, nan=10.0, posinf=10.0, neginf=0.0).clamp(0.0, 100.0)
-        flat_l = self._model.eval_disc(self._disc_obs_norm.normalize(flat_m)).squeeze(-1)
-        step_r = (
-            self._bptt_reward_scale * softplus_disc_reward(flat_l, margin=self._bptt_reward_margin)
-        ).reshape(T_len, E_len)
+        if self._reward_mode == "gaussian":
+            step_r = compute_gaussian_tracking_reward_from_metrics(flat_m, self._rep.dt).reshape(T_len, E_len)
+        else:
+            flat_l = self._model.eval_disc(self._disc_obs_norm.normalize(flat_m)).squeeze(-1)
+            step_r = (
+                self._bptt_reward_scale * softplus_disc_reward(flat_l, margin=self._bptt_reward_margin)
+            ).reshape(T_len, E_len)
 
         v_max_curr = self._max_step_reward() / max(1.0 - float(self._discount), 1e-4)
         for t in range(T_len):
@@ -414,11 +428,14 @@ class MIRAAgent(base_agent.BaseAgent):
         with torch.no_grad():
             metrics = self._pair_error_metrics_chunked(disc_obs_v, disc_obs_demo_v)
             metrics = metrics[self._is_sane(metrics, 100.0)]
-            if self._need_normalizer_update() and metrics.shape[0] > 0:
-                self._disc_obs_norm.record(metrics)
-                self._disc_obs_norm.update()
-            logits = self._model.eval_disc(self._disc_obs_norm.normalize(metrics)).squeeze(-1)
-            disc_r = softplus_disc_reward(logits, margin=self._bptt_reward_margin)
+            if self._reward_mode == "gaussian":
+                disc_r = compute_gaussian_tracking_reward_from_metrics(metrics, self._rep.dt)
+            else:
+                if self._need_normalizer_update() and metrics.shape[0] > 0:
+                    self._disc_obs_norm.record(metrics)
+                    self._disc_obs_norm.update()
+                logits = self._model.eval_disc(self._disc_obs_norm.normalize(metrics)).squeeze(-1)
+                disc_r = softplus_disc_reward(logits, margin=self._bptt_reward_margin)
             info["disc_reward_mean"] = disc_r.mean()
             info["disc_reward_std"] = disc_r.std()
             info["bad_physx_frames"] = torch.tensor(float(self._iter_bad_env_count), device=self._device)
@@ -547,6 +564,8 @@ class MIRAAgent(base_agent.BaseAgent):
     # ------------------------------------------------------------------
 
     def _max_step_reward(self) -> float:
+        if self._reward_mode == "gaussian":
+            return float(5.0 * self._rep.dt)
         return float(
             self._bptt_reward_scale
             * softplus_disc_reward(
@@ -561,7 +580,23 @@ class MIRAAgent(base_agent.BaseAgent):
         next_body_rot: torch.Tensor,
         ref: Dict[str, torch.Tensor],
         t: int,
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
+    ) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
+        if self._reward_mode == "gaussian":
+            reward = compute_gaussian_tracking_reward(
+                rep=self._rep,
+                state=next_state,
+                body_pos=next_body_pos,
+                body_rot=next_body_rot,
+                ref_root_pos=ref["ref_root_pos"][t],
+                ref_root_rot=ref["ref_root_rot"][t],
+                ref_root_vel=ref["ref_root_vel"][t],
+                ref_root_avel=ref["ref_root_avel"][t],
+                ref_dof_vel=ref["ref_dof_vel"][t],
+                ref_body_pos=ref["ref_body_pos"][t],
+                ref_body_rot=ref["ref_body_rot"][t],
+                dt=self._rep.dt,
+            )
+            return reward, None
         z = self._rep.compute_mira_error_metrics(
             state=next_state,
             body_pos=next_body_pos,
@@ -572,6 +607,8 @@ class MIRAAgent(base_agent.BaseAgent):
             ref_dof_vel=ref["ref_dof_vel"][t],
             ref_body_pos=ref["ref_body_pos"][t],
             ref_body_rot=ref["ref_body_rot"][t],
+            motion_time=ref["ref_motion_times"][t],
+            env=self._env,
         )
         z_norm = self._disc_obs_norm.normalize(z)
         logits = self._model.eval_disc(z_norm).squeeze(-1)
@@ -645,9 +682,10 @@ class MIRAAgent(base_agent.BaseAgent):
         for _ in range(num_batches):
             starts = self._traj_buffer.sample_starts(self._policy_batch_size)
             state = starts["state"].detach()
+            motion_ids = starts["motion_id"]
             prev_norm_a = self._a_norm.normalize(starts["prev_action"].detach()).detach()
             ref = prefetch_reference_horizon(
-                self._env, self._rep, starts["motion_id"], starts["motion_time"], H
+                self._env, self._rep, motion_ids, starts["motion_time"], H
             )
             rpos0, rrot0, _, _, jrot0, _ = self._rep.unpack(state)
             body_pos, _ = self._rep.forward_kinematics(rpos0, rrot0, jrot0)
@@ -663,6 +701,7 @@ class MIRAAgent(base_agent.BaseAgent):
             rollout_dones: List[torch.Tensor] = []
 
             for t in range(H):
+                obs_time_t = ref["obs_motion_times"][t]
                 obs_t = self._rep.compute_actor_obs(
                     state=state,
                     body_pos=body_pos,
@@ -672,6 +711,7 @@ class MIRAAgent(base_agent.BaseAgent):
                     tar_joint_rot=ref["tar_joint_rot"][t] if "tar_joint_rot" in ref else None,
                     tar_key_pos=ref["tar_key_pos"][t] if "tar_key_pos" in ref else None,
                     motion_phase=ref["obs_phase"][t] if "obs_phase" in ref else None,
+                    motion_time=obs_time_t,
                 )
                 norm_obs_t = self._obs_norm.normalize(obs_t)
 
@@ -680,14 +720,15 @@ class MIRAAgent(base_agent.BaseAgent):
 
                 norm_a_clamped = norm_a_raw.clamp(-1.0, 1.0)
                 action_t = self._a_norm.unnormalize(norm_a_clamped)
-                next_state = self._dynamics(state, action_t)
+                phys_action_t = self._rep.map_action(action_t, motion_ids, obs_time_t, self._env)
+                next_state = self._dynamics(state, phys_action_t)
                 nrpos, nrrot, _, _, njrot, _ = self._rep.unpack(next_state)
                 next_body_pos, next_body_rot = self._rep.forward_kinematics(nrpos, nrrot, njrot)
 
                 reward_t, z_norm_t = self._compute_imagined_mira_reward(
                     next_state, next_body_pos, next_body_rot, ref, t
                 )
-                if t == 0 and z_norm_t.requires_grad:
+                if t == 0 and z_norm_t is not None and z_norm_t.requires_grad:
                     g = torch.autograd.grad(
                         reward_t.sum(), z_norm_t, retain_graph=True, only_inputs=True
                     )[0]
@@ -702,7 +743,6 @@ class MIRAAgent(base_agent.BaseAgent):
                     ref_body_pos=ref["ref_body_pos"][t],
                     pose_termination_dist=pose_term_dist,
                     termination_softness=self._termination_softness,
-                    non_contact_body_ids=self._non_contact_body_ids,
                 )
                 term_prob_t = torch.where(ref["clip_end"][t], torch.ones_like(term_prob_t), term_prob_t)
 
@@ -739,6 +779,7 @@ class MIRAAgent(base_agent.BaseAgent):
                 tar_joint_rot=ref["tar_joint_rot"][H] if "tar_joint_rot" in ref else None,
                 tar_key_pos=ref["tar_key_pos"][H] if "tar_key_pos" in ref else None,
                 motion_phase=ref["obs_phase"][H] if "obs_phase" in ref else None,
+                motion_time=ref["obs_motion_times"][H],
             )
             last_norm_obs = self._obs_norm.normalize(last_obs)
 
@@ -810,7 +851,8 @@ class MIRAAgent(base_agent.BaseAgent):
     def _update_model(self) -> Dict[str, torch.Tensor]:
         info: Dict[str, torch.Tensor] = {}
         info["lr_mult"] = torch.tensor(self._update_lr_schedule(), device=self._device)
-        info.update(self._update_disc())
+        if self._reward_mode != "gaussian":
+            info.update(self._update_disc())
 
         if not self._wm_warmed_up and self._traj_buffer.size >= self._wm_horizon:
             info.update(self._update_wm(self._wm_warmup_batches))

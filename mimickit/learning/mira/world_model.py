@@ -8,7 +8,12 @@ import torch
 import torch.nn as nn
 
 import anim.motion as motion
-from learning.mira.lie_kinematics import LieGenCoordRepresentation, safe_abs, safe_norm
+from learning.mira.lie_kinematics import (
+    LieGenCoordRepresentation,
+    safe_abs,
+    safe_norm,
+    safe_quat_geodesic_angle,
+)
 from learning.mira.muon import build_ln_gelu_mlp
 
 
@@ -202,9 +207,13 @@ def compute_soft_termination(
     ref_body_pos: torch.Tensor,
     pose_termination_dist: float = 1.0,
     termination_softness: float = 0.05,
-    non_contact_body_ids: Optional[torch.Tensor] = None,
 ) -> torch.Tensor:
-    """Smooth sigmoid termination probability matching MimicKit pose & contact rules."""
+    """Pure reference-relative smooth sigmoid termination (elevation-invariant).
+
+    Triggers smoothly whenever the character deviates too far from the
+    reference trajectory in max body position, relative vertical height,
+    or upright orientation — with zero hardcoded floor coordinates.
+    """
     body_err = safe_norm(body_pos - ref_body_pos, dim=-1).max(dim=-1).values
     height_err = safe_abs(root_pos[..., 2] - ref_root_pos[..., 2])
     up_z = 1.0 - 2.0 * (root_rot[..., 0].square() + root_rot[..., 1].square())
@@ -215,13 +224,6 @@ def compute_soft_termination(
         body_err / max(pose_termination_dist, 1e-3),
         torch.maximum(height_err / 0.5, tilt_err / 0.8),
     )
-    if non_contact_body_ids is not None and non_contact_body_ids.numel() > 0:
-        nc_z = body_pos[..., non_contact_body_ids, 2]
-        ref_nc_z = ref_body_pos[..., non_contact_body_ids, 2]
-        contact_pen = ((0.16 - nc_z) / 0.08).clamp(min=0.0)
-        contact_pen = torch.where(ref_nc_z > 0.22, contact_pen, torch.zeros_like(contact_pen))
-        norm_err = torch.maximum(norm_err, contact_pen.max(dim=-1).values)
-
     return torch.sigmoid((norm_err - 1.0) / max(termination_softness, 1e-4))
 
 
@@ -273,6 +275,10 @@ def prefetch_reference_horizon(
     loop_modes = mlib.get_motion_loop_mode(flat_ids)
     clip_end = (flat_times >= motion_lens) & (loop_modes != motion.LoopMode.WRAP.value)
 
+    obs_offsets = torch.arange(0, horizon + 1, device=motion_ids.device, dtype=torch.float32) * dt
+    obs_mt = motion_times0.unsqueeze(0) + obs_offsets.unsqueeze(1)
+    obs_mid = motion_ids.unsqueeze(0).expand(horizon + 1, B)
+
     out: Dict[str, torch.Tensor] = {
         "ref_root_pos": r_pos.reshape(horizon, B, 3),
         "ref_root_rot": r_rot.reshape(horizon, B, 4),
@@ -283,11 +289,9 @@ def prefetch_reference_horizon(
         "ref_body_pos": b_pos.reshape(horizon, B, rep.num_joints, 3),
         "ref_body_rot": b_rot.reshape(horizon, B, rep.num_joints, 4),
         "clip_end": clip_end.reshape(horizon, B),
+        "ref_motion_times": mt_steps,
+        "obs_motion_times": obs_mt,
     }
-
-    obs_offsets = torch.arange(0, horizon + 1, device=motion_ids.device, dtype=torch.float32) * dt
-    obs_mt = motion_times0.unsqueeze(0) + obs_offsets.unsqueeze(1)
-    obs_mid = motion_ids.unsqueeze(0).expand(horizon + 1, B)
 
     if env._enable_phase_obs:
         out["obs_phase"] = mlib.calc_motion_phase(
@@ -312,3 +316,69 @@ def prefetch_reference_horizon(
             )
 
     return out
+
+
+def compute_gaussian_tracking_reward(
+    rep: LieGenCoordRepresentation,
+    state: torch.Tensor,
+    body_pos: torch.Tensor,
+    body_rot: torch.Tensor,
+    ref_root_pos: torch.Tensor,
+    ref_root_rot: torch.Tensor,
+    ref_root_vel: torch.Tensor,
+    ref_root_avel: torch.Tensor,
+    ref_dof_vel: torch.Tensor,
+    ref_body_pos: torch.Tensor,
+    ref_body_rot: torch.Tensor,
+    dt: float,
+) -> torch.Tensor:
+    """SuperMimic handcrafted Gaussian-kernel differentiable tracking reward."""
+    root_pos, root_rot, root_vel, root_avel, _, dof_vel = rep.unpack(state)
+
+    root_pos_sq = torch.sum((root_pos - ref_root_pos).square(), dim=-1)
+    root_rot_sq = safe_quat_geodesic_angle(root_rot, ref_root_rot).square()
+
+    rel_body_pos = body_pos - root_pos.unsqueeze(-2)
+    ref_rel_body_pos = ref_body_pos - ref_root_pos.unsqueeze(-2)
+    body_pos_sq = torch.sum((rel_body_pos - ref_rel_body_pos).square(), dim=-1).mean(dim=-1)
+    body_rot_sq = safe_quat_geodesic_angle(body_rot, ref_body_rot).square().mean(dim=-1)
+
+    root_vel_sq = torch.sum((root_vel - ref_root_vel).square(), dim=-1)
+    root_avel_sq = torch.sum((root_avel - ref_root_avel).square(), dim=-1)
+    dof_vel_sq = (dof_vel - ref_dof_vel).square().mean(dim=-1)
+
+    r = (
+        0.5 * torch.exp(-root_pos_sq / (0.3 ** 2))
+        + 0.5 * torch.exp(-root_rot_sq / (0.4 ** 2))
+        + 1.0 * torch.exp(-body_pos_sq / (0.3 ** 2))
+        + 1.0 * torch.exp(-body_rot_sq / (0.4 ** 2))
+        + 0.5 * torch.exp(-root_vel_sq / (1.0 ** 2))
+        + 0.5 * torch.exp(-root_avel_sq / (3.14 ** 2))
+        + 1.0 * torch.exp(-dof_vel_sq / (3.14 ** 2))
+    )
+    return float(dt) * r
+
+
+def compute_gaussian_tracking_reward_from_metrics(
+    metrics: torch.Tensor,
+    dt: float,
+) -> torch.Tensor:
+    """Exact SuperMimic Gaussian tracking reward evaluated from 64-D error metrics."""
+    root_pos_sq = metrics[..., 0].square()
+    root_rot_sq = metrics[..., 1].square()
+    body_pos_sq = metrics[..., 2:16].square().sum(dim=-1) / 15.0
+    body_rot_sq = (root_rot_sq + metrics[..., 16:30].square().sum(dim=-1)) / 15.0
+    dof_vel_sq = metrics[..., 30:58].square().mean(dim=-1)
+    root_vel_sq = metrics[..., 58:61].square().sum(dim=-1)
+    root_avel_sq = metrics[..., 61:64].square().sum(dim=-1)
+
+    r = (
+        0.5 * torch.exp(-root_pos_sq / (0.3 ** 2))
+        + 0.5 * torch.exp(-root_rot_sq / (0.4 ** 2))
+        + 1.0 * torch.exp(-body_pos_sq / (0.3 ** 2))
+        + 1.0 * torch.exp(-body_rot_sq / (0.4 ** 2))
+        + 0.5 * torch.exp(-root_vel_sq / (1.0 ** 2))
+        + 0.5 * torch.exp(-root_avel_sq / (3.14 ** 2))
+        + 1.0 * torch.exp(-dof_vel_sq / (3.14 ** 2))
+    )
+    return float(dt) * r

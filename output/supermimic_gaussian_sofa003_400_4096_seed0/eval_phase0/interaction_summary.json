@@ -1,0 +1,4883 @@
+{
+  "criteria": {
+    "settle_s": 0.5,
+    "support_n": 30.0,
+    "pelvis_speed_m_s": 0.2
+  },
+  "reference": {},
+  "contact_bodies": [
+    "pelvis",
+    "left_thigh",
+    "right_thigh"
+  ],
+  "horizon": 171,
+  "control_hz": 30,
+  "completed": 256,
+  "success": 256,
+  "episodes": [
+    {
+      "mean_seat_support_n": 410.6869201660156,
+      "mean_pelvis_speed_m_s": 0.007054721470922232,
+      "pelvis_height_span_m": 0.00018465518951416016,
+      "success": true,
+      "episode": 0,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012230406030576828,
+        "root_rot_err": 0.011893464807878461,
+        "body_pos_err": 0.006698446664196706,
+        "body_rot_err": 0.021986395294903316,
+        "dof_vel_err": 0.16233353865774056,
+        "root_vel_err": 0.026169880091795446,
+        "root_ang_vel_err": 0.07513499120522661
+      }
+    },
+    {
+      "mean_seat_support_n": 410.31683349609375,
+      "mean_pelvis_speed_m_s": 0.0073041291907429695,
+      "pelvis_height_span_m": 0.00018459558486938477,
+      "success": true,
+      "episode": 1,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01221740176106057,
+        "root_rot_err": 0.011906488597044471,
+        "body_pos_err": 0.006686568957323219,
+        "body_rot_err": 0.021964391072591145,
+        "dof_vel_err": 0.1625886883652001,
+        "root_vel_err": 0.0261807748448779,
+        "root_ang_vel_err": 0.07525000098155953
+      }
+    },
+    {
+      "mean_seat_support_n": 410.96551513671875,
+      "mean_pelvis_speed_m_s": 0.007199235260486603,
+      "pelvis_height_span_m": 0.0001825094223022461,
+      "success": true,
+      "episode": 2,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012198392410724485,
+        "root_rot_err": 0.01180955401638098,
+        "body_pos_err": 0.0066270019575866345,
+        "body_rot_err": 0.021826311858773928,
+        "dof_vel_err": 0.16282031410618833,
+        "root_vel_err": 0.026266789575766402,
+        "root_ang_vel_err": 0.0750583793684753
+      }
+    },
+    {
+      "mean_seat_support_n": 410.8334045410156,
+      "mean_pelvis_speed_m_s": 0.0073441448621451855,
+      "pelvis_height_span_m": 0.00017696619033813477,
+      "success": true,
+      "episode": 3,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012220108021072477,
+        "root_rot_err": 0.01182590032878675,
+        "body_pos_err": 0.00662576455121849,
+        "body_rot_err": 0.021812115496362163,
+        "dof_vel_err": 0.16287158943756283,
+        "root_vel_err": 0.026342642934698807,
+        "root_ang_vel_err": 0.07506499931826228
+      }
+    },
+    {
+      "mean_seat_support_n": 410.6680908203125,
+      "mean_pelvis_speed_m_s": 0.007066714111715555,
+      "pelvis_height_span_m": 0.00018078088760375977,
+      "success": true,
+      "episode": 4,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012183889310959487,
+        "root_rot_err": 0.011813979399831672,
+        "body_pos_err": 0.006639850069904885,
+        "body_rot_err": 0.021834551939490247,
+        "dof_vel_err": 0.162458776730543,
+        "root_vel_err": 0.026228026339882297,
+        "root_ang_vel_err": 0.07504673450313813
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5998229980469,
+      "mean_pelvis_speed_m_s": 0.00731095764786005,
+      "pelvis_height_span_m": 0.00019085407257080078,
+      "success": true,
+      "episode": 5,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012206451237550256,
+        "root_rot_err": 0.011848247539230257,
+        "body_pos_err": 0.006639060221220318,
+        "body_rot_err": 0.021855205123187504,
+        "dof_vel_err": 0.1626597733525505,
+        "root_vel_err": 0.026265110885887816,
+        "root_ang_vel_err": 0.07514696511608815
+      }
+    },
+    {
+      "mean_seat_support_n": 410.6068420410156,
+      "mean_pelvis_speed_m_s": 0.007311317604035139,
+      "pelvis_height_span_m": 0.00018262863159179688,
+      "success": true,
+      "episode": 6,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012227119758115178,
+        "root_rot_err": 0.011836779745001542,
+        "body_pos_err": 0.006631805882816426,
+        "body_rot_err": 0.0218260845942804,
+        "dof_vel_err": 0.16267413981476722,
+        "root_vel_err": 0.026255880880076982,
+        "root_ang_vel_err": 0.0747396179109986
+      }
+    },
+    {
+      "mean_seat_support_n": 410.07342529296875,
+      "mean_pelvis_speed_m_s": 0.007174205966293812,
+      "pelvis_height_span_m": 0.00017258524894714355,
+      "success": true,
+      "episode": 7,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012226379405685335,
+        "root_rot_err": 0.011808907079417803,
+        "body_pos_err": 0.006630537802712959,
+        "body_rot_err": 0.021840915345309072,
+        "dof_vel_err": 0.16275289881299113,
+        "root_vel_err": 0.026281158826504534,
+        "root_ang_vel_err": 0.07478348692955329
+      }
+    },
+    {
+      "mean_seat_support_n": 410.6412353515625,
+      "mean_pelvis_speed_m_s": 0.007322100922465324,
+      "pelvis_height_span_m": 0.00018709897994995117,
+      "success": true,
+      "episode": 8,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012209552073339272,
+        "root_rot_err": 0.011867241552698683,
+        "body_pos_err": 0.006641305678072032,
+        "body_rot_err": 0.02187132695962114,
+        "dof_vel_err": 0.16272218046132583,
+        "root_vel_err": 0.026278897335654812,
+        "root_ang_vel_err": 0.07504720855177495
+      }
+    },
+    {
+      "mean_seat_support_n": 410.2915344238281,
+      "mean_pelvis_speed_m_s": 0.007469345349818468,
+      "pelvis_height_span_m": 0.0001766979694366455,
+      "success": true,
+      "episode": 9,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012251586244817366,
+        "root_rot_err": 0.011947263751113624,
+        "body_pos_err": 0.006627777166533889,
+        "body_rot_err": 0.021899021159835726,
+        "dof_vel_err": 0.16274106432819924,
+        "root_vel_err": 0.02632929149426912,
+        "root_ang_vel_err": 0.07510712829946775
+      }
+    },
+    {
+      "mean_seat_support_n": 410.94342041015625,
+      "mean_pelvis_speed_m_s": 0.007101926486939192,
+      "pelvis_height_span_m": 0.0001933574676513672,
+      "success": true,
+      "episode": 10,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012292967902289497,
+        "root_rot_err": 0.012139387298048589,
+        "body_pos_err": 0.006633730659707945,
+        "body_rot_err": 0.021795263067323562,
+        "dof_vel_err": 0.16246329413519967,
+        "root_vel_err": 0.026385555490415696,
+        "root_ang_vel_err": 0.07572743488334076
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5279541015625,
+      "mean_pelvis_speed_m_s": 0.007142377085983753,
+      "pelvis_height_span_m": 0.00017786026000976562,
+      "success": true,
+      "episode": 11,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01225561286970886,
+        "root_rot_err": 0.011979642667268453,
+        "body_pos_err": 0.00671450854742039,
+        "body_rot_err": 0.02200681424280356,
+        "dof_vel_err": 0.1624490503679242,
+        "root_vel_err": 0.026261524847376417,
+        "root_ang_vel_err": 0.07499915117408797
+      }
+    },
+    {
+      "mean_seat_support_n": 410.36065673828125,
+      "mean_pelvis_speed_m_s": 0.007315455935895443,
+      "pelvis_height_span_m": 0.00019308924674987793,
+      "success": true,
+      "episode": 12,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01221203525163974,
+        "root_rot_err": 0.011823026757491263,
+        "body_pos_err": 0.0066314419807746395,
+        "body_rot_err": 0.021850229006761698,
+        "dof_vel_err": 0.16274273744103504,
+        "root_vel_err": 0.026250808559663115,
+        "root_ang_vel_err": 0.07505470409727934
+      }
+    },
+    {
+      "mean_seat_support_n": 410.8460998535156,
+      "mean_pelvis_speed_m_s": 0.007047217804938555,
+      "pelvis_height_span_m": 0.00018337368965148926,
+      "success": true,
+      "episode": 13,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012247396491424383,
+        "root_rot_err": 0.011923509731627348,
+        "body_pos_err": 0.006720821062723796,
+        "body_rot_err": 0.022008833132292096,
+        "dof_vel_err": 0.1622588062844081,
+        "root_vel_err": 0.02617598695364612,
+        "root_ang_vel_err": 0.07502198916429664
+      }
+    },
+    {
+      "mean_seat_support_n": 411.22637939453125,
+      "mean_pelvis_speed_m_s": 0.007433035410940647,
+      "pelvis_height_span_m": 0.00019568204879760742,
+      "success": true,
+      "episode": 14,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012271465613828069,
+        "root_rot_err": 0.012014899337500856,
+        "body_pos_err": 0.006668752397012989,
+        "body_rot_err": 0.021907329559326172,
+        "dof_vel_err": 0.16273243106596652,
+        "root_vel_err": 0.02631402433964244,
+        "root_ang_vel_err": 0.07516259198997453
+      }
+    },
+    {
+      "mean_seat_support_n": 410.3882751464844,
+      "mean_pelvis_speed_m_s": 0.007310634944587946,
+      "pelvis_height_span_m": 0.00017634034156799316,
+      "success": true,
+      "episode": 15,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012234662708483245,
+        "root_rot_err": 0.011884124655472604,
+        "body_pos_err": 0.006715526357728836,
+        "body_rot_err": 0.021978113386366103,
+        "dof_vel_err": 0.16223575078953079,
+        "root_vel_err": 0.0262184645000257,
+        "root_ang_vel_err": 0.0754175018845943
+      }
+    },
+    {
+      "mean_seat_support_n": 411.2095031738281,
+      "mean_pelvis_speed_m_s": 0.007307620253413916,
+      "pelvis_height_span_m": 0.00018650293350219727,
+      "success": true,
+      "episode": 16,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012214367849784986,
+        "root_rot_err": 0.011944701099953456,
+        "body_pos_err": 0.006673574447631836,
+        "body_rot_err": 0.021924135977761786,
+        "dof_vel_err": 0.16258867721111453,
+        "root_vel_err": 0.026175995319210298,
+        "root_ang_vel_err": 0.07517786751016539
+      }
+    },
+    {
+      "mean_seat_support_n": 410.89544677734375,
+      "mean_pelvis_speed_m_s": 0.007227153982967138,
+      "pelvis_height_span_m": 0.00018987059593200684,
+      "success": true,
+      "episode": 17,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012190153724268862,
+        "root_rot_err": 0.011935935382954559,
+        "body_pos_err": 0.006694877356813665,
+        "body_rot_err": 0.021986615588093363,
+        "dof_vel_err": 0.16266970048870957,
+        "root_vel_err": 0.026196872978879696,
+        "root_ang_vel_err": 0.0754925242641516
+      }
+    },
+    {
+      "mean_seat_support_n": 410.31201171875,
+      "mean_pelvis_speed_m_s": 0.007407193072140217,
+      "pelvis_height_span_m": 0.00018411874771118164,
+      "success": true,
+      "episode": 18,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012198958480567262,
+        "root_rot_err": 0.011808692363270541,
+        "body_pos_err": 0.006622728548551861,
+        "body_rot_err": 0.02183798879210712,
+        "dof_vel_err": 0.162750556455021,
+        "root_vel_err": 0.026256254541943646,
+        "root_ang_vel_err": 0.07523448564852887
+      }
+    },
+    {
+      "mean_seat_support_n": 411.2612609863281,
+      "mean_pelvis_speed_m_s": 0.007235991768538952,
+      "pelvis_height_span_m": 0.00019177794456481934,
+      "success": true,
+      "episode": 19,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012204029406720435,
+        "root_rot_err": 0.011860829347755477,
+        "body_pos_err": 0.006635969145256176,
+        "body_rot_err": 0.021830551805551986,
+        "dof_vel_err": 0.16286933631227726,
+        "root_vel_err": 0.026269876468948454,
+        "root_ang_vel_err": 0.07472002575969139
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5587158203125,
+      "mean_pelvis_speed_m_s": 0.0075943563133478165,
+      "pelvis_height_span_m": 0.000179976224899292,
+      "success": true,
+      "episode": 20,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012239624882302088,
+        "root_rot_err": 0.011889933145534225,
+        "body_pos_err": 0.006697546668917115,
+        "body_rot_err": 0.02198187510172526,
+        "dof_vel_err": 0.16244169982553225,
+        "root_vel_err": 0.02618401510673657,
+        "root_ang_vel_err": 0.07503824066697505
+      }
+    },
+    {
+      "mean_seat_support_n": 410.8111267089844,
+      "mean_pelvis_speed_m_s": 0.007224676199257374,
+      "pelvis_height_span_m": 0.00017961859703063965,
+      "success": true,
+      "episode": 21,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012232129336797704,
+        "root_rot_err": 0.011869822329247904,
+        "body_pos_err": 0.006691890850401761,
+        "body_rot_err": 0.021954088880304704,
+        "dof_vel_err": 0.16246522379200362,
+        "root_vel_err": 0.026156896736189636,
+        "root_ang_vel_err": 0.07514523623282449
+      }
+    },
+    {
+      "mean_seat_support_n": 410.4060363769531,
+      "mean_pelvis_speed_m_s": 0.00722730765119195,
+      "pelvis_height_span_m": 0.00018328428268432617,
+      "success": true,
+      "episode": 22,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012264992061414216,
+        "root_rot_err": 0.011966571473238761,
+        "body_pos_err": 0.0066294948957119765,
+        "body_rot_err": 0.021878076575652897,
+        "dof_vel_err": 0.16256200779251187,
+        "root_vel_err": 0.026337038006698878,
+        "root_ang_vel_err": 0.0749318139594898
+      }
+    },
+    {
+      "mean_seat_support_n": 410.8642578125,
+      "mean_pelvis_speed_m_s": 0.007317335344851017,
+      "pelvis_height_span_m": 0.00018262863159179688,
+      "success": true,
+      "episode": 23,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012262150558114748,
+        "root_rot_err": 0.011992494962368792,
+        "body_pos_err": 0.006624393295823482,
+        "body_rot_err": 0.02184453902885928,
+        "dof_vel_err": 0.16278333831251712,
+        "root_vel_err": 0.026329489479288024,
+        "root_ang_vel_err": 0.07525775864807485
+      }
+    },
+    {
+      "mean_seat_support_n": 410.7806701660156,
+      "mean_pelvis_speed_m_s": 0.007172312121838331,
+      "pelvis_height_span_m": 0.0001932680606842041,
+      "success": true,
+      "episode": 24,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012265742173668935,
+        "root_rot_err": 0.011989532158388728,
+        "body_pos_err": 0.006627091887401558,
+        "body_rot_err": 0.021874879535875823,
+        "dof_vel_err": 0.16256572210300735,
+        "root_vel_err": 0.02634556251659728,
+        "root_ang_vel_err": 0.07496625777573614
+      }
+    },
+    {
+      "mean_seat_support_n": 410.8472595214844,
+      "mean_pelvis_speed_m_s": 0.007283020298928022,
+      "pelvis_height_span_m": 0.00018721818923950195,
+      "success": true,
+      "episode": 25,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012258278696160568,
+        "root_rot_err": 0.011960926111678632,
+        "body_pos_err": 0.006633969775417395,
+        "body_rot_err": 0.02188291744879115,
+        "dof_vel_err": 0.16251194825646473,
+        "root_vel_err": 0.02635717949672052,
+        "root_ang_vel_err": 0.07512902376944558
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5160827636719,
+      "mean_pelvis_speed_m_s": 0.007115038577467203,
+      "pelvis_height_span_m": 0.00018912553787231445,
+      "success": true,
+      "episode": 26,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012265806309660973,
+        "root_rot_err": 0.012009174503081026,
+        "body_pos_err": 0.006633601690593518,
+        "body_rot_err": 0.021886711232146326,
+        "dof_vel_err": 0.16261597125850924,
+        "root_vel_err": 0.026346644462897764,
+        "root_ang_vel_err": 0.07556086534645125
+      }
+    },
+    {
+      "mean_seat_support_n": 410.3722229003906,
+      "mean_pelvis_speed_m_s": 0.007306708954274654,
+      "pelvis_height_span_m": 0.0001887679100036621,
+      "success": true,
+      "episode": 27,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012253203587225306,
+        "root_rot_err": 0.011978417112116228,
+        "body_pos_err": 0.0067169701146800615,
+        "body_rot_err": 0.022012000892594544,
+        "dof_vel_err": 0.16252186423853823,
+        "root_vel_err": 0.02622012924729732,
+        "root_ang_vel_err": 0.07497254310295595
+      }
+    },
+    {
+      "mean_seat_support_n": 410.20343017578125,
+      "mean_pelvis_speed_m_s": 0.007036246825009584,
+      "pelvis_height_span_m": 0.00017684698104858398,
+      "success": true,
+      "episode": 28,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012264013290405273,
+        "root_rot_err": 0.011923718870731822,
+        "body_pos_err": 0.0066352009076124045,
+        "body_rot_err": 0.02187602004112556,
+        "dof_vel_err": 0.16264348838761536,
+        "root_vel_err": 0.026334545068573533,
+        "root_ang_vel_err": 0.07521025897466649
+      }
+    },
+    {
+      "mean_seat_support_n": 411.0357971191406,
+      "mean_pelvis_speed_m_s": 0.00736577995121479,
+      "pelvis_height_span_m": 0.00019803643226623535,
+      "success": true,
+      "episode": 29,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01226079951949984,
+        "root_rot_err": 0.011965681934914393,
+        "body_pos_err": 0.006712019094946789,
+        "body_rot_err": 0.02199798996685541,
+        "dof_vel_err": 0.16228894462362367,
+        "root_vel_err": 0.02622788691381265,
+        "root_ang_vel_err": 0.07483071332786516
+      }
+    },
+    {
+      "mean_seat_support_n": 410.9452819824219,
+      "mean_pelvis_speed_m_s": 0.007387430872768164,
+      "pelvis_height_span_m": 0.00018990039825439453,
+      "success": true,
+      "episode": 30,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012282363155431915,
+        "root_rot_err": 0.012027552253321597,
+        "body_pos_err": 0.006622909105312057,
+        "body_rot_err": 0.02185976993270785,
+        "dof_vel_err": 0.1627048693205181,
+        "root_vel_err": 0.02629208425332231,
+        "root_ang_vel_err": 0.07514471199080261
+      }
+    },
+    {
+      "mean_seat_support_n": 411.03594970703125,
+      "mean_pelvis_speed_m_s": 0.007505296729505062,
+      "pelvis_height_span_m": 0.000190049409866333,
+      "success": true,
+      "episode": 31,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01227893885116131,
+        "root_rot_err": 0.012016445572613275,
+        "body_pos_err": 0.0067162862298084285,
+        "body_rot_err": 0.02201657964472185,
+        "dof_vel_err": 0.16273032294379342,
+        "root_vel_err": 0.02622384634631419,
+        "root_ang_vel_err": 0.07505696279960766
+      }
+    },
+    {
+      "mean_seat_support_n": 409.841796875,
+      "mean_pelvis_speed_m_s": 0.007177686784416437,
+      "pelvis_height_span_m": 0.00017824769020080566,
+      "success": true,
+      "episode": 32,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012195046185052882,
+        "root_rot_err": 0.011813365925125212,
+        "body_pos_err": 0.0066417985492282445,
+        "body_rot_err": 0.021881234576130473,
+        "dof_vel_err": 0.16239026833695974,
+        "root_vel_err": 0.026257127349139653,
+        "root_ang_vel_err": 0.07492621460853265
+      }
+    },
+    {
+      "mean_seat_support_n": 410.35284423828125,
+      "mean_pelvis_speed_m_s": 0.007238567341119051,
+      "pelvis_height_span_m": 0.0001742243766784668,
+      "success": true,
+      "episode": 33,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012231715241370842,
+        "root_rot_err": 0.011870201568157351,
+        "body_pos_err": 0.006692758777685333,
+        "body_rot_err": 0.021955996228937517,
+        "dof_vel_err": 0.16243468390570748,
+        "root_vel_err": 0.026183008450513693,
+        "root_ang_vel_err": 0.0750049122592859
+      }
+    },
+    {
+      "mean_seat_support_n": 410.73358154296875,
+      "mean_pelvis_speed_m_s": 0.007279186975210905,
+      "pelvis_height_span_m": 0.00017961859703063965,
+      "success": true,
+      "episode": 34,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012221726757741113,
+        "root_rot_err": 0.011879131807918436,
+        "body_pos_err": 0.006692894020972893,
+        "body_rot_err": 0.02195988621628075,
+        "dof_vel_err": 0.1624396920901293,
+        "root_vel_err": 0.026177581987882916,
+        "root_ang_vel_err": 0.07518088469031262
+      }
+    },
+    {
+      "mean_seat_support_n": 410.71820068359375,
+      "mean_pelvis_speed_m_s": 0.007187454495579004,
+      "pelvis_height_span_m": 0.00019058585166931152,
+      "success": true,
+      "episode": 35,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01222779597455298,
+        "root_rot_err": 0.01194699884158129,
+        "body_pos_err": 0.006688028748272456,
+        "body_rot_err": 0.0219577153523763,
+        "dof_vel_err": 0.16262527376587627,
+        "root_vel_err": 0.026141637947127136,
+        "root_ang_vel_err": 0.07543066370556926
+      }
+    },
+    {
+      "mean_seat_support_n": 410.6357421875,
+      "mean_pelvis_speed_m_s": 0.007247890345752239,
+      "pelvis_height_span_m": 0.00019401311874389648,
+      "success": true,
+      "episode": 36,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012209220239293505,
+        "root_rot_err": 0.011883713348567138,
+        "body_pos_err": 0.006638827379684002,
+        "body_rot_err": 0.021857403872305888,
+        "dof_vel_err": 0.16275979203787463,
+        "root_vel_err": 0.026252852545844182,
+        "root_ang_vel_err": 0.07482477935434084
+      }
+    },
+    {
+      "mean_seat_support_n": 410.9670715332031,
+      "mean_pelvis_speed_m_s": 0.007255649659782648,
+      "pelvis_height_span_m": 0.00019636750221252441,
+      "success": true,
+      "episode": 37,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012256431300737704,
+        "root_rot_err": 0.011984387336418642,
+        "body_pos_err": 0.006629818364193565,
+        "body_rot_err": 0.021870755312735576,
+        "dof_vel_err": 0.16265654982182018,
+        "root_vel_err": 0.026313594907347918,
+        "root_ang_vel_err": 0.07513079726905153
+      }
+    },
+    {
+      "mean_seat_support_n": 411.28778076171875,
+      "mean_pelvis_speed_m_s": 0.0072003258392214775,
+      "pelvis_height_span_m": 0.00019431114196777344,
+      "success": true,
+      "episode": 38,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012211601636563128,
+        "root_rot_err": 0.011879834515309473,
+        "body_pos_err": 0.006624379353216517,
+        "body_rot_err": 0.021826254694085372,
+        "dof_vel_err": 0.16288536473324425,
+        "root_vel_err": 0.026294978738528246,
+        "root_ang_vel_err": 0.07475083334404126
+      }
+    },
+    {
+      "mean_seat_support_n": 410.50921630859375,
+      "mean_pelvis_speed_m_s": 0.007426918018609285,
+      "pelvis_height_span_m": 0.0001800060272216797,
+      "success": true,
+      "episode": 39,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012279055969059816,
+        "root_rot_err": 0.011982170461911208,
+        "body_pos_err": 0.006625678107055307,
+        "body_rot_err": 0.021860805868405348,
+        "dof_vel_err": 0.16279532895450705,
+        "root_vel_err": 0.026321793160243342,
+        "root_ang_vel_err": 0.07517956293117233
+      }
+    },
+    {
+      "mean_seat_support_n": 411.1623229980469,
+      "mean_pelvis_speed_m_s": 0.007153399754315615,
+      "pelvis_height_span_m": 0.00019311904907226562,
+      "success": true,
+      "episode": 40,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012264257286027161,
+        "root_rot_err": 0.011998717547857274,
+        "body_pos_err": 0.00663342183096367,
+        "body_rot_err": 0.021871375758745516,
+        "dof_vel_err": 0.1626341524179916,
+        "root_vel_err": 0.026319779847797594,
+        "root_ang_vel_err": 0.07530251441643251
+      }
+    },
+    {
+      "mean_seat_support_n": 411.09771728515625,
+      "mean_pelvis_speed_m_s": 0.007462284993380308,
+      "pelvis_height_span_m": 0.00018739700317382812,
+      "success": true,
+      "episode": 41,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012272101396705672,
+        "root_rot_err": 0.011967194707770096,
+        "body_pos_err": 0.006627643317507024,
+        "body_rot_err": 0.021851428070960688,
+        "dof_vel_err": 0.16275401422154834,
+        "root_vel_err": 0.026309637995491252,
+        "root_ang_vel_err": 0.07503007587633635
+      }
+    },
+    {
+      "mean_seat_support_n": 410.9319763183594,
+      "mean_pelvis_speed_m_s": 0.007342001888900995,
+      "pelvis_height_span_m": 0.00019532442092895508,
+      "success": true,
+      "episode": 42,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012264816384566458,
+        "root_rot_err": 0.012006570024099963,
+        "body_pos_err": 0.006717302645856177,
+        "body_rot_err": 0.022016837582950703,
+        "dof_vel_err": 0.162664112291838,
+        "root_vel_err": 0.02618120985421521,
+        "root_ang_vel_err": 0.07513138285854407
+      }
+    },
+    {
+      "mean_seat_support_n": 411.1193542480469,
+      "mean_pelvis_speed_m_s": 0.007300148252397776,
+      "pelvis_height_span_m": 0.0001862049102783203,
+      "success": true,
+      "episode": 43,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012249691444530822,
+        "root_rot_err": 0.011996649859244363,
+        "body_pos_err": 0.0067031118604871966,
+        "body_rot_err": 0.021972056717900503,
+        "dof_vel_err": 0.16267352634006077,
+        "root_vel_err": 0.02620024987828662,
+        "root_ang_vel_err": 0.07530833684910111
+      }
+    },
+    {
+      "mean_seat_support_n": 411.1007385253906,
+      "mean_pelvis_speed_m_s": 0.0074903639033436775,
+      "pelvis_height_span_m": 0.0001895129680633545,
+      "success": true,
+      "episode": 44,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012274474428411116,
+        "root_rot_err": 0.011985668661998726,
+        "body_pos_err": 0.00662448949981154,
+        "body_rot_err": 0.021858647552847166,
+        "dof_vel_err": 0.16263575860631396,
+        "root_vel_err": 0.026361133620055797,
+        "root_ang_vel_err": 0.07488558585183662
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5375671386719,
+      "mean_pelvis_speed_m_s": 0.007312227506190538,
+      "pelvis_height_span_m": 0.00018212199211120605,
+      "success": true,
+      "episode": 45,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012246545992399516,
+        "root_rot_err": 0.011923824834544756,
+        "body_pos_err": 0.006725009421856083,
+        "body_rot_err": 0.021998790272495204,
+        "dof_vel_err": 0.16234726933707969,
+        "root_vel_err": 0.026186020053618135,
+        "root_ang_vel_err": 0.0751011664407295
+      }
+    },
+    {
+      "mean_seat_support_n": 409.7947998046875,
+      "mean_pelvis_speed_m_s": 0.007753901183605194,
+      "pelvis_height_span_m": 0.00017726421356201172,
+      "success": true,
+      "episode": 46,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01225576763264617,
+        "root_rot_err": 0.01189495108978093,
+        "body_pos_err": 0.0066810191026208,
+        "body_rot_err": 0.021946467851337633,
+        "dof_vel_err": 0.16234791627404285,
+        "root_vel_err": 0.026311930160076297,
+        "root_ang_vel_err": 0.07520335459569741
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5686950683594,
+      "mean_pelvis_speed_m_s": 0.007293373346328735,
+      "pelvis_height_span_m": 0.00018471479415893555,
+      "success": true,
+      "episode": 47,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012259744064152589,
+        "root_rot_err": 0.011900738665932104,
+        "body_pos_err": 0.0066438244100202595,
+        "body_rot_err": 0.02190205228258992,
+        "dof_vel_err": 0.16240939759371573,
+        "root_vel_err": 0.026289739106830797,
+        "root_ang_vel_err": 0.07507966136374669
+      }
+    },
+    {
+      "mean_seat_support_n": 410.4085388183594,
+      "mean_pelvis_speed_m_s": 0.007451172452419996,
+      "pelvis_height_span_m": 0.00018662214279174805,
+      "success": true,
+      "episode": 48,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012224063538668449,
+        "root_rot_err": 0.01198935229875888,
+        "body_pos_err": 0.006634500291612413,
+        "body_rot_err": 0.02173989836932623,
+        "dof_vel_err": 0.16311748125399764,
+        "root_vel_err": 0.026362569708573192,
+        "root_ang_vel_err": 0.07518162085996037
+      }
+    },
+    {
+      "mean_seat_support_n": 410.4309387207031,
+      "mean_pelvis_speed_m_s": 0.00683208741247654,
+      "pelvis_height_span_m": 0.00018414855003356934,
+      "success": true,
+      "episode": 49,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012199718352646856,
+        "root_rot_err": 0.01189286388151827,
+        "body_pos_err": 0.006631962040014434,
+        "body_rot_err": 0.021833157678793746,
+        "dof_vel_err": 0.16258734987493148,
+        "root_vel_err": 0.026278902912697598,
+        "root_ang_vel_err": 0.07479742395947551
+      }
+    },
+    {
+      "mean_seat_support_n": 410.6306457519531,
+      "mean_pelvis_speed_m_s": 0.007164127193391323,
+      "pelvis_height_span_m": 0.00019291043281555176,
+      "success": true,
+      "episode": 50,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012213140900372064,
+        "root_rot_err": 0.011903207901625605,
+        "body_pos_err": 0.006630986057526884,
+        "body_rot_err": 0.021839281271772776,
+        "dof_vel_err": 0.16275112531338518,
+        "root_vel_err": 0.02627350712380214,
+        "root_ang_vel_err": 0.07483001062047412
+      }
+    },
+    {
+      "mean_seat_support_n": 410.6455993652344,
+      "mean_pelvis_speed_m_s": 0.007204984314739704,
+      "pelvis_height_span_m": 0.00019600987434387207,
+      "success": true,
+      "episode": 51,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012233208494576795,
+        "root_rot_err": 0.011896854255631653,
+        "body_pos_err": 0.006632978456062183,
+        "body_rot_err": 0.021846393395585622,
+        "dof_vel_err": 0.1628309216415673,
+        "root_vel_err": 0.02625156703748201,
+        "root_ang_vel_err": 0.07485707043207179
+      }
+    },
+    {
+      "mean_seat_support_n": 410.7328796386719,
+      "mean_pelvis_speed_m_s": 0.007279757875949144,
+      "pelvis_height_span_m": 0.00018340349197387695,
+      "success": true,
+      "episode": 52,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012224590569211725,
+        "root_rot_err": 0.011881521570752238,
+        "body_pos_err": 0.006634913689908925,
+        "body_rot_err": 0.02183861760368124,
+        "dof_vel_err": 0.1627493295056081,
+        "root_vel_err": 0.026271792183145445,
+        "root_ang_vel_err": 0.07485152685154252
+      }
+    },
+    {
+      "mean_seat_support_n": 410.9395446777344,
+      "mean_pelvis_speed_m_s": 0.007282022852450609,
+      "pelvis_height_span_m": 0.0001831352710723877,
+      "success": true,
+      "episode": 53,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012263017788267973,
+        "root_rot_err": 0.011971479270890442,
+        "body_pos_err": 0.00663621871792085,
+        "body_rot_err": 0.021874380390546476,
+        "dof_vel_err": 0.16256302281429894,
+        "root_vel_err": 0.02630556675425747,
+        "root_ang_vel_err": 0.07501535806042409
+      }
+    },
+    {
+      "mean_seat_support_n": 410.41229248046875,
+      "mean_pelvis_speed_m_s": 0.007416041102260351,
+      "pelvis_height_span_m": 0.00017893314361572266,
+      "success": true,
+      "episode": 54,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01222486384430824,
+        "root_rot_err": 0.01184945357473273,
+        "body_pos_err": 0.006638078661689981,
+        "body_rot_err": 0.0218520596710562,
+        "dof_vel_err": 0.1625742326702988,
+        "root_vel_err": 0.026288378308391012,
+        "root_ang_vel_err": 0.07444358847991765
+      }
+    },
+    {
+      "mean_seat_support_n": 411.10552978515625,
+      "mean_pelvis_speed_m_s": 0.007496441248804331,
+      "pelvis_height_span_m": 0.00018426775932312012,
+      "success": true,
+      "episode": 55,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012263674485056024,
+        "root_rot_err": 0.01199008567988524,
+        "body_pos_err": 0.006631920909323887,
+        "body_rot_err": 0.021866536279867965,
+        "dof_vel_err": 0.16273507458424707,
+        "root_vel_err": 0.026324863322297033,
+        "root_ang_vel_err": 0.07524636474966306
+      }
+    },
+    {
+      "mean_seat_support_n": 410.4232482910156,
+      "mean_pelvis_speed_m_s": 0.0073969620279967785,
+      "pelvis_height_span_m": 0.00018203258514404297,
+      "success": true,
+      "episode": 56,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012254610396268075,
+        "root_rot_err": 0.011926664943583527,
+        "body_pos_err": 0.006639694609837226,
+        "body_rot_err": 0.021893579360337284,
+        "dof_vel_err": 0.16237033598604259,
+        "root_vel_err": 0.026304543366906238,
+        "root_ang_vel_err": 0.0748704162954587
+      }
+    },
+    {
+      "mean_seat_support_n": 411.0704040527344,
+      "mean_pelvis_speed_m_s": 0.0072623733431100845,
+      "pelvis_height_span_m": 0.00019660592079162598,
+      "success": true,
+      "episode": 57,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012265351780673913,
+        "root_rot_err": 0.011989848655566834,
+        "body_pos_err": 0.006632132836949756,
+        "body_rot_err": 0.02187511516593353,
+        "dof_vel_err": 0.16266771506147776,
+        "root_vel_err": 0.026312504595483257,
+        "root_ang_vel_err": 0.0752369897407398
+      }
+    },
+    {
+      "mean_seat_support_n": 410.33526611328125,
+      "mean_pelvis_speed_m_s": 0.0071794199757277966,
+      "pelvis_height_span_m": 0.0001875460147857666,
+      "success": true,
+      "episode": 58,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012268799787376359,
+        "root_rot_err": 0.011989604659944947,
+        "body_pos_err": 0.006633607267636304,
+        "body_rot_err": 0.021887815486617952,
+        "dof_vel_err": 0.1625993293628358,
+        "root_vel_err": 0.026344592111152514,
+        "root_ang_vel_err": 0.07551110139367176
+      }
+    },
+    {
+      "mean_seat_support_n": 409.74151611328125,
+      "mean_pelvis_speed_m_s": 0.007330899126827717,
+      "pelvis_height_span_m": 0.0001806318759918213,
+      "success": true,
+      "episode": 59,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012264444116960493,
+        "root_rot_err": 0.011958732939603036,
+        "body_pos_err": 0.006623044348599618,
+        "body_rot_err": 0.021856384667736744,
+        "dof_vel_err": 0.16245074578893115,
+        "root_vel_err": 0.026377315409699377,
+        "root_ang_vel_err": 0.07528798621997498
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5347595214844,
+      "mean_pelvis_speed_m_s": 0.007272687274962664,
+      "pelvis_height_span_m": 0.00018554925918579102,
+      "success": true,
+      "episode": 60,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012273007666158397,
+        "root_rot_err": 0.011996184176171732,
+        "body_pos_err": 0.006633078145701983,
+        "body_rot_err": 0.02187166437070969,
+        "dof_vel_err": 0.16262286448339272,
+        "root_vel_err": 0.026352241025333515,
+        "root_ang_vel_err": 0.07553226069400185
+      }
+    },
+    {
+      "mean_seat_support_n": 410.2485656738281,
+      "mean_pelvis_speed_m_s": 0.007214896846562624,
+      "pelvis_height_span_m": 0.00018158555030822754,
+      "success": true,
+      "episode": 61,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012255382816693937,
+        "root_rot_err": 0.011945905741195233,
+        "body_pos_err": 0.0067124729268035,
+        "body_rot_err": 0.021988592649761,
+        "dof_vel_err": 0.16226611221045778,
+        "root_vel_err": 0.026226554000586794,
+        "root_ang_vel_err": 0.07488331041837994
+      }
+    },
+    {
+      "mean_seat_support_n": 411.2481384277344,
+      "mean_pelvis_speed_m_s": 0.0072172535583376884,
+      "pelvis_height_span_m": 0.00019729137420654297,
+      "success": true,
+      "episode": 62,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012256777077390436,
+        "root_rot_err": 0.011962879470914428,
+        "body_pos_err": 0.0067194693269785385,
+        "body_rot_err": 0.022000332324825532,
+        "dof_vel_err": 0.1622954697636833,
+        "root_vel_err": 0.02618752306664896,
+        "root_ang_vel_err": 0.07506006921243946
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5691833496094,
+      "mean_pelvis_speed_m_s": 0.007492262404412031,
+      "pelvis_height_span_m": 0.00018727779388427734,
+      "success": true,
+      "episode": 63,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012271998221414131,
+        "root_rot_err": 0.01202256358854952,
+        "body_pos_err": 0.006721701538353635,
+        "body_rot_err": 0.02202649283827397,
+        "dof_vel_err": 0.16247752674838953,
+        "root_vel_err": 0.026248678129318862,
+        "root_ang_vel_err": 0.07497883958426135
+      }
+    },
+    {
+      "mean_seat_support_n": 410.8482666015625,
+      "mean_pelvis_speed_m_s": 0.007476160302758217,
+      "pelvis_height_span_m": 0.00019168853759765625,
+      "success": true,
+      "episode": 64,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012225584677088331,
+        "root_rot_err": 0.011950980850130494,
+        "body_pos_err": 0.006694926155938042,
+        "body_rot_err": 0.021976993795026812,
+        "dof_vel_err": 0.1625114017062717,
+        "root_vel_err": 0.02615780021712097,
+        "root_ang_vel_err": 0.07507999040927106
+      }
+    },
+    {
+      "mean_seat_support_n": 411.17401123046875,
+      "mean_pelvis_speed_m_s": 0.007364698685705662,
+      "pelvis_height_span_m": 0.00019022822380065918,
+      "success": true,
+      "episode": 65,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012205229865180122,
+        "root_rot_err": 0.011852580901474981,
+        "body_pos_err": 0.006643158650537681,
+        "body_rot_err": 0.021852583913078084,
+        "dof_vel_err": 0.16274905065346879,
+        "root_vel_err": 0.02625701023124115,
+        "root_ang_vel_err": 0.07474808386194776
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5975646972656,
+      "mean_pelvis_speed_m_s": 0.007291299290955067,
+      "pelvis_height_span_m": 0.00019401311874389648,
+      "success": true,
+      "episode": 66,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012224327053940087,
+        "root_rot_err": 0.011855471203898826,
+        "body_pos_err": 0.0066349701574671335,
+        "body_rot_err": 0.021844626867283157,
+        "dof_vel_err": 0.16267051473695632,
+        "root_vel_err": 0.026296902818289416,
+        "root_ang_vel_err": 0.07455052827533923
+      }
+    },
+    {
+      "mean_seat_support_n": 410.13275146484375,
+      "mean_pelvis_speed_m_s": 0.0072452896274626255,
+      "pelvis_height_span_m": 0.0001798570156097412,
+      "success": true,
+      "episode": 67,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012224812256662469,
+        "root_rot_err": 0.011905646463583785,
+        "body_pos_err": 0.00662872874945925,
+        "body_rot_err": 0.02183253444426241,
+        "dof_vel_err": 0.16277276423939488,
+        "root_vel_err": 0.02627616458468967,
+        "root_ang_vel_err": 0.07511607387609649
+      }
+    },
+    {
+      "mean_seat_support_n": 410.3974304199219,
+      "mean_pelvis_speed_m_s": 0.007169942371547222,
+      "pelvis_height_span_m": 0.00018328428268432617,
+      "success": true,
+      "episode": 68,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012222157584296333,
+        "root_rot_err": 0.011922167058576617,
+        "body_pos_err": 0.006633575199640285,
+        "body_rot_err": 0.0218387528469688,
+        "dof_vel_err": 0.16273034525196456,
+        "root_vel_err": 0.02631316826357479,
+        "root_ang_vel_err": 0.0750946357236271
+      }
+    },
+    {
+      "mean_seat_support_n": 410.38543701171875,
+      "mean_pelvis_speed_m_s": 0.0073163192719221115,
+      "pelvis_height_span_m": 0.0001786947250366211,
+      "success": true,
+      "episode": 69,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012232593625609637,
+        "root_rot_err": 0.011834373251039382,
+        "body_pos_err": 0.00663754953975566,
+        "body_rot_err": 0.02184272509569313,
+        "dof_vel_err": 0.16272515860217357,
+        "root_vel_err": 0.02629679406595509,
+        "root_ang_vel_err": 0.07472075635229634
+      }
+    },
+    {
+      "mean_seat_support_n": 410.06072998046875,
+      "mean_pelvis_speed_m_s": 0.007266414351761341,
+      "pelvis_height_span_m": 0.0001838207244873047,
+      "success": true,
+      "episode": 70,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01222769977056492,
+        "root_rot_err": 0.011911995926795647,
+        "body_pos_err": 0.006636897025749698,
+        "body_rot_err": 0.021852907381559674,
+        "dof_vel_err": 0.16276784528765761,
+        "root_vel_err": 0.026309297795881304,
+        "root_ang_vel_err": 0.07506144116496483
+      }
+    },
+    {
+      "mean_seat_support_n": 410.7442626953125,
+      "mean_pelvis_speed_m_s": 0.007304580416530371,
+      "pelvis_height_span_m": 0.00018030405044555664,
+      "success": true,
+      "episode": 71,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012265520486218191,
+        "root_rot_err": 0.011948775129708631,
+        "body_pos_err": 0.006626602501897087,
+        "body_rot_err": 0.02185752656724718,
+        "dof_vel_err": 0.16265344898603115,
+        "root_vel_err": 0.026329481113723845,
+        "root_ang_vel_err": 0.07495142841896815
+      }
+    },
+    {
+      "mean_seat_support_n": 410.40081787109375,
+      "mean_pelvis_speed_m_s": 0.007116273045539856,
+      "pelvis_height_span_m": 0.00018891692161560059,
+      "success": true,
+      "episode": 72,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012260973802086904,
+        "root_rot_err": 0.012015477955689904,
+        "body_pos_err": 0.006633672100758692,
+        "body_rot_err": 0.021885166391294602,
+        "dof_vel_err": 0.1626055087262427,
+        "root_vel_err": 0.02634152194909882,
+        "root_ang_vel_err": 0.07552536746911835
+      }
+    },
+    {
+      "mean_seat_support_n": 411.0726318359375,
+      "mean_pelvis_speed_m_s": 0.007111453451216221,
+      "pelvis_height_span_m": 0.00019544363021850586,
+      "success": true,
+      "episode": 73,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012261146690413269,
+        "root_rot_err": 0.012023165909170408,
+        "body_pos_err": 0.006632258320412441,
+        "body_rot_err": 0.021870866853591294,
+        "dof_vel_err": 0.16272866098504318,
+        "root_vel_err": 0.02630873451455992,
+        "root_ang_vel_err": 0.07529429385536596
+      }
+    },
+    {
+      "mean_seat_support_n": 410.6228942871094,
+      "mean_pelvis_speed_m_s": 0.007161631714552641,
+      "pelvis_height_span_m": 0.00018733739852905273,
+      "success": true,
+      "episode": 74,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012264610033983376,
+        "root_rot_err": 0.01200833236962034,
+        "body_pos_err": 0.006695930720769871,
+        "body_rot_err": 0.021964909737570246,
+        "dof_vel_err": 0.16231313783522935,
+        "root_vel_err": 0.026261558309633132,
+        "root_ang_vel_err": 0.07537633773179082
+      }
+    },
+    {
+      "mean_seat_support_n": 410.4991149902344,
+      "mean_pelvis_speed_m_s": 0.007337792776525021,
+      "pelvis_height_span_m": 0.0001857280731201172,
+      "success": true,
+      "episode": 75,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01225013481943231,
+        "root_rot_err": 0.01195025304604692,
+        "body_pos_err": 0.0067120999620671855,
+        "body_rot_err": 0.021967288346318472,
+        "dof_vel_err": 0.162220447384126,
+        "root_vel_err": 0.026221478891651533,
+        "root_ang_vel_err": 0.07496828224226745
+      }
+    },
+    {
+      "mean_seat_support_n": 411.0473327636719,
+      "mean_pelvis_speed_m_s": 0.007320612668991089,
+      "pelvis_height_span_m": 0.00018548965454101562,
+      "success": true,
+      "episode": 76,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012278884474994147,
+        "root_rot_err": 0.011995972248545865,
+        "body_pos_err": 0.006633723688404462,
+        "body_rot_err": 0.021861058229591415,
+        "dof_vel_err": 0.1625706075924879,
+        "root_vel_err": 0.026330501712553682,
+        "root_ang_vel_err": 0.07508343702171281
+      }
+    },
+    {
+      "mean_seat_support_n": 410.9790954589844,
+      "mean_pelvis_speed_m_s": 0.007297306787222624,
+      "pelvis_height_span_m": 0.00019985437393188477,
+      "success": true,
+      "episode": 77,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012281279814870734,
+        "root_rot_err": 0.011989578168991714,
+        "body_pos_err": 0.006640216760468064,
+        "body_rot_err": 0.021881344722725495,
+        "dof_vel_err": 0.1627251809103447,
+        "root_vel_err": 0.026315067246643422,
+        "root_ang_vel_err": 0.0752062658120317
+      }
+    },
+    {
+      "mean_seat_support_n": 410.2785339355469,
+      "mean_pelvis_speed_m_s": 0.007323490921407938,
+      "pelvis_height_span_m": 0.00018098950386047363,
+      "success": true,
+      "episode": 78,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012250157127603453,
+        "root_rot_err": 0.011917439120554785,
+        "body_pos_err": 0.0067153478923596835,
+        "body_rot_err": 0.021983064406099376,
+        "dof_vel_err": 0.16226796378866273,
+        "root_vel_err": 0.02620874650297109,
+        "root_ang_vel_err": 0.07524903615315755
+      }
+    },
+    {
+      "mean_seat_support_n": 410.6038818359375,
+      "mean_pelvis_speed_m_s": 0.007592167239636183,
+      "pelvis_height_span_m": 0.00017771124839782715,
+      "success": true,
+      "episode": 79,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012271119837175336,
+        "root_rot_err": 0.011964895571881568,
+        "body_pos_err": 0.006718901862875062,
+        "body_rot_err": 0.021987546954238622,
+        "dof_vel_err": 0.162270406533403,
+        "root_vel_err": 0.026213715648093418,
+        "root_ang_vel_err": 0.07503560830278007
+      }
+    },
+    {
+      "mean_seat_support_n": 409.5339050292969,
+      "mean_pelvis_speed_m_s": 0.007049319799989462,
+      "pelvis_height_span_m": 0.00018092989921569824,
+      "success": true,
+      "episode": 80,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012211092731408905,
+        "root_rot_err": 0.011868223112229018,
+        "body_pos_err": 0.006700111411468327,
+        "body_rot_err": 0.021978944365741215,
+        "dof_vel_err": 0.16226229751319216,
+        "root_vel_err": 0.02613102204618398,
+        "root_ang_vel_err": 0.0753828796029788
+      }
+    },
+    {
+      "mean_seat_support_n": 410.1486511230469,
+      "mean_pelvis_speed_m_s": 0.007212420925498009,
+      "pelvis_height_span_m": 0.0001825392246246338,
+      "success": true,
+      "episode": 81,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012216289141024763,
+        "root_rot_err": 0.011876005875436883,
+        "body_pos_err": 0.006685621557179947,
+        "body_rot_err": 0.021940635658844174,
+        "dof_vel_err": 0.16228683650145057,
+        "root_vel_err": 0.026172292162800394,
+        "root_ang_vel_err": 0.07519017046655131
+      }
+    },
+    {
+      "mean_seat_support_n": 410.7189636230469,
+      "mean_pelvis_speed_m_s": 0.007395453751087189,
+      "pelvis_height_span_m": 0.00019109249114990234,
+      "success": true,
+      "episode": 82,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012230608198377822,
+        "root_rot_err": 0.011900595057080363,
+        "body_pos_err": 0.006635801136842248,
+        "body_rot_err": 0.021836434191430523,
+        "dof_vel_err": 0.1628209945054082,
+        "root_vel_err": 0.026259238259834155,
+        "root_ang_vel_err": 0.07475190971329895
+      }
+    },
+    {
+      "mean_seat_support_n": 410.8558044433594,
+      "mean_pelvis_speed_m_s": 0.007376699708402157,
+      "pelvis_height_span_m": 0.00018277764320373535,
+      "success": true,
+      "episode": 83,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012224250369601779,
+        "root_rot_err": 0.011852214210911802,
+        "body_pos_err": 0.006638383307652167,
+        "body_rot_err": 0.02184925441853484,
+        "dof_vel_err": 0.1626893316793163,
+        "root_vel_err": 0.026286660579212924,
+        "root_ang_vel_err": 0.0745829699332254
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5378112792969,
+      "mean_pelvis_speed_m_s": 0.007258756086230278,
+      "pelvis_height_span_m": 0.0001850724220275879,
+      "success": true,
+      "episode": 84,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.0122271504318505,
+        "root_rot_err": 0.011885103426481547,
+        "body_pos_err": 0.006632440968563682,
+        "body_rot_err": 0.02183183313113207,
+        "dof_vel_err": 0.16275873239974528,
+        "root_vel_err": 0.02624853870324921,
+        "root_ang_vel_err": 0.07474678441097862
+      }
+    },
+    {
+      "mean_seat_support_n": 411.20147705078125,
+      "mean_pelvis_speed_m_s": 0.007118800655007362,
+      "pelvis_height_span_m": 0.0001906752586364746,
+      "success": true,
+      "episode": 85,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012223281358417711,
+        "root_rot_err": 0.011928922251651162,
+        "body_pos_err": 0.0066306702574791265,
+        "body_rot_err": 0.021828788065770915,
+        "dof_vel_err": 0.1628098404198362,
+        "root_vel_err": 0.026292173486006886,
+        "root_ang_vel_err": 0.07489742033662852
+      }
+    },
+    {
+      "mean_seat_support_n": 410.12347412109375,
+      "mean_pelvis_speed_m_s": 0.00726162688806653,
+      "pelvis_height_span_m": 0.00018265843391418457,
+      "success": true,
+      "episode": 86,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01223257689448128,
+        "root_rot_err": 0.011928082906711868,
+        "body_pos_err": 0.0066377761071188405,
+        "body_rot_err": 0.021842554995888157,
+        "dof_vel_err": 0.16271439490959658,
+        "root_vel_err": 0.02630901615522061,
+        "root_ang_vel_err": 0.07507941039682131
+      }
+    },
+    {
+      "mean_seat_support_n": 410.8774719238281,
+      "mean_pelvis_speed_m_s": 0.00715707428753376,
+      "pelvis_height_span_m": 0.00019216537475585938,
+      "success": true,
+      "episode": 87,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.0122619316591854,
+        "root_rot_err": 0.011998246287741857,
+        "body_pos_err": 0.006634217256691024,
+        "body_rot_err": 0.021874452892102693,
+        "dof_vel_err": 0.16271113791660954,
+        "root_vel_err": 0.02631536840695387,
+        "root_ang_vel_err": 0.07528338515967653
+      }
+    },
+    {
+      "mean_seat_support_n": 410.9761962890625,
+      "mean_pelvis_speed_m_s": 0.007132505066692829,
+      "pelvis_height_span_m": 0.00019472837448120117,
+      "success": true,
+      "episode": 88,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012265546977171424,
+        "root_rot_err": 0.012011972784298903,
+        "body_pos_err": 0.006636719954641242,
+        "body_rot_err": 0.021878202059115583,
+        "dof_vel_err": 0.16267250016418813,
+        "root_vel_err": 0.026318360490408556,
+        "root_ang_vel_err": 0.07532312716656958
+      }
+    },
+    {
+      "mean_seat_support_n": 410.9421691894531,
+      "mean_pelvis_speed_m_s": 0.007157173473387957,
+      "pelvis_height_span_m": 0.00019273161888122559,
+      "success": true,
+      "episode": 89,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012265289038942572,
+        "root_rot_err": 0.011998150083753798,
+        "body_pos_err": 0.006636063954983539,
+        "body_rot_err": 0.021876317018653915,
+        "dof_vel_err": 0.1626443807144611,
+        "root_vel_err": 0.026317286909672253,
+        "root_ang_vel_err": 0.07530855435376976
+      }
+    },
+    {
+      "mean_seat_support_n": 410.44976806640625,
+      "mean_pelvis_speed_m_s": 0.007333320565521717,
+      "pelvis_height_span_m": 0.000179290771484375,
+      "success": true,
+      "episode": 90,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01226389896102816,
+        "root_rot_err": 0.01192899893598947,
+        "body_pos_err": 0.006709338628757767,
+        "body_rot_err": 0.021974364219353212,
+        "dof_vel_err": 0.16244977538348637,
+        "root_vel_err": 0.026214000077275503,
+        "root_ang_vel_err": 0.07491910387898049
+      }
+    },
+    {
+      "mean_seat_support_n": 410.1628723144531,
+      "mean_pelvis_speed_m_s": 0.007195979822427034,
+      "pelvis_height_span_m": 0.0001761317253112793,
+      "success": true,
+      "episode": 91,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01225820201182226,
+        "root_rot_err": 0.011925429628606429,
+        "body_pos_err": 0.006708074731436389,
+        "body_rot_err": 0.02197036547967565,
+        "dof_vel_err": 0.1624361450909174,
+        "root_vel_err": 0.026220572622198807,
+        "root_ang_vel_err": 0.07491015830235175
+      }
+    },
+    {
+      "mean_seat_support_n": 410.1414489746094,
+      "mean_pelvis_speed_m_s": 0.007242017891258001,
+      "pelvis_height_span_m": 0.00016984343528747559,
+      "success": true,
+      "episode": 92,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012278351867408083,
+        "root_rot_err": 0.011995749166834425,
+        "body_pos_err": 0.006708351492184644,
+        "body_rot_err": 0.02197936543247156,
+        "dof_vel_err": 0.16260401407877603,
+        "root_vel_err": 0.026224088947675382,
+        "root_ang_vel_err": 0.07518134200782106
+      }
+    },
+    {
+      "mean_seat_support_n": 409.8184814453125,
+      "mean_pelvis_speed_m_s": 0.007281034253537655,
+      "pelvis_height_span_m": 0.0001710951328277588,
+      "success": true,
+      "episode": 93,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012267285620259959,
+        "root_rot_err": 0.011951128641764322,
+        "body_pos_err": 0.006632239497893038,
+        "body_rot_err": 0.021872379626446996,
+        "dof_vel_err": 0.16226552104392247,
+        "root_vel_err": 0.026367184711478607,
+        "root_ang_vel_err": 0.07523485931039553
+      }
+    },
+    {
+      "mean_seat_support_n": 410.2510681152344,
+      "mean_pelvis_speed_m_s": 0.007276654709130526,
+      "pelvis_height_span_m": 0.00018477439880371094,
+      "success": true,
+      "episode": 94,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01227958857664588,
+        "root_rot_err": 0.011972492898416799,
+        "body_pos_err": 0.006726874942668,
+        "body_rot_err": 0.022021052433036224,
+        "dof_vel_err": 0.162261728654828,
+        "root_vel_err": 0.026255908765290912,
+        "root_ang_vel_err": 0.07507303583691692
+      }
+    },
+    {
+      "mean_seat_support_n": 410.44171142578125,
+      "mean_pelvis_speed_m_s": 0.007425389252603054,
+      "pelvis_height_span_m": 0.00018295645713806152,
+      "success": true,
+      "episode": 95,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012288076835766173,
+        "root_rot_err": 0.011972881897151122,
+        "body_pos_err": 0.006671493513542309,
+        "body_rot_err": 0.021912077016997756,
+        "dof_vel_err": 0.1625452320478116,
+        "root_vel_err": 0.0262895383332905,
+        "root_ang_vel_err": 0.07510984431930452
+      }
+    },
+    {
+      "mean_seat_support_n": 409.4203796386719,
+      "mean_pelvis_speed_m_s": 0.007315181661397219,
+      "pelvis_height_span_m": 0.0001735091209411621,
+      "success": true,
+      "episode": 96,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012195814422696655,
+        "root_rot_err": 0.01176257858499449,
+        "body_pos_err": 0.00664214711440237,
+        "body_rot_err": 0.021854286305388514,
+        "dof_vel_err": 0.16237214294790525,
+        "root_vel_err": 0.02624501401220846,
+        "root_ang_vel_err": 0.07469784028348866
+      }
+    },
+    {
+      "mean_seat_support_n": 410.3794250488281,
+      "mean_pelvis_speed_m_s": 0.007518426049500704,
+      "pelvis_height_span_m": 0.00018510222434997559,
+      "success": true,
+      "episode": 97,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01221624591894317,
+        "root_rot_err": 0.011869443090338456,
+        "body_pos_err": 0.006636339321471097,
+        "body_rot_err": 0.021851369512011432,
+        "dof_vel_err": 0.162689208984375,
+        "root_vel_err": 0.026295910104673508,
+        "root_ang_vel_err": 0.07458953968962731
+      }
+    },
+    {
+      "mean_seat_support_n": 410.6228942871094,
+      "mean_pelvis_speed_m_s": 0.0073207370005548,
+      "pelvis_height_span_m": 0.00018703937530517578,
+      "success": true,
+      "episode": 98,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012215444219042684,
+        "root_rot_err": 0.011850938462374503,
+        "body_pos_err": 0.006637371771516856,
+        "body_rot_err": 0.021845547079342848,
+        "dof_vel_err": 0.1626912390279491,
+        "root_vel_err": 0.02625625733046504,
+        "root_ang_vel_err": 0.07450051335563436
+      }
+    },
+    {
+      "mean_seat_support_n": 410.8014221191406,
+      "mean_pelvis_speed_m_s": 0.007232594769448042,
+      "pelvis_height_span_m": 0.00018981099128723145,
+      "success": true,
+      "episode": 99,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012251308786938761,
+        "root_rot_err": 0.011960564998158237,
+        "body_pos_err": 0.006633765516225357,
+        "body_rot_err": 0.02186886887801321,
+        "dof_vel_err": 0.16248009218807108,
+        "root_vel_err": 0.026332615411769577,
+        "root_ang_vel_err": 0.07508095523767304
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5545349121094,
+      "mean_pelvis_speed_m_s": 0.007457643747329712,
+      "pelvis_height_span_m": 0.00018808245658874512,
+      "success": true,
+      "episode": 100,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012265439619097793,
+        "root_rot_err": 0.011978341822038618,
+        "body_pos_err": 0.006639263086151658,
+        "body_rot_err": 0.021880812115139432,
+        "dof_vel_err": 0.1627239874231885,
+        "root_vel_err": 0.026302410148040592,
+        "root_ang_vel_err": 0.07519517865097314
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5350341796875,
+      "mean_pelvis_speed_m_s": 0.007228392641991377,
+      "pelvis_height_span_m": 0.00018700957298278809,
+      "success": true,
+      "episode": 101,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012225696217944051,
+        "root_rot_err": 0.011905123615822596,
+        "body_pos_err": 0.006631759175083093,
+        "body_rot_err": 0.021824962214419718,
+        "dof_vel_err": 0.1627633948075144,
+        "root_vel_err": 0.0262420498139677,
+        "root_ang_vel_err": 0.07477530540778624
+      }
+    },
+    {
+      "mean_seat_support_n": 410.84381103515625,
+      "mean_pelvis_speed_m_s": 0.0072103748098015785,
+      "pelvis_height_span_m": 0.0001995861530303955,
+      "success": true,
+      "episode": 102,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01226228161862022,
+        "root_rot_err": 0.011993194881238435,
+        "body_pos_err": 0.006633262885244269,
+        "body_rot_err": 0.021872174670124613,
+        "dof_vel_err": 0.1626612010755037,
+        "root_vel_err": 0.026299794514973957,
+        "root_ang_vel_err": 0.07523324754503039
+      }
+    },
+    {
+      "mean_seat_support_n": 410.24359130859375,
+      "mean_pelvis_speed_m_s": 0.007098464760929346,
+      "pelvis_height_span_m": 0.0001888573169708252,
+      "success": true,
+      "episode": 103,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012261856369107788,
+        "root_rot_err": 0.01200977403518052,
+        "body_pos_err": 0.006634937392340766,
+        "body_rot_err": 0.021885694816098575,
+        "dof_vel_err": 0.16261552509508634,
+        "root_vel_err": 0.0263350358483387,
+        "root_ang_vel_err": 0.07554525520369323
+      }
+    },
+    {
+      "mean_seat_support_n": 410.0852966308594,
+      "mean_pelvis_speed_m_s": 0.007160206325352192,
+      "pelvis_height_span_m": 0.00018864870071411133,
+      "success": true,
+      "episode": 104,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012264480367738601,
+        "root_rot_err": 0.01200517715766416,
+        "body_pos_err": 0.0066341691546969945,
+        "body_rot_err": 0.021883551837408054,
+        "dof_vel_err": 0.16263494435806722,
+        "root_vel_err": 0.026335311911956608,
+        "root_ang_vel_err": 0.07553425727531923
+      }
+    },
+    {
+      "mean_seat_support_n": 410.2340393066406,
+      "mean_pelvis_speed_m_s": 0.007108084857463837,
+      "pelvis_height_span_m": 0.00018966197967529297,
+      "success": true,
+      "episode": 105,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012264409260443079,
+        "root_rot_err": 0.012013159300151625,
+        "body_pos_err": 0.006635009196766636,
+        "body_rot_err": 0.02188625530889857,
+        "dof_vel_err": 0.16263420818841945,
+        "root_vel_err": 0.02633455064561632,
+        "root_ang_vel_err": 0.07555547792311998
+      }
+    },
+    {
+      "mean_seat_support_n": 410.7303771972656,
+      "mean_pelvis_speed_m_s": 0.00726145226508379,
+      "pelvis_height_span_m": 0.00018548965454101562,
+      "success": true,
+      "episode": 106,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012266018237286841,
+        "root_rot_err": 0.011978714089644583,
+        "body_pos_err": 0.00672342066179242,
+        "body_rot_err": 0.021990447016487346,
+        "dof_vel_err": 0.16223644234283627,
+        "root_vel_err": 0.026203414850067674,
+        "root_ang_vel_err": 0.07495723969755116
+      }
+    },
+    {
+      "mean_seat_support_n": 410.2557373046875,
+      "mean_pelvis_speed_m_s": 0.007265257183462381,
+      "pelvis_height_span_m": 0.00019672513008117676,
+      "success": true,
+      "episode": 107,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012260498359189397,
+        "root_rot_err": 0.011999891515363726,
+        "body_pos_err": 0.006722969618457103,
+        "body_rot_err": 0.022013308709127863,
+        "dof_vel_err": 0.16239735118129797,
+        "root_vel_err": 0.026164542861849244,
+        "root_ang_vel_err": 0.07512158957141185
+      }
+    },
+    {
+      "mean_seat_support_n": 410.33966064453125,
+      "mean_pelvis_speed_m_s": 0.007209377363324165,
+      "pelvis_height_span_m": 0.00018462538719177246,
+      "success": true,
+      "episode": 108,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012254360823603401,
+        "root_rot_err": 0.011911350384093168,
+        "body_pos_err": 0.006725656358819259,
+        "body_rot_err": 0.022016256176240263,
+        "dof_vel_err": 0.16221205951177586,
+        "root_vel_err": 0.026190590440181263,
+        "root_ang_vel_err": 0.07502531308179711
+      }
+    },
+    {
+      "mean_seat_support_n": 410.33673095703125,
+      "mean_pelvis_speed_m_s": 0.00724606541916728,
+      "pelvis_height_span_m": 0.0001837313175201416,
+      "success": true,
+      "episode": 109,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012280843411272729,
+        "root_rot_err": 0.011950745220072785,
+        "body_pos_err": 0.006634839096961663,
+        "body_rot_err": 0.021866515365957517,
+        "dof_vel_err": 0.16239619115639847,
+        "root_vel_err": 0.026360129752354314,
+        "root_ang_vel_err": 0.07508319163183022
+      }
+    },
+    {
+      "mean_seat_support_n": 411.1010437011719,
+      "mean_pelvis_speed_m_s": 0.0072490316815674305,
+      "pelvis_height_span_m": 0.00019928812980651855,
+      "success": true,
+      "episode": 110,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012274452120239972,
+        "root_rot_err": 0.012017183136521723,
+        "body_pos_err": 0.006726428082114772,
+        "body_rot_err": 0.022011620259424398,
+        "dof_vel_err": 0.16214091875399764,
+        "root_vel_err": 0.026201948087814956,
+        "root_ang_vel_err": 0.0750179458082768
+      }
+    },
+    {
+      "mean_seat_support_n": 410.7528381347656,
+      "mean_pelvis_speed_m_s": 0.007518580183386803,
+      "pelvis_height_span_m": 0.00018656253814697266,
+      "success": true,
+      "episode": 111,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012272086059838011,
+        "root_rot_err": 0.01200989812438251,
+        "body_pos_err": 0.00673113022631372,
+        "body_rot_err": 0.022036380935133548,
+        "dof_vel_err": 0.1623712060047172,
+        "root_vel_err": 0.02624275809840152,
+        "root_ang_vel_err": 0.07504191036112824
+      }
+    },
+    {
+      "mean_seat_support_n": 410.4323425292969,
+      "mean_pelvis_speed_m_s": 0.007188469171524048,
+      "pelvis_height_span_m": 0.00017979741096496582,
+      "success": true,
+      "episode": 112,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012216100915830735,
+        "root_rot_err": 0.011808393991481491,
+        "body_pos_err": 0.006630893339190567,
+        "body_rot_err": 0.0218152484001472,
+        "dof_vel_err": 0.162431359988207,
+        "root_vel_err": 0.02617863604896947,
+        "root_ang_vel_err": 0.0749029639171578
+      }
+    },
+    {
+      "mean_seat_support_n": 410.41583251953125,
+      "mean_pelvis_speed_m_s": 0.007430678699165583,
+      "pelvis_height_span_m": 0.00018468499183654785,
+      "success": true,
+      "episode": 113,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012217433829056589,
+        "root_rot_err": 0.011886539514998944,
+        "body_pos_err": 0.006632519047162686,
+        "body_rot_err": 0.02184687162700452,
+        "dof_vel_err": 0.1627842306393629,
+        "root_vel_err": 0.02620589384558605,
+        "root_ang_vel_err": 0.07481508645397877
+      }
+    },
+    {
+      "mean_seat_support_n": 410.53912353515625,
+      "mean_pelvis_speed_m_s": 0.007308481261134148,
+      "pelvis_height_span_m": 0.00018465518951416016,
+      "success": true,
+      "episode": 114,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012223625740809747,
+        "root_rot_err": 0.011909873862015573,
+        "body_pos_err": 0.006632899680332831,
+        "body_rot_err": 0.021832584637647482,
+        "dof_vel_err": 0.16277867590474804,
+        "root_vel_err": 0.026270871971085755,
+        "root_ang_vel_err": 0.07486313825462297
+      }
+    },
+    {
+      "mean_seat_support_n": 410.1480712890625,
+      "mean_pelvis_speed_m_s": 0.0071969651617109776,
+      "pelvis_height_span_m": 0.00018781423568725586,
+      "success": true,
+      "episode": 115,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012220304611830683,
+        "root_rot_err": 0.011847826472499915,
+        "body_pos_err": 0.006642296997427243,
+        "body_rot_err": 0.02186593535350777,
+        "dof_vel_err": 0.16259077417920206,
+        "root_vel_err": 0.026242657711631374,
+        "root_ang_vel_err": 0.07470314405117816
+      }
+    },
+    {
+      "mean_seat_support_n": 410.37335205078125,
+      "mean_pelvis_speed_m_s": 0.007171017117798328,
+      "pelvis_height_span_m": 0.00018891692161560059,
+      "success": true,
+      "episode": 116,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012222271913673446,
+        "root_rot_err": 0.011911987561231468,
+        "body_pos_err": 0.006635992150557668,
+        "body_rot_err": 0.021843275828668247,
+        "dof_vel_err": 0.16271514223332992,
+        "root_vel_err": 0.026263513063129625,
+        "root_ang_vel_err": 0.07479179114626165
+      }
+    },
+    {
+      "mean_seat_support_n": 410.7066955566406,
+      "mean_pelvis_speed_m_s": 0.007256205193698406,
+      "pelvis_height_span_m": 0.0001843571662902832,
+      "success": true,
+      "episode": 117,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01223429044087728,
+        "root_rot_err": 0.011907750402974803,
+        "body_pos_err": 0.006633792007178591,
+        "body_rot_err": 0.021818796793619793,
+        "dof_vel_err": 0.16279834055761147,
+        "root_vel_err": 0.026249924598381533,
+        "root_ang_vel_err": 0.07474403492888512
+      }
+    },
+    {
+      "mean_seat_support_n": 410.45855712890625,
+      "mean_pelvis_speed_m_s": 0.007204181514680386,
+      "pelvis_height_span_m": 0.0001888275146484375,
+      "success": true,
+      "episode": 118,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012265824435050027,
+        "root_rot_err": 0.011985458128633554,
+        "body_pos_err": 0.006635875729789511,
+        "body_rot_err": 0.021886327810454787,
+        "dof_vel_err": 0.16254953752484239,
+        "root_vel_err": 0.02628456639964678,
+        "root_ang_vel_err": 0.07505664490816887
+      }
+    },
+    {
+      "mean_seat_support_n": 410.0691223144531,
+      "mean_pelvis_speed_m_s": 0.007153748534619808,
+      "pelvis_height_span_m": 0.00018829107284545898,
+      "success": true,
+      "episode": 119,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01226101841842919,
+        "root_rot_err": 0.012010833673309861,
+        "body_pos_err": 0.0066347889035765885,
+        "body_rot_err": 0.021884830374466747,
+        "dof_vel_err": 0.16262280871296486,
+        "root_vel_err": 0.02633288032130191,
+        "root_ang_vel_err": 0.07554402267723753
+      }
+    },
+    {
+      "mean_seat_support_n": 410.11883544921875,
+      "mean_pelvis_speed_m_s": 0.007156149484217167,
+      "pelvis_height_span_m": 0.00018870830535888672,
+      "success": true,
+      "episode": 120,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012264035598576417,
+        "root_rot_err": 0.012010772325839216,
+        "body_pos_err": 0.006634445218314902,
+        "body_rot_err": 0.021883476547330444,
+        "dof_vel_err": 0.16264211643509,
+        "root_vel_err": 0.026332818973831267,
+        "root_ang_vel_err": 0.07554142935234204
+      }
+    },
+    {
+      "mean_seat_support_n": 410.75982666015625,
+      "mean_pelvis_speed_m_s": 0.007175295148044825,
+      "pelvis_height_span_m": 0.0001919567584991455,
+      "success": true,
+      "episode": 121,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012266394687674896,
+        "root_rot_err": 0.012004682195116903,
+        "body_pos_err": 0.006636100902891995,
+        "body_rot_err": 0.021874224233348467,
+        "dof_vel_err": 0.1626800849423771,
+        "root_vel_err": 0.026319314164724963,
+        "root_ang_vel_err": 0.07532830823931777
+      }
+    },
+    {
+      "mean_seat_support_n": 410.87347412109375,
+      "mean_pelvis_speed_m_s": 0.007202181499451399,
+      "pelvis_height_span_m": 0.0001939237117767334,
+      "success": true,
+      "episode": 122,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01226528206763909,
+        "root_rot_err": 0.011972374386257596,
+        "body_pos_err": 0.006718223555046215,
+        "body_rot_err": 0.02198003886038797,
+        "dof_vel_err": 0.1622163426806355,
+        "root_vel_err": 0.02619202931722005,
+        "root_ang_vel_err": 0.0749324051260251
+      }
+    },
+    {
+      "mean_seat_support_n": 410.4668884277344,
+      "mean_pelvis_speed_m_s": 0.0070932707749307156,
+      "pelvis_height_span_m": 0.00018146634101867676,
+      "success": true,
+      "episode": 123,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012254377554731759,
+        "root_rot_err": 0.011983557751304224,
+        "body_pos_err": 0.006731777860407243,
+        "body_rot_err": 0.022032932928431104,
+        "dof_vel_err": 0.162056783486528,
+        "root_vel_err": 0.026219657987181903,
+        "root_ang_vel_err": 0.07515126501607616
+      }
+    },
+    {
+      "mean_seat_support_n": 410.9309997558594,
+      "mean_pelvis_speed_m_s": 0.007443484850227833,
+      "pelvis_height_span_m": 0.00018346309661865234,
+      "success": true,
+      "episode": 124,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012283019852219966,
+        "root_rot_err": 0.012015539303160551,
+        "body_pos_err": 0.0066345435136940046,
+        "body_rot_err": 0.021870249196102743,
+        "dof_vel_err": 0.1626364166973627,
+        "root_vel_err": 0.026319286279511033,
+        "root_ang_vel_err": 0.07516676919502124
+      }
+    },
+    {
+      "mean_seat_support_n": 410.88677978515625,
+      "mean_pelvis_speed_m_s": 0.00744948536157608,
+      "pelvis_height_span_m": 0.00018531084060668945,
+      "success": true,
+      "episode": 125,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012274467457107634,
+        "root_rot_err": 0.01196750423364472,
+        "body_pos_err": 0.006722273882369549,
+        "body_rot_err": 0.02198793455871225,
+        "dof_vel_err": 0.16239795350191885,
+        "root_vel_err": 0.026203676971078615,
+        "root_ang_vel_err": 0.07489260177166142
+      }
+    },
+    {
+      "mean_seat_support_n": 410.9165344238281,
+      "mean_pelvis_speed_m_s": 0.007374236360192299,
+      "pelvis_height_span_m": 0.0001862049102783203,
+      "success": true,
+      "episode": 126,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012273451041059884,
+        "root_rot_err": 0.011971307776824773,
+        "body_pos_err": 0.006716682199846234,
+        "body_rot_err": 0.021985659125255564,
+        "dof_vel_err": 0.16234923245614036,
+        "root_vel_err": 0.026232434992204633,
+        "root_ang_vel_err": 0.07491327029222633
+      }
+    },
+    {
+      "mean_seat_support_n": 410.1593322753906,
+      "mean_pelvis_speed_m_s": 0.00699985446408391,
+      "pelvis_height_span_m": 0.0001881420612335205,
+      "success": true,
+      "episode": 127,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012288686127690544,
+        "root_rot_err": 0.011935910286262022,
+        "body_pos_err": 0.006722945916025262,
+        "body_rot_err": 0.022011596556992558,
+        "dof_vel_err": 0.16222007929930213,
+        "root_vel_err": 0.026184795892726608,
+        "root_ang_vel_err": 0.07475038718061837
+      }
+    },
+    {
+      "mean_seat_support_n": 410.37030029296875,
+      "mean_pelvis_speed_m_s": 0.007333908695727587,
+      "pelvis_height_span_m": 0.00018405914306640625,
+      "success": true,
+      "episode": 128,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012218361012419762,
+        "root_rot_err": 0.011887886370831763,
+        "body_pos_err": 0.006632061032523886,
+        "body_rot_err": 0.021838758424011586,
+        "dof_vel_err": 0.16281628748129684,
+        "root_vel_err": 0.02620546441329153,
+        "root_ang_vel_err": 0.07479972170110334
+      }
+    },
+    {
+      "mean_seat_support_n": 410.65155029296875,
+      "mean_pelvis_speed_m_s": 0.007136827800422907,
+      "pelvis_height_span_m": 0.000187605619430542,
+      "success": true,
+      "episode": 129,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012221829933032655,
+        "root_rot_err": 0.011913246578640409,
+        "body_pos_err": 0.0066356805332920005,
+        "body_rot_err": 0.02182993275380274,
+        "dof_vel_err": 0.16271174023723045,
+        "root_vel_err": 0.02622991416886536,
+        "root_ang_vel_err": 0.07467815332245409
+      }
+    },
+    {
+      "mean_seat_support_n": 409.9637756347656,
+      "mean_pelvis_speed_m_s": 0.007415230851620436,
+      "pelvis_height_span_m": 0.00017559528350830078,
+      "success": true,
+      "episode": 130,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012206024593777128,
+        "root_rot_err": 0.011846092012193467,
+        "body_pos_err": 0.006634346922935798,
+        "body_rot_err": 0.021810763063486557,
+        "dof_vel_err": 0.16240436710112277,
+        "root_vel_err": 0.026247122134381566,
+        "root_ang_vel_err": 0.07464402739764654
+      }
+    },
+    {
+      "mean_seat_support_n": 410.8668518066406,
+      "mean_pelvis_speed_m_s": 0.007046634331345558,
+      "pelvis_height_span_m": 0.00018996000289916992,
+      "success": true,
+      "episode": 131,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01221798316777101,
+        "root_rot_err": 0.01184387653194673,
+        "body_pos_err": 0.006632291085538808,
+        "body_rot_err": 0.021802847845512525,
+        "dof_vel_err": 0.1623359925565664,
+        "root_vel_err": 0.02626141888356348,
+        "root_ang_vel_err": 0.07456031598542866
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5816955566406,
+      "mean_pelvis_speed_m_s": 0.007406333461403847,
+      "pelvis_height_span_m": 0.00018149614334106445,
+      "success": true,
+      "episode": 132,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012226948264049508,
+        "root_rot_err": 0.01190274779559576,
+        "body_pos_err": 0.006634363654064156,
+        "body_rot_err": 0.021830795801173874,
+        "dof_vel_err": 0.1627980505513866,
+        "root_vel_err": 0.026247657530489025,
+        "root_ang_vel_err": 0.07475124046816463
+      }
+    },
+    {
+      "mean_seat_support_n": 410.6268615722656,
+      "mean_pelvis_speed_m_s": 0.007175606209784746,
+      "pelvis_height_span_m": 0.0001913905143737793,
+      "success": true,
+      "episode": 133,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012264431568614224,
+        "root_rot_err": 0.011942116140622145,
+        "body_pos_err": 0.006627853850872196,
+        "body_rot_err": 0.02186499562179833,
+        "dof_vel_err": 0.1626228756374783,
+        "root_vel_err": 0.026353362010933502,
+        "root_ang_vel_err": 0.07489329890200966
+      }
+    },
+    {
+      "mean_seat_support_n": 410.7868957519531,
+      "mean_pelvis_speed_m_s": 0.007214568555355072,
+      "pelvis_height_span_m": 0.00019434094429016113,
+      "success": true,
+      "episode": 134,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012259077607539663,
+        "root_rot_err": 0.01199747944435878,
+        "body_pos_err": 0.006633932130378589,
+        "body_rot_err": 0.021861555980660065,
+        "dof_vel_err": 0.16275257534450954,
+        "root_vel_err": 0.026294320647479497,
+        "root_ang_vel_err": 0.07528196859080889
+      }
+    },
+    {
+      "mean_seat_support_n": 410.09173583984375,
+      "mean_pelvis_speed_m_s": 0.007146901451051235,
+      "pelvis_height_span_m": 0.00018852949142456055,
+      "success": true,
+      "episode": 135,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012262005555002313,
+        "root_rot_err": 0.012018871586225187,
+        "body_pos_err": 0.006634140572352716,
+        "body_rot_err": 0.021882910477487666,
+        "dof_vel_err": 0.16264280798839548,
+        "root_vel_err": 0.02633023122597856,
+        "root_ang_vel_err": 0.07554760313870613
+      }
+    },
+    {
+      "mean_seat_support_n": 410.09039306640625,
+      "mean_pelvis_speed_m_s": 0.007142739370465279,
+      "pelvis_height_span_m": 0.00018864870071411133,
+      "success": true,
+      "episode": 136,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.0122640425698799,
+        "root_rot_err": 0.012012473323888946,
+        "body_pos_err": 0.006634578370211417,
+        "body_rot_err": 0.021883546260365268,
+        "dof_vel_err": 0.16264173719618055,
+        "root_vel_err": 0.026329274763140762,
+        "root_ang_vel_err": 0.07554439633910419
+      }
+    },
+    {
+      "mean_seat_support_n": 410.9512634277344,
+      "mean_pelvis_speed_m_s": 0.007282700855284929,
+      "pelvis_height_span_m": 0.0001894831657409668,
+      "success": true,
+      "episode": 137,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012271284359937523,
+        "root_rot_err": 0.011991669560036463,
+        "body_pos_err": 0.006633085814135814,
+        "body_rot_err": 0.02185744709438748,
+        "dof_vel_err": 0.16280222217939053,
+        "root_vel_err": 0.02630635590581169,
+        "root_ang_vel_err": 0.0753290555630511
+      }
+    },
+    {
+      "mean_seat_support_n": 410.7686767578125,
+      "mean_pelvis_speed_m_s": 0.0071365972980856895,
+      "pelvis_height_span_m": 0.00018891692161560059,
+      "success": true,
+      "episode": 138,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012264835904216209,
+        "root_rot_err": 0.01198077480695401,
+        "body_pos_err": 0.006720584038405391,
+        "body_rot_err": 0.021983673698023745,
+        "dof_vel_err": 0.16224052473815562,
+        "root_vel_err": 0.02619480668452748,
+        "root_ang_vel_err": 0.07498257062588519
+      }
+    },
+    {
+      "mean_seat_support_n": 410.4318542480469,
+      "mean_pelvis_speed_m_s": 0.006989464163780212,
+      "pelvis_height_span_m": 0.00020059943199157715,
+      "success": true,
+      "episode": 139,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012279780984621996,
+        "root_rot_err": 0.011988649591367844,
+        "body_pos_err": 0.0067316823535495335,
+        "body_rot_err": 0.022024275963766535,
+        "dof_vel_err": 0.1620507268180624,
+        "root_vel_err": 0.02619861580475032,
+        "root_ang_vel_err": 0.07491373876382036
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5154113769531,
+      "mean_pelvis_speed_m_s": 0.007356306072324514,
+      "pelvis_height_span_m": 0.00019866228103637695,
+      "success": true,
+      "episode": 140,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01227460409465589,
+        "root_rot_err": 0.011999151162933885,
+        "body_pos_err": 0.006724059233191418,
+        "body_rot_err": 0.022007318965175694,
+        "dof_vel_err": 0.1622996971621151,
+        "root_vel_err": 0.02619892254210355,
+        "root_ang_vel_err": 0.07476779313115349
+      }
+    },
+    {
+      "mean_seat_support_n": 410.1597595214844,
+      "mean_pelvis_speed_m_s": 0.00766488304361701,
+      "pelvis_height_span_m": 0.00017723441123962402,
+      "success": true,
+      "episode": 141,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01227415374845092,
+        "root_rot_err": 0.011954732805664777,
+        "body_pos_err": 0.006638959834450169,
+        "body_rot_err": 0.021891193780285572,
+        "dof_vel_err": 0.162409442210058,
+        "root_vel_err": 0.026341153864274946,
+        "root_ang_vel_err": 0.07490005827786629
+      }
+    },
+    {
+      "mean_seat_support_n": 411.01495361328125,
+      "mean_pelvis_speed_m_s": 0.007570648565888405,
+      "pelvis_height_span_m": 0.0001825094223022461,
+      "success": true,
+      "episode": 142,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01227897510193942,
+        "root_rot_err": 0.011951942890011079,
+        "body_pos_err": 0.00671956831948799,
+        "body_rot_err": 0.02196995138424879,
+        "dof_vel_err": 0.16224420558639438,
+        "root_vel_err": 0.026222000345152024,
+        "root_ang_vel_err": 0.07472744322659676
+      }
+    },
+    {
+      "mean_seat_support_n": 410.45013427734375,
+      "mean_pelvis_speed_m_s": 0.007270799949765205,
+      "pelvis_height_span_m": 0.00019297003746032715,
+      "success": true,
+      "episode": 143,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012276346920526515,
+        "root_rot_err": 0.011974016825358072,
+        "body_pos_err": 0.006725742105852093,
+        "body_rot_err": 0.02200109359116582,
+        "dof_vel_err": 0.16225430003383703,
+        "root_vel_err": 0.02619800233004386,
+        "root_ang_vel_err": 0.07498865517956471
+      }
+    },
+    {
+      "mean_seat_support_n": 409.53460693359375,
+      "mean_pelvis_speed_m_s": 0.007269080262631178,
+      "pelvis_height_span_m": 0.00018644332885742188,
+      "success": true,
+      "episode": 144,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012166440138342784,
+        "root_rot_err": 0.01180525551065367,
+        "body_pos_err": 0.006641252696165565,
+        "body_rot_err": 0.021858301776194432,
+        "dof_vel_err": 0.16283305207191154,
+        "root_vel_err": 0.026260707810608266,
+        "root_ang_vel_err": 0.07496727837456597
+      }
+    },
+    {
+      "mean_seat_support_n": 410.7602844238281,
+      "mean_pelvis_speed_m_s": 0.0072879125364124775,
+      "pelvis_height_span_m": 0.0001857280731201172,
+      "success": true,
+      "episode": 145,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012219657674867507,
+        "root_rot_err": 0.011849823053817304,
+        "body_pos_err": 0.006642902803699872,
+        "body_rot_err": 0.021828516184935094,
+        "dof_vel_err": 0.16237109446386147,
+        "root_vel_err": 0.0262616112915396,
+        "root_ang_vel_err": 0.07475279646310193
+      }
+    },
+    {
+      "mean_seat_support_n": 410.3477478027344,
+      "mean_pelvis_speed_m_s": 0.007215986028313637,
+      "pelvis_height_span_m": 0.00018742680549621582,
+      "success": true,
+      "episode": 146,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012234540013541953,
+        "root_rot_err": 0.011896271454660516,
+        "body_pos_err": 0.006635400984022353,
+        "body_rot_err": 0.021836994684230514,
+        "dof_vel_err": 0.1626736378809165,
+        "root_vel_err": 0.02622471078794602,
+        "root_ang_vel_err": 0.07471856457448145
+      }
+    },
+    {
+      "mean_seat_support_n": 410.6768798828125,
+      "mean_pelvis_speed_m_s": 0.007116217631846666,
+      "pelvis_height_span_m": 0.00018584728240966797,
+      "success": true,
+      "episode": 147,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012208881433944257,
+        "root_rot_err": 0.011859723699023153,
+        "body_pos_err": 0.006637299967090986,
+        "body_rot_err": 0.021817338396931254,
+        "dof_vel_err": 0.16241787469875046,
+        "root_vel_err": 0.026289170248466626,
+        "root_ang_vel_err": 0.07465979927464535
+      }
+    },
+    {
+      "mean_seat_support_n": 409.77386474609375,
+      "mean_pelvis_speed_m_s": 0.007213032338768244,
+      "pelvis_height_span_m": 0.000183790922164917,
+      "success": true,
+      "episode": 148,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012230898204602693,
+        "root_rot_err": 0.01191847226773089,
+        "body_pos_err": 0.006637610887226306,
+        "body_rot_err": 0.021853161137006437,
+        "dof_vel_err": 0.16269857841625548,
+        "root_vel_err": 0.02628342031735426,
+        "root_ang_vel_err": 0.07502917239540502
+      }
+    },
+    {
+      "mean_seat_support_n": 410.29052734375,
+      "mean_pelvis_speed_m_s": 0.007269381079822779,
+      "pelvis_height_span_m": 0.00018346309661865234,
+      "success": true,
+      "episode": 149,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.0122660740077147,
+        "root_rot_err": 0.01196042836060998,
+        "body_pos_err": 0.006632608976977611,
+        "body_rot_err": 0.021870873824894776,
+        "dof_vel_err": 0.16269059209098594,
+        "root_vel_err": 0.026323996092143812,
+        "root_ang_vel_err": 0.07512638025116503
+      }
+    },
+    {
+      "mean_seat_support_n": 409.9732360839844,
+      "mean_pelvis_speed_m_s": 0.007255052216351032,
+      "pelvis_height_span_m": 0.00018295645713806152,
+      "success": true,
+      "episode": 150,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012232912911309136,
+        "root_rot_err": 0.011937657294914736,
+        "body_pos_err": 0.006639264480412355,
+        "body_rot_err": 0.021845471789265238,
+        "dof_vel_err": 0.16267548945912144,
+        "root_vel_err": 0.026304116723133108,
+        "root_ang_vel_err": 0.07503095704909654
+      }
+    },
+    {
+      "mean_seat_support_n": 410.3534240722656,
+      "mean_pelvis_speed_m_s": 0.007256415206938982,
+      "pelvis_height_span_m": 0.00018075108528137207,
+      "success": true,
+      "episode": 151,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012264660227368449,
+        "root_rot_err": 0.011925115919949715,
+        "body_pos_err": 0.006717603806166621,
+        "body_rot_err": 0.021977474814967105,
+        "dof_vel_err": 0.16219126829626965,
+        "root_vel_err": 0.02618249257405599,
+        "root_ang_vel_err": 0.07488312079892522
+      }
+    },
+    {
+      "mean_seat_support_n": 410.6239013671875,
+      "mean_pelvis_speed_m_s": 0.007292149122804403,
+      "pelvis_height_span_m": 0.00019118189811706543,
+      "success": true,
+      "episode": 152,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012270948343109666,
+        "root_rot_err": 0.012021870640983359,
+        "body_pos_err": 0.006637872311106899,
+        "body_rot_err": 0.021881300106383207,
+        "dof_vel_err": 0.16277616623549435,
+        "root_vel_err": 0.0262968303167332,
+        "root_ang_vel_err": 0.07523202059561745
+      }
+    },
+    {
+      "mean_seat_support_n": 410.80511474609375,
+      "mean_pelvis_speed_m_s": 0.007109077647328377,
+      "pelvis_height_span_m": 0.00019416213035583496,
+      "success": true,
+      "episode": 153,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012268327133000245,
+        "root_rot_err": 0.012017823102181418,
+        "body_pos_err": 0.006634659237331814,
+        "body_rot_err": 0.021877690365439968,
+        "dof_vel_err": 0.16273032294379342,
+        "root_vel_err": 0.02630328016671521,
+        "root_ang_vel_err": 0.07532205637435467
+      }
+    },
+    {
+      "mean_seat_support_n": 410.59814453125,
+      "mean_pelvis_speed_m_s": 0.00722898542881012,
+      "pelvis_height_span_m": 0.00019058585166931152,
+      "success": true,
+      "episode": 154,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012264080214918706,
+        "root_rot_err": 0.012003630922551741,
+        "body_pos_err": 0.006728897317808274,
+        "body_rot_err": 0.02202005414237753,
+        "dof_vel_err": 0.16229432089286938,
+        "root_vel_err": 0.026181611401295803,
+        "root_ang_vel_err": 0.07513703797992907
+      }
+    },
+    {
+      "mean_seat_support_n": 410.08721923828125,
+      "mean_pelvis_speed_m_s": 0.007294769398868084,
+      "pelvis_height_span_m": 0.00018310546875,
+      "success": true,
+      "episode": 155,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012246640802126878,
+        "root_rot_err": 0.011923760698552718,
+        "body_pos_err": 0.006721995727360597,
+        "body_rot_err": 0.02198733363235206,
+        "dof_vel_err": 0.16220524436549136,
+        "root_vel_err": 0.02619046495671858,
+        "root_ang_vel_err": 0.07511830469321089
+      }
+    },
+    {
+      "mean_seat_support_n": 410.2771301269531,
+      "mean_pelvis_speed_m_s": 0.007304252125322819,
+      "pelvis_height_span_m": 0.00018525123596191406,
+      "success": true,
+      "episode": 156,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012254342698214347,
+        "root_rot_err": 0.011931268792403372,
+        "body_pos_err": 0.006725227623655085,
+        "body_rot_err": 0.02201733254549796,
+        "dof_vel_err": 0.16222410592419362,
+        "root_vel_err": 0.026183041912770412,
+        "root_ang_vel_err": 0.07511375382629751
+      }
+    },
+    {
+      "mean_seat_support_n": 410.15350341796875,
+      "mean_pelvis_speed_m_s": 0.007468518801033497,
+      "pelvis_height_span_m": 0.00017726421356201172,
+      "success": true,
+      "episode": 157,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012278866349605093,
+        "root_rot_err": 0.01194627382601911,
+        "body_pos_err": 0.0066431314624540985,
+        "body_rot_err": 0.021888184965702526,
+        "dof_vel_err": 0.1624882235164531,
+        "root_vel_err": 0.02633353841235066,
+        "root_ang_vel_err": 0.07489070557711418
+      }
+    },
+    {
+      "mean_seat_support_n": 410.6747741699219,
+      "mean_pelvis_speed_m_s": 0.0074863978661596775,
+      "pelvis_height_span_m": 0.00018742680549621582,
+      "success": true,
+      "episode": 158,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012293232811821831,
+        "root_rot_err": 0.011982464650918168,
+        "body_pos_err": 0.006727206079583419,
+        "body_rot_err": 0.02200050939593399,
+        "dof_vel_err": 0.16234198230051855,
+        "root_vel_err": 0.02622226525468436,
+        "root_ang_vel_err": 0.07484011064495957
+      }
+    },
+    {
+      "mean_seat_support_n": 410.4848937988281,
+      "mean_pelvis_speed_m_s": 0.007211409509181976,
+      "pelvis_height_span_m": 0.00019469857215881348,
+      "success": true,
+      "episode": 159,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012240458650198596,
+        "root_rot_err": 0.0119595834386279,
+        "body_pos_err": 0.006719646398086994,
+        "body_rot_err": 0.02200183533785636,
+        "dof_vel_err": 0.16260274251302084,
+        "root_vel_err": 0.026248223600331803,
+        "root_ang_vel_err": 0.07493102759645696
+      }
+    },
+    {
+      "mean_seat_support_n": 409.8512268066406,
+      "mean_pelvis_speed_m_s": 0.007305503822863102,
+      "pelvis_height_span_m": 0.00018078088760375977,
+      "success": true,
+      "episode": 160,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012210801330923338,
+        "root_rot_err": 0.011870216905025014,
+        "body_pos_err": 0.006699681979173805,
+        "body_rot_err": 0.021942704741717778,
+        "dof_vel_err": 0.16225418849298132,
+        "root_vel_err": 0.02605655737090529,
+        "root_ang_vel_err": 0.07542092618886491
+      }
+    },
+    {
+      "mean_seat_support_n": 410.4048156738281,
+      "mean_pelvis_speed_m_s": 0.007333423011004925,
+      "pelvis_height_span_m": 0.0001863241195678711,
+      "success": true,
+      "episode": 161,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012192539304320574,
+        "root_rot_err": 0.01188761309573525,
+        "body_pos_err": 0.006651711742780362,
+        "body_rot_err": 0.021881447898017034,
+        "dof_vel_err": 0.16243420428002786,
+        "root_vel_err": 0.026232666439480253,
+        "root_ang_vel_err": 0.07483984294690584
+      }
+    },
+    {
+      "mean_seat_support_n": 410.14788818359375,
+      "mean_pelvis_speed_m_s": 0.007088194135576487,
+      "pelvis_height_span_m": 0.00018325448036193848,
+      "success": true,
+      "episode": 162,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012201518343206038,
+        "root_rot_err": 0.0118244056813201,
+        "body_pos_err": 0.006636901208531787,
+        "body_rot_err": 0.021838125429655377,
+        "dof_vel_err": 0.16226076940346879,
+        "root_vel_err": 0.026213885747898392,
+        "root_ang_vel_err": 0.07470306597257916
+      }
+    },
+    {
+      "mean_seat_support_n": 410.8051452636719,
+      "mean_pelvis_speed_m_s": 0.007218991871923208,
+      "pelvis_height_span_m": 0.00018784403800964355,
+      "success": true,
+      "episode": 163,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012245655059814453,
+        "root_rot_err": 0.011978884189449555,
+        "body_pos_err": 0.006709038862708019,
+        "body_rot_err": 0.02199514985781664,
+        "dof_vel_err": 0.1625611266197517,
+        "root_vel_err": 0.02619669172498915,
+        "root_ang_vel_err": 0.07491781000505414
+      }
+    },
+    {
+      "mean_seat_support_n": 410.4105224609375,
+      "mean_pelvis_speed_m_s": 0.007218636106699705,
+      "pelvis_height_span_m": 0.00018298625946044922,
+      "success": true,
+      "episode": 164,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012232357995551928,
+        "root_rot_err": 0.011902961117482324,
+        "body_pos_err": 0.006631653908400508,
+        "body_rot_err": 0.02181860577990437,
+        "dof_vel_err": 0.1627397704542729,
+        "root_vel_err": 0.026230959864387737,
+        "root_ang_vel_err": 0.07476705696150573
+      }
+    },
+    {
+      "mean_seat_support_n": 410.3937683105469,
+      "mean_pelvis_speed_m_s": 0.007329205516725779,
+      "pelvis_height_span_m": 0.00018772482872009277,
+      "success": true,
+      "episode": 165,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012222482447038618,
+        "root_rot_err": 0.011863942731890762,
+        "body_pos_err": 0.006655225279735543,
+        "body_rot_err": 0.021865763859442104,
+        "dof_vel_err": 0.16256450630768002,
+        "root_vel_err": 0.026243533307348774,
+        "root_ang_vel_err": 0.07485446595309074
+      }
+    },
+    {
+      "mean_seat_support_n": 410.0408020019531,
+      "mean_pelvis_speed_m_s": 0.007100285030901432,
+      "pelvis_height_span_m": 0.00019022822380065918,
+      "success": true,
+      "episode": 166,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012269908224630076,
+        "root_rot_err": 0.0120191448613217,
+        "body_pos_err": 0.0066360339783785634,
+        "body_rot_err": 0.021890351646824888,
+        "dof_vel_err": 0.16274077432197437,
+        "root_vel_err": 0.026310535899379796,
+        "root_ang_vel_err": 0.07554953837255288
+      }
+    },
+    {
+      "mean_seat_support_n": 410.2005310058594,
+      "mean_pelvis_speed_m_s": 0.007233726792037487,
+      "pelvis_height_span_m": 0.00018614530563354492,
+      "success": true,
+      "episode": 167,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012269407685040033,
+        "root_rot_err": 0.011957089106241861,
+        "body_pos_err": 0.00663293593111094,
+        "body_rot_err": 0.021851007004230344,
+        "dof_vel_err": 0.1623943841945358,
+        "root_vel_err": 0.026303380553485356,
+        "root_ang_vel_err": 0.07502422555845384
+      }
+    },
+    {
+      "mean_seat_support_n": 410.3598937988281,
+      "mean_pelvis_speed_m_s": 0.007248245179653168,
+      "pelvis_height_span_m": 0.0001812577247619629,
+      "success": true,
+      "episode": 168,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01226957639058431,
+        "root_rot_err": 0.011923140252542775,
+        "body_pos_err": 0.006719594113310875,
+        "body_rot_err": 0.021979212063794943,
+        "dof_vel_err": 0.16220031425966855,
+        "root_vel_err": 0.026185295038055955,
+        "root_ang_vel_err": 0.07486048358225683
+      }
+    },
+    {
+      "mean_seat_support_n": 410.3727722167969,
+      "mean_pelvis_speed_m_s": 0.007176336832344532,
+      "pelvis_height_span_m": 0.00018417835235595703,
+      "success": true,
+      "episode": 169,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012276063885605126,
+        "root_rot_err": 0.011964788213807937,
+        "body_pos_err": 0.006724048079105846,
+        "body_rot_err": 0.02199051254674008,
+        "dof_vel_err": 0.16231366207725123,
+        "root_vel_err": 0.026175019336722748,
+        "root_ang_vel_err": 0.07498481817412794
+      }
+    },
+    {
+      "mean_seat_support_n": 411.1161804199219,
+      "mean_pelvis_speed_m_s": 0.007170203607529402,
+      "pelvis_height_span_m": 0.00019058585166931152,
+      "success": true,
+      "episode": 170,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012276003932395177,
+        "root_rot_err": 0.011976536254436648,
+        "body_pos_err": 0.006722524849294919,
+        "body_rot_err": 0.02198974430909631,
+        "dof_vel_err": 0.1621609626457705,
+        "root_vel_err": 0.02618568821957237,
+        "root_ang_vel_err": 0.07486741026939704
+      }
+    },
+    {
+      "mean_seat_support_n": 410.49383544921875,
+      "mean_pelvis_speed_m_s": 0.007330820430070162,
+      "pelvis_height_span_m": 0.0001818835735321045,
+      "success": true,
+      "episode": 171,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012275327715957374,
+        "root_rot_err": 0.011988263381154914,
+        "body_pos_err": 0.00672382708878545,
+        "body_rot_err": 0.02198424673917001,
+        "dof_vel_err": 0.16224931415758634,
+        "root_vel_err": 0.0262039614002607,
+        "root_ang_vel_err": 0.07480319619875903
+      }
+    },
+    {
+      "mean_seat_support_n": 410.0739440917969,
+      "mean_pelvis_speed_m_s": 0.0073936209082603455,
+      "pelvis_height_span_m": 0.00017493963241577148,
+      "success": true,
+      "episode": 172,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012233388354206643,
+        "root_rot_err": 0.011891659240276492,
+        "body_pos_err": 0.0067116175478661964,
+        "body_rot_err": 0.021987407528168974,
+        "dof_vel_err": 0.16249639946117736,
+        "root_vel_err": 0.026237928379348845,
+        "root_ang_vel_err": 0.07468760640997636
+      }
+    },
+    {
+      "mean_seat_support_n": 410.0787658691406,
+      "mean_pelvis_speed_m_s": 0.00739555386826396,
+      "pelvis_height_span_m": 0.00018200278282165527,
+      "success": true,
+      "episode": 173,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012268370355081838,
+        "root_rot_err": 0.011974948191503335,
+        "body_pos_err": 0.00669548107169525,
+        "body_rot_err": 0.021951474641498766,
+        "dof_vel_err": 0.16230675769828215,
+        "root_vel_err": 0.02632115180032295,
+        "root_ang_vel_err": 0.0751099781683314
+      }
+    },
+    {
+      "mean_seat_support_n": 410.57366943359375,
+      "mean_pelvis_speed_m_s": 0.007166166789829731,
+      "pelvis_height_span_m": 0.00018981099128723145,
+      "success": true,
+      "episode": 174,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.0122577879163954,
+        "root_rot_err": 0.011957444642719469,
+        "body_pos_err": 0.006724232121517784,
+        "body_rot_err": 0.02200285175390411,
+        "dof_vel_err": 0.16220379433436702,
+        "root_vel_err": 0.026155416031329953,
+        "root_ang_vel_err": 0.07526772482353344
+      }
+    },
+    {
+      "mean_seat_support_n": 409.88592529296875,
+      "mean_pelvis_speed_m_s": 0.007151355501264334,
+      "pelvis_height_span_m": 0.0001830458641052246,
+      "success": true,
+      "episode": 175,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012285351056104515,
+        "root_rot_err": 0.011960892649421915,
+        "body_pos_err": 0.006701750364917064,
+        "body_rot_err": 0.021966814297681662,
+        "dof_vel_err": 0.1623117212663617,
+        "root_vel_err": 0.026304019124884354,
+        "root_ang_vel_err": 0.07528629637601082
+      }
+    },
+    {
+      "mean_seat_support_n": 410.26739501953125,
+      "mean_pelvis_speed_m_s": 0.007140876725316048,
+      "pelvis_height_span_m": 0.00019311904907226562,
+      "success": true,
+      "episode": 176,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012212125878585013,
+        "root_rot_err": 0.011836855035079153,
+        "body_pos_err": 0.006644752987644128,
+        "body_rot_err": 0.02186614728113364,
+        "dof_vel_err": 0.16236381084598295,
+        "root_vel_err": 0.026253739295647158,
+        "root_ang_vel_err": 0.07444982919079518
+      }
+    },
+    {
+      "mean_seat_support_n": 410.3907775878906,
+      "mean_pelvis_speed_m_s": 0.007183522917330265,
+      "pelvis_height_span_m": 0.00018614530563354492,
+      "success": true,
+      "episode": 177,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01220034995274237,
+        "root_rot_err": 0.011799611543354235,
+        "body_pos_err": 0.006642436423496894,
+        "body_rot_err": 0.021830141892907214,
+        "dof_vel_err": 0.1623877363595349,
+        "root_vel_err": 0.026237688566509047,
+        "root_ang_vel_err": 0.07466219740304333
+      }
+    },
+    {
+      "mean_seat_support_n": 410.88714599609375,
+      "mean_pelvis_speed_m_s": 0.007334180176258087,
+      "pelvis_height_span_m": 0.00018891692161560059,
+      "success": true,
+      "episode": 178,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01222287144577294,
+        "root_rot_err": 0.011920690536499023,
+        "body_pos_err": 0.006637471461156655,
+        "body_rot_err": 0.02184071038898669,
+        "dof_vel_err": 0.162875102974518,
+        "root_vel_err": 0.026252568116662097,
+        "root_ang_vel_err": 0.07480283369097793
+      }
+    },
+    {
+      "mean_seat_support_n": 409.9609069824219,
+      "mean_pelvis_speed_m_s": 0.007218500133603811,
+      "pelvis_height_span_m": 0.00018852949142456055,
+      "success": true,
+      "episode": 179,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012202966980069702,
+        "root_rot_err": 0.011834212911059286,
+        "body_pos_err": 0.006634466829355697,
+        "body_rot_err": 0.021830595027633577,
+        "dof_vel_err": 0.16240677638360632,
+        "root_vel_err": 0.026264804148534587,
+        "root_ang_vel_err": 0.07449781964396873
+      }
+    },
+    {
+      "mean_seat_support_n": 410.0379333496094,
+      "mean_pelvis_speed_m_s": 0.007225557696074247,
+      "pelvis_height_span_m": 0.00018259882926940918,
+      "success": true,
+      "episode": 180,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012210436034620855,
+        "root_rot_err": 0.01185430978473864,
+        "body_pos_err": 0.00663686007784124,
+        "body_rot_err": 0.021813035708421854,
+        "dof_vel_err": 0.16233784413477134,
+        "root_vel_err": 0.02626449462265996,
+        "root_ang_vel_err": 0.07460050415574458
+      }
+    },
+    {
+      "mean_seat_support_n": 410.4850769042969,
+      "mean_pelvis_speed_m_s": 0.0071948859840631485,
+      "pelvis_height_span_m": 0.0001785755157470703,
+      "success": true,
+      "episode": 181,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012271846246998213,
+        "root_rot_err": 0.011940879431384348,
+        "body_pos_err": 0.00663565683086016,
+        "body_rot_err": 0.02185607235334073,
+        "dof_vel_err": 0.16236751400239285,
+        "root_vel_err": 0.026301824558548063,
+        "root_ang_vel_err": 0.07503962935062877
+      }
+    },
+    {
+      "mean_seat_support_n": 410.1226806640625,
+      "mean_pelvis_speed_m_s": 0.007417230401188135,
+      "pelvis_height_span_m": 0.00018146634101867676,
+      "success": true,
+      "episode": 182,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012218591065434685,
+        "root_rot_err": 0.011885881423950195,
+        "body_pos_err": 0.006650730183250026,
+        "body_rot_err": 0.021859224776775515,
+        "dof_vel_err": 0.1624698861997727,
+        "root_vel_err": 0.026276437859786183,
+        "root_ang_vel_err": 0.07473755440516779
+      }
+    },
+    {
+      "mean_seat_support_n": 410.1354675292969,
+      "mean_pelvis_speed_m_s": 0.0072391945868730545,
+      "pelvis_height_span_m": 0.00018581748008728027,
+      "success": true,
+      "episode": 183,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012269080033776357,
+        "root_rot_err": 0.011955895619085657,
+        "body_pos_err": 0.0066322192811129384,
+        "body_rot_err": 0.02184888912223236,
+        "dof_vel_err": 0.16239705002098753,
+        "root_vel_err": 0.026304353747451513,
+        "root_ang_vel_err": 0.07500294914022523
+      }
+    },
+    {
+      "mean_seat_support_n": 410.1360168457031,
+      "mean_pelvis_speed_m_s": 0.007224529981613159,
+      "pelvis_height_span_m": 0.00018361210823059082,
+      "success": true,
+      "episode": 184,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012268350835432085,
+        "root_rot_err": 0.01195560421860009,
+        "body_pos_err": 0.006719234394051178,
+        "body_rot_err": 0.02197383997733133,
+        "dof_vel_err": 0.16212934081317387,
+        "root_vel_err": 0.026192932798151384,
+        "root_ang_vel_err": 0.07484927372625697
+      }
+    },
+    {
+      "mean_seat_support_n": 410.2199401855469,
+      "mean_pelvis_speed_m_s": 0.007223484572023153,
+      "pelvis_height_span_m": 0.00018489360809326172,
+      "success": true,
+      "episode": 185,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012275600991053888,
+        "root_rot_err": 0.011977714404725191,
+        "body_pos_err": 0.006718049969589501,
+        "body_rot_err": 0.021967622968885634,
+        "dof_vel_err": 0.1621149185805293,
+        "root_vel_err": 0.026195983440555327,
+        "root_ang_vel_err": 0.0748629207499543
+      }
+    },
+    {
+      "mean_seat_support_n": 409.9686584472656,
+      "mean_pelvis_speed_m_s": 0.007518743630498648,
+      "pelvis_height_span_m": 0.00018069148063659668,
+      "success": true,
+      "episode": 186,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01227183927569473,
+        "root_rot_err": 0.011932968396192406,
+        "body_pos_err": 0.006710889743782623,
+        "body_rot_err": 0.021961019750227007,
+        "dof_vel_err": 0.162392476845903,
+        "root_vel_err": 0.026174280378553603,
+        "root_ang_vel_err": 0.07485964144879614
+      }
+    },
+    {
+      "mean_seat_support_n": 410.70166015625,
+      "mean_pelvis_speed_m_s": 0.00712172407656908,
+      "pelvis_height_span_m": 0.000197678804397583,
+      "success": true,
+      "episode": 187,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012267691350122642,
+        "root_rot_err": 0.012008381168744718,
+        "body_pos_err": 0.006719279010393466,
+        "body_rot_err": 0.02198693905657495,
+        "dof_vel_err": 0.16220363817716899,
+        "root_vel_err": 0.026188167215090746,
+        "root_ang_vel_err": 0.07484385841771175
+      }
+    },
+    {
+      "mean_seat_support_n": 410.57879638671875,
+      "mean_pelvis_speed_m_s": 0.007270184811204672,
+      "pelvis_height_span_m": 0.00018829107284545898,
+      "success": true,
+      "episode": 188,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012275396034731502,
+        "root_rot_err": 0.011986424351296229,
+        "body_pos_err": 0.006724765426234195,
+        "body_rot_err": 0.02199692335742259,
+        "dof_vel_err": 0.16228636802985655,
+        "root_vel_err": 0.026199170720507526,
+        "root_ang_vel_err": 0.07487068399351243
+      }
+    },
+    {
+      "mean_seat_support_n": 410.1637268066406,
+      "mean_pelvis_speed_m_s": 0.007257918827235699,
+      "pelvis_height_span_m": 0.00018516182899475098,
+      "success": true,
+      "episode": 189,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01227125786898429,
+        "root_rot_err": 0.01196241657636319,
+        "body_pos_err": 0.006731645405641076,
+        "body_rot_err": 0.022011218712343808,
+        "dof_vel_err": 0.16219249524568258,
+        "root_vel_err": 0.02616099865115874,
+        "root_ang_vel_err": 0.07504392367357399
+      }
+    },
+    {
+      "mean_seat_support_n": 410.67962646484375,
+      "mean_pelvis_speed_m_s": 0.007355791516602039,
+      "pelvis_height_span_m": 0.00019508600234985352,
+      "success": true,
+      "episode": 190,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012272475058572334,
+        "root_rot_err": 0.012003123411658214,
+        "body_pos_err": 0.006696123128745988,
+        "body_rot_err": 0.021959527891281753,
+        "dof_vel_err": 0.1622164988378335,
+        "root_vel_err": 0.026312663541202656,
+        "root_ang_vel_err": 0.0750477439478824
+      }
+    },
+    {
+      "mean_seat_support_n": 409.9794616699219,
+      "mean_pelvis_speed_m_s": 0.00738351047039032,
+      "pelvis_height_span_m": 0.00018155574798583984,
+      "success": true,
+      "episode": 191,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01226921388280322,
+        "root_rot_err": 0.011897597396582887,
+        "body_pos_err": 0.00671924554813675,
+        "body_rot_err": 0.021959163989239965,
+        "dof_vel_err": 0.16224210861830685,
+        "root_vel_err": 0.02623410531651904,
+        "root_ang_vel_err": 0.07487091822930944
+      }
+    },
+    {
+      "mean_seat_support_n": 410.38330078125,
+      "mean_pelvis_speed_m_s": 0.007100542075932026,
+      "pelvis_height_span_m": 0.00019344687461853027,
+      "success": true,
+      "episode": 192,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.0122208163055063,
+        "root_rot_err": 0.01191487089235183,
+        "body_pos_err": 0.006708944750111005,
+        "body_rot_err": 0.02199461585596988,
+        "dof_vel_err": 0.16225026225485997,
+        "root_vel_err": 0.026133607005515293,
+        "root_ang_vel_err": 0.07512916319551524
+      }
+    },
+    {
+      "mean_seat_support_n": 410.6709289550781,
+      "mean_pelvis_speed_m_s": 0.006920330226421356,
+      "pelvis_height_span_m": 0.0001913309097290039,
+      "success": true,
+      "episode": 193,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012192639691090723,
+        "root_rot_err": 0.011852875090481942,
+        "body_pos_err": 0.006632898983202483,
+        "body_rot_err": 0.021811966310467636,
+        "dof_vel_err": 0.16228589955826253,
+        "root_vel_err": 0.02619952486272444,
+        "root_ang_vel_err": 0.0748641644304956
+      }
+    },
+    {
+      "mean_seat_support_n": 410.4021911621094,
+      "mean_pelvis_speed_m_s": 0.00743975630030036,
+      "pelvis_height_span_m": 0.00018969178199768066,
+      "success": true,
+      "episode": 194,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012213276143659624,
+        "root_rot_err": 0.011815630204496328,
+        "body_pos_err": 0.006640895068296912,
+        "body_rot_err": 0.021848734359295047,
+        "dof_vel_err": 0.16245935674299272,
+        "root_vel_err": 0.026199371494047823,
+        "root_ang_vel_err": 0.0746299007482696
+      }
+    },
+    {
+      "mean_seat_support_n": 410.24139404296875,
+      "mean_pelvis_speed_m_s": 0.007163306698203087,
+      "pelvis_height_span_m": 0.00018343329429626465,
+      "success": true,
+      "episode": 195,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012261810358504804,
+        "root_rot_err": 0.011922292542039302,
+        "body_pos_err": 0.00663210704312687,
+        "body_rot_err": 0.02186359020701626,
+        "dof_vel_err": 0.16231675175895469,
+        "root_vel_err": 0.026286426343415912,
+        "root_ang_vel_err": 0.07488707492226049
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5008544921875,
+      "mean_pelvis_speed_m_s": 0.0074929785914719105,
+      "pelvis_height_span_m": 0.00018402934074401855,
+      "success": true,
+      "episode": 196,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012214723386262593,
+        "root_rot_err": 0.011884360285530313,
+        "body_pos_err": 0.0066478719488222,
+        "body_rot_err": 0.021857352284660115,
+        "dof_vel_err": 0.16243951362476014,
+        "root_vel_err": 0.02625400978222228,
+        "root_ang_vel_err": 0.0747271476433291
+      }
+    },
+    {
+      "mean_seat_support_n": 409.7721862792969,
+      "mean_pelvis_speed_m_s": 0.007583761587738991,
+      "pelvis_height_span_m": 0.000179290771484375,
+      "success": true,
+      "episode": 197,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012216639100459585,
+        "root_rot_err": 0.011866464949490731,
+        "body_pos_err": 0.006657109623066863,
+        "body_rot_err": 0.021890216403537326,
+        "dof_vel_err": 0.1625821632251405,
+        "root_vel_err": 0.02625398189700835,
+        "root_ang_vel_err": 0.07457131391380266
+      }
+    },
+    {
+      "mean_seat_support_n": 410.2488098144531,
+      "mean_pelvis_speed_m_s": 0.007219475694000721,
+      "pelvis_height_span_m": 0.00019156932830810547,
+      "success": true,
+      "episode": 198,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012263250629804288,
+        "root_rot_err": 0.011947354378058897,
+        "body_pos_err": 0.006646182104858041,
+        "body_rot_err": 0.02189842302199693,
+        "dof_vel_err": 0.1623900452552483,
+        "root_vel_err": 0.02630594878168831,
+        "root_ang_vel_err": 0.07512965955232319
+      }
+    },
+    {
+      "mean_seat_support_n": 410.89447021484375,
+      "mean_pelvis_speed_m_s": 0.007315784692764282,
+      "pelvis_height_span_m": 0.00018480420112609863,
+      "success": true,
+      "episode": 199,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012280029163025973,
+        "root_rot_err": 0.011970539539181,
+        "body_pos_err": 0.006631062741865192,
+        "body_rot_err": 0.021839819456401625,
+        "dof_vel_err": 0.1624194920411584,
+        "root_vel_err": 0.02631761874371802,
+        "root_ang_vel_err": 0.07485384690134149
+      }
+    },
+    {
+      "mean_seat_support_n": 410.3561096191406,
+      "mean_pelvis_speed_m_s": 0.0071561625227332115,
+      "pelvis_height_span_m": 0.0001919865608215332,
+      "success": true,
+      "episode": 200,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012264618399547554,
+        "root_rot_err": 0.01197808109528837,
+        "body_pos_err": 0.006649938243174413,
+        "body_rot_err": 0.021911912494235568,
+        "dof_vel_err": 0.16236209311680486,
+        "root_vel_err": 0.026301130216721206,
+        "root_ang_vel_err": 0.07519632752178705
+      }
+    },
+    {
+      "mean_seat_support_n": 410.6223449707031,
+      "mean_pelvis_speed_m_s": 0.007257578428834677,
+      "pelvis_height_span_m": 0.00018346309661865234,
+      "success": true,
+      "episode": 201,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012278623748243902,
+        "root_rot_err": 0.01197800998799285,
+        "body_pos_err": 0.006725744894373486,
+        "body_rot_err": 0.021987862057156034,
+        "dof_vel_err": 0.16225250422605994,
+        "root_vel_err": 0.02617825402153863,
+        "root_ang_vel_err": 0.07490786056072392
+      }
+    },
+    {
+      "mean_seat_support_n": 409.22637939453125,
+      "mean_pelvis_speed_m_s": 0.007433297112584114,
+      "pelvis_height_span_m": 0.00017216801643371582,
+      "success": true,
+      "episode": 202,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01224775621068408,
+        "root_rot_err": 0.011936413614373458,
+        "body_pos_err": 0.006721754520260102,
+        "body_rot_err": 0.02202046963206509,
+        "dof_vel_err": 0.162156701785082,
+        "root_vel_err": 0.026169327964559633,
+        "root_ang_vel_err": 0.07531819148370397
+      }
+    },
+    {
+      "mean_seat_support_n": 410.04437255859375,
+      "mean_pelvis_speed_m_s": 0.007380605675280094,
+      "pelvis_height_span_m": 0.00018107891082763672,
+      "success": true,
+      "episode": 203,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012275495027240953,
+        "root_rot_err": 0.012010111446269074,
+        "body_pos_err": 0.006727473777637147,
+        "body_rot_err": 0.022008881931416473,
+        "dof_vel_err": 0.16226824264080203,
+        "root_vel_err": 0.026201752891317445,
+        "root_ang_vel_err": 0.07497667569166039
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5750732421875,
+      "mean_pelvis_speed_m_s": 0.007197340950369835,
+      "pelvis_height_span_m": 0.00019180774688720703,
+      "success": true,
+      "episode": 204,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012274622220044945,
+        "root_rot_err": 0.011998805386281152,
+        "body_pos_err": 0.006728161148160522,
+        "body_rot_err": 0.02199021835773312,
+        "dof_vel_err": 0.16223839430781137,
+        "root_vel_err": 0.026177975169399327,
+        "root_ang_vel_err": 0.07494135070265386
+      }
+    },
+    {
+      "mean_seat_support_n": 409.7760925292969,
+      "mean_pelvis_speed_m_s": 0.00751001900061965,
+      "pelvis_height_span_m": 0.00017642974853515625,
+      "success": true,
+      "episode": 205,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012252461840534768,
+        "root_rot_err": 0.011928131705836245,
+        "body_pos_err": 0.006729866328992341,
+        "body_rot_err": 0.02202427735802723,
+        "dof_vel_err": 0.16212271528634412,
+        "root_vel_err": 0.02618316181919031,
+        "root_ang_vel_err": 0.0748753575553671
+      }
+    },
+    {
+      "mean_seat_support_n": 410.7231140136719,
+      "mean_pelvis_speed_m_s": 0.0072068944573402405,
+      "pelvis_height_span_m": 0.00020393729209899902,
+      "success": true,
+      "episode": 206,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012276107107686717,
+        "root_rot_err": 0.012013468826026247,
+        "body_pos_err": 0.006688472820304291,
+        "body_rot_err": 0.021930640203910962,
+        "dof_vel_err": 0.1622864684166267,
+        "root_vel_err": 0.026307884015535053,
+        "root_ang_vel_err": 0.0748620116919802
+      }
+    },
+    {
+      "mean_seat_support_n": 410.10076904296875,
+      "mean_pelvis_speed_m_s": 0.007427823264151812,
+      "pelvis_height_span_m": 0.00018209218978881836,
+      "success": true,
+      "episode": 207,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012251823269135771,
+        "root_rot_err": 0.011951785338552375,
+        "body_pos_err": 0.00672102253339444,
+        "body_rot_err": 0.02197479922869052,
+        "dof_vel_err": 0.16232461538928294,
+        "root_vel_err": 0.026213079865215816,
+        "root_ang_vel_err": 0.07490741439730103
+      }
+    },
+    {
+      "mean_seat_support_n": 409.35980224609375,
+      "mean_pelvis_speed_m_s": 0.00737782521173358,
+      "pelvis_height_span_m": 0.0001646876335144043,
+      "success": true,
+      "episode": 208,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012181514884993347,
+        "root_rot_err": 0.011815559097200806,
+        "body_pos_err": 0.006642206370481971,
+        "body_rot_err": 0.021863551167716756,
+        "dof_vel_err": 0.1624812075966283,
+        "root_vel_err": 0.026201044606883623,
+        "root_ang_vel_err": 0.07509259452596742
+      }
+    },
+    {
+      "mean_seat_support_n": 409.9261169433594,
+      "mean_pelvis_speed_m_s": 0.007379251532256603,
+      "pelvis_height_span_m": 0.00017657876014709473,
+      "success": true,
+      "episode": 209,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01219124682465492,
+        "root_rot_err": 0.01187737782796224,
+        "body_pos_err": 0.006639216378418326,
+        "body_rot_err": 0.021829723614698263,
+        "dof_vel_err": 0.16241214149876645,
+        "root_vel_err": 0.02621987828037195,
+        "root_ang_vel_err": 0.07473382336354395
+      }
+    },
+    {
+      "mean_seat_support_n": 410.1139831542969,
+      "mean_pelvis_speed_m_s": 0.007236157078295946,
+      "pelvis_height_span_m": 0.00018280744552612305,
+      "success": true,
+      "episode": 210,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012268869500411185,
+        "root_rot_err": 0.011978003016689368,
+        "body_pos_err": 0.0066324444542154234,
+        "body_rot_err": 0.02186798770525302,
+        "dof_vel_err": 0.16270175733064351,
+        "root_vel_err": 0.026280500735455785,
+        "root_ang_vel_err": 0.07528552674410637
+      }
+    },
+    {
+      "mean_seat_support_n": 410.23651123046875,
+      "mean_pelvis_speed_m_s": 0.0074121770448982716,
+      "pelvis_height_span_m": 0.0001838207244873047,
+      "success": true,
+      "episode": 211,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012208866097076594,
+        "root_rot_err": 0.011887017746417844,
+        "body_pos_err": 0.006645112009773477,
+        "body_rot_err": 0.021846863261440343,
+        "dof_vel_err": 0.16246814616242347,
+        "root_vel_err": 0.026253739295647158,
+        "root_ang_vel_err": 0.07484749464960823
+      }
+    },
+    {
+      "mean_seat_support_n": 409.9349670410156,
+      "mean_pelvis_speed_m_s": 0.007326043676584959,
+      "pelvis_height_span_m": 0.0001869797706604004,
+      "success": true,
+      "episode": 212,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012213868704455637,
+        "root_rot_err": 0.011834628400746842,
+        "body_pos_err": 0.006647416025574444,
+        "body_rot_err": 0.02187091146993358,
+        "dof_vel_err": 0.1623747083875868,
+        "root_vel_err": 0.026233215778194673,
+        "root_ang_vel_err": 0.07464350873266744
+      }
+    },
+    {
+      "mean_seat_support_n": 411.1183776855469,
+      "mean_pelvis_speed_m_s": 0.00726720504462719,
+      "pelvis_height_span_m": 0.00018423795700073242,
+      "success": true,
+      "episode": 213,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012264432962874921,
+        "root_rot_err": 0.011968678201151174,
+        "body_pos_err": 0.006629681726645308,
+        "body_rot_err": 0.02182256548028243,
+        "dof_vel_err": 0.16231710868969298,
+        "root_vel_err": 0.026271792183145445,
+        "root_ang_vel_err": 0.07493219877544202
+      }
+    },
+    {
+      "mean_seat_support_n": 410.38873291015625,
+      "mean_pelvis_speed_m_s": 0.00734074879437685,
+      "pelvis_height_span_m": 0.00018656253814697266,
+      "success": true,
+      "episode": 214,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012267153165493792,
+        "root_rot_err": 0.011962741439105475,
+        "body_pos_err": 0.00663754953975566,
+        "body_rot_err": 0.02187892010337428,
+        "dof_vel_err": 0.16247822945578055,
+        "root_vel_err": 0.026303581327025653,
+        "root_ang_vel_err": 0.0748315331531547
+      }
+    },
+    {
+      "mean_seat_support_n": 409.4362487792969,
+      "mean_pelvis_speed_m_s": 0.0073468671180307865,
+      "pelvis_height_span_m": 0.00017005205154418945,
+      "success": true,
+      "episode": 215,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012266425361410219,
+        "root_rot_err": 0.011953724755181206,
+        "body_pos_err": 0.00672467967920136,
+        "body_rot_err": 0.021998387331153915,
+        "dof_vel_err": 0.16214126453065036,
+        "root_vel_err": 0.0262062730844955,
+        "root_ang_vel_err": 0.07511807603445667
+      }
+    },
+    {
+      "mean_seat_support_n": 410.6085510253906,
+      "mean_pelvis_speed_m_s": 0.007272002287209034,
+      "pelvis_height_span_m": 0.00018665194511413574,
+      "success": true,
+      "episode": 216,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012208976243671617,
+        "root_rot_err": 0.01191206285130908,
+        "body_pos_err": 0.006660892949466817,
+        "body_rot_err": 0.021875388441030045,
+        "dof_vel_err": 0.16225126612256144,
+        "root_vel_err": 0.026261307342707763,
+        "root_ang_vel_err": 0.07483079698350695
+      }
+    },
+    {
+      "mean_seat_support_n": 410.2720031738281,
+      "mean_pelvis_speed_m_s": 0.007239858154207468,
+      "pelvis_height_span_m": 0.00018391013145446777,
+      "success": true,
+      "episode": 217,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012263463951690852,
+        "root_rot_err": 0.011959333865963227,
+        "body_pos_err": 0.006643506518581458,
+        "body_rot_err": 0.021867312883075914,
+        "dof_vel_err": 0.16226800840500502,
+        "root_vel_err": 0.02629038046675119,
+        "root_ang_vel_err": 0.07532216791521039
+      }
+    },
+    {
+      "mean_seat_support_n": 410.7663269042969,
+      "mean_pelvis_speed_m_s": 0.0071801538579165936,
+      "pelvis_height_span_m": 0.00019595026969909668,
+      "success": true,
+      "episode": 218,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012269232008192275,
+        "root_rot_err": 0.012015564399853088,
+        "body_pos_err": 0.006724728478325738,
+        "body_rot_err": 0.021984045965629712,
+        "dof_vel_err": 0.16231185511538856,
+        "root_vel_err": 0.026190534669753403,
+        "root_ang_vel_err": 0.07497311196132013
+      }
+    },
+    {
+      "mean_seat_support_n": 409.4721374511719,
+      "mean_pelvis_speed_m_s": 0.007152028381824493,
+      "pelvis_height_span_m": 0.00017583370208740234,
+      "success": true,
+      "episode": 219,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01227290309660616,
+        "root_rot_err": 0.011960029602050781,
+        "body_pos_err": 0.006652074250561452,
+        "body_rot_err": 0.021918565906279268,
+        "dof_vel_err": 0.16237469723350123,
+        "root_vel_err": 0.026342707070690845,
+        "root_ang_vel_err": 0.07546031126501965
+      }
+    },
+    {
+      "mean_seat_support_n": 410.4097900390625,
+      "mean_pelvis_speed_m_s": 0.00714207673445344,
+      "pelvis_height_span_m": 0.00018742680549621582,
+      "success": true,
+      "episode": 220,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012259334151507819,
+        "root_rot_err": 0.011934001543368513,
+        "body_pos_err": 0.0067320943575853495,
+        "body_rot_err": 0.022029450065211245,
+        "dof_vel_err": 0.16239062526769804,
+        "root_vel_err": 0.026184268862183332,
+        "root_ang_vel_err": 0.0750095356277555
+      }
+    },
+    {
+      "mean_seat_support_n": 410.18109130859375,
+      "mean_pelvis_speed_m_s": 0.007251929957419634,
+      "pelvis_height_span_m": 0.00017943978309631348,
+      "success": true,
+      "episode": 221,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012263374719006277,
+        "root_rot_err": 0.011936136156494855,
+        "body_pos_err": 0.006722524849294919,
+        "body_rot_err": 0.02198940132096497,
+        "dof_vel_err": 0.16221637614289222,
+        "root_vel_err": 0.026161902132090072,
+        "root_ang_vel_err": 0.07519107952452543
+      }
+    },
+    {
+      "mean_seat_support_n": 409.43829345703125,
+      "mean_pelvis_speed_m_s": 0.0075621712021529675,
+      "pelvis_height_span_m": 0.00017565488815307617,
+      "success": true,
+      "episode": 222,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012253511718839233,
+        "root_rot_err": 0.011904699760570861,
+        "body_pos_err": 0.00671918977770889,
+        "body_rot_err": 0.022003794274134944,
+        "dof_vel_err": 0.1624165808248241,
+        "root_vel_err": 0.026285213336609957,
+        "root_ang_vel_err": 0.07458211106863635
+      }
+    },
+    {
+      "mean_seat_support_n": 410.2599792480469,
+      "mean_pelvis_speed_m_s": 0.007455162238329649,
+      "pelvis_height_span_m": 0.00018465518951416016,
+      "success": true,
+      "episode": 223,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012277721661573265,
+        "root_rot_err": 0.012021220915498789,
+        "body_pos_err": 0.006691646157649525,
+        "body_rot_err": 0.021938008871691967,
+        "dof_vel_err": 0.16232597618772274,
+        "root_vel_err": 0.02633455064561632,
+        "root_ang_vel_err": 0.0752319648251896
+      }
+    },
+    {
+      "mean_seat_support_n": 409.78009033203125,
+      "mean_pelvis_speed_m_s": 0.007159981410950422,
+      "pelvis_height_span_m": 0.0001806318759918213,
+      "success": true,
+      "episode": 224,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012206046901948271,
+        "root_rot_err": 0.011871008845100625,
+        "body_pos_err": 0.006693846998158951,
+        "body_rot_err": 0.021933526323552718,
+        "dof_vel_err": 0.16254352547271908,
+        "root_vel_err": 0.026055943896198832,
+        "root_ang_vel_err": 0.07538313056990417
+      }
+    },
+    {
+      "mean_seat_support_n": 410.15753173828125,
+      "mean_pelvis_speed_m_s": 0.0072585963644087315,
+      "pelvis_height_span_m": 0.00016936659812927246,
+      "success": true,
+      "episode": 225,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012173266438712851,
+        "root_rot_err": 0.011771847630104823,
+        "body_pos_err": 0.006634464040834304,
+        "body_rot_err": 0.02183084041751616,
+        "dof_vel_err": 0.16287163405390512,
+        "root_vel_err": 0.026301991869831644,
+        "root_ang_vel_err": 0.07440207297341865
+      }
+    },
+    {
+      "mean_seat_support_n": 409.9870910644531,
+      "mean_pelvis_speed_m_s": 0.0067858402617275715,
+      "pelvis_height_span_m": 0.0001888871192932129,
+      "success": true,
+      "episode": 226,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012198827420061792,
+        "root_rot_err": 0.011820105781332094,
+        "body_pos_err": 0.006637070611206412,
+        "body_rot_err": 0.021851867263080083,
+        "dof_vel_err": 0.1624760209468373,
+        "root_vel_err": 0.02623321298967328,
+        "root_ang_vel_err": 0.07454032228704084
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5165100097656,
+      "mean_pelvis_speed_m_s": 0.007156779989600182,
+      "pelvis_height_span_m": 0.00019505620002746582,
+      "success": true,
+      "episode": 227,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01219350552698325,
+        "root_rot_err": 0.011880429864626878,
+        "body_pos_err": 0.006654980586983307,
+        "body_rot_err": 0.021876718565734508,
+        "dof_vel_err": 0.1622531511630231,
+        "root_vel_err": 0.026245635852479098,
+        "root_ang_vel_err": 0.07463897459688243
+      }
+    },
+    {
+      "mean_seat_support_n": 409.92462158203125,
+      "mean_pelvis_speed_m_s": 0.007170603610575199,
+      "pelvis_height_span_m": 0.00018420815467834473,
+      "success": true,
+      "episode": 228,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01223648082443148,
+        "root_rot_err": 0.01190833738672803,
+        "body_pos_err": 0.006710032970584624,
+        "body_rot_err": 0.021987199783325195,
+        "dof_vel_err": 0.16231597097296463,
+        "root_vel_err": 0.026114065047593144,
+        "root_ang_vel_err": 0.07522632643493296
+      }
+    },
+    {
+      "mean_seat_support_n": 410.0983581542969,
+      "mean_pelvis_speed_m_s": 0.007214772514998913,
+      "pelvis_height_span_m": 0.000186234712600708,
+      "success": true,
+      "episode": 229,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012207322650485568,
+        "root_rot_err": 0.011887937958477533,
+        "body_pos_err": 0.006665790987293622,
+        "body_rot_err": 0.02189411196792335,
+        "dof_vel_err": 0.16264898735180236,
+        "root_vel_err": 0.026204664107651737,
+        "root_ang_vel_err": 0.0748462732772381
+      }
+    },
+    {
+      "mean_seat_support_n": 410.12518310546875,
+      "mean_pelvis_speed_m_s": 0.007438128814101219,
+      "pelvis_height_span_m": 0.0001768171787261963,
+      "success": true,
+      "episode": 230,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012163224973176656,
+        "root_rot_err": 0.011745653654399672,
+        "body_pos_err": 0.006638674011007387,
+        "body_rot_err": 0.021823556799637645,
+        "dof_vel_err": 0.16253605223538584,
+        "root_vel_err": 0.026309434433429563,
+        "root_ang_vel_err": 0.07447397220901579
+      }
+    },
+    {
+      "mean_seat_support_n": 410.12939453125,
+      "mean_pelvis_speed_m_s": 0.007255925796926022,
+      "pelvis_height_span_m": 0.0001843571662902832,
+      "success": true,
+      "episode": 231,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012237583684642412,
+        "root_rot_err": 0.011929233171786482,
+        "body_pos_err": 0.006629630138999538,
+        "body_rot_err": 0.021867795297276903,
+        "dof_vel_err": 0.16238544977199265,
+        "root_vel_err": 0.0262614913851197,
+        "root_ang_vel_err": 0.07497259887338381
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5285949707031,
+      "mean_pelvis_speed_m_s": 0.007195876445621252,
+      "pelvis_height_span_m": 0.00019407272338867188,
+      "success": true,
+      "episode": 232,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012243163515949807,
+        "root_rot_err": 0.011958645101179156,
+        "body_pos_err": 0.006637856974239238,
+        "body_rot_err": 0.021902471955059566,
+        "dof_vel_err": 0.16241633543494152,
+        "root_vel_err": 0.026262054666441086,
+        "root_ang_vel_err": 0.07519981317352831
+      }
+    },
+    {
+      "mean_seat_support_n": 410.1371765136719,
+      "mean_pelvis_speed_m_s": 0.00721169775351882,
+      "pelvis_height_span_m": 0.0001844167709350586,
+      "success": true,
+      "episode": 233,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012280168589095624,
+        "root_rot_err": 0.011954237843117518,
+        "body_pos_err": 0.006636206169574581,
+        "body_rot_err": 0.021844129116214507,
+        "dof_vel_err": 0.16236330891213221,
+        "root_vel_err": 0.0262898171854298,
+        "root_ang_vel_err": 0.07492508804588988
+      }
+    },
+    {
+      "mean_seat_support_n": 410.34686279296875,
+      "mean_pelvis_speed_m_s": 0.007282105274498463,
+      "pelvis_height_span_m": 0.00019299983978271484,
+      "success": true,
+      "episode": 234,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012271856006823088,
+        "root_rot_err": 0.011954682612279702,
+        "body_pos_err": 0.006636317013299953,
+        "body_rot_err": 0.02188909262941595,
+        "dof_vel_err": 0.16261377390365153,
+        "root_vel_err": 0.026297095226265534,
+        "root_ang_vel_err": 0.07478305749725878
+      }
+    },
+    {
+      "mean_seat_support_n": 410.44775390625,
+      "mean_pelvis_speed_m_s": 0.007178714498877525,
+      "pelvis_height_span_m": 0.00019174814224243164,
+      "success": true,
+      "episode": 235,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012280796006409049,
+        "root_rot_err": 0.012005729284899973,
+        "body_pos_err": 0.006722096114130745,
+        "body_rot_err": 0.021998599258779783,
+        "dof_vel_err": 0.16241392615245798,
+        "root_vel_err": 0.026173095256961577,
+        "root_ang_vel_err": 0.07485318323324995
+      }
+    },
+    {
+      "mean_seat_support_n": 410.1352233886719,
+      "mean_pelvis_speed_m_s": 0.007223120424896479,
+      "pelvis_height_span_m": 0.0001856982707977295,
+      "success": true,
+      "episode": 236,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012277533436379237,
+        "root_rot_err": 0.011985349376299227,
+        "body_pos_err": 0.006645879550286901,
+        "body_rot_err": 0.021891398736607958,
+        "dof_vel_err": 0.1624091745120043,
+        "root_vel_err": 0.026302633229752032,
+        "root_ang_vel_err": 0.07528453960753324
+      }
+    },
+    {
+      "mean_seat_support_n": 410.3196716308594,
+      "mean_pelvis_speed_m_s": 0.007279925048351288,
+      "pelvis_height_span_m": 0.00019046664237976074,
+      "success": true,
+      "episode": 237,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012246762102807474,
+        "root_rot_err": 0.011949388604415091,
+        "body_pos_err": 0.006739739088984261,
+        "body_rot_err": 0.022025804073489898,
+        "dof_vel_err": 0.16231437593872783,
+        "root_vel_err": 0.026149295226872316,
+        "root_ang_vel_err": 0.07516410894561232
+      }
+    },
+    {
+      "mean_seat_support_n": 409.74591064453125,
+      "mean_pelvis_speed_m_s": 0.007368884049355984,
+      "pelvis_height_span_m": 0.00018146634101867676,
+      "success": true,
+      "episode": 238,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012257627576415301,
+        "root_rot_err": 0.011918872420550787,
+        "body_pos_err": 0.006732064380980374,
+        "body_rot_err": 0.022022959781669037,
+        "dof_vel_err": 0.1624414767438208,
+        "root_vel_err": 0.026139211933515226,
+        "root_ang_vel_err": 0.07529108147872121
+      }
+    },
+    {
+      "mean_seat_support_n": 410.0153503417969,
+      "mean_pelvis_speed_m_s": 0.0071832044050097466,
+      "pelvis_height_span_m": 0.00018358230590820312,
+      "success": true,
+      "episode": 239,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012237069202445404,
+        "root_rot_err": 0.011952814302946391,
+        "body_pos_err": 0.006695919566684299,
+        "body_rot_err": 0.02193658951430293,
+        "dof_vel_err": 0.16235221059698807,
+        "root_vel_err": 0.02631275835093002,
+        "root_ang_vel_err": 0.07534348894978127
+      }
+    },
+    {
+      "mean_seat_support_n": 410.5171813964844,
+      "mean_pelvis_speed_m_s": 0.007292145397514105,
+      "pelvis_height_span_m": 0.00018399953842163086,
+      "success": true,
+      "episode": 240,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012123905427274649,
+        "root_rot_err": 0.011823739224707175,
+        "body_pos_err": 0.006642906986481962,
+        "body_rot_err": 0.021848873785364698,
+        "dof_vel_err": 0.1625504410057737,
+        "root_vel_err": 0.026233793002123026,
+        "root_ang_vel_err": 0.07495920281661184
+      }
+    },
+    {
+      "mean_seat_support_n": 409.7489013671875,
+      "mean_pelvis_speed_m_s": 0.00705738365650177,
+      "pelvis_height_span_m": 0.00018870830535888672,
+      "success": true,
+      "episode": 241,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012237720322190669,
+        "root_rot_err": 0.011929796453107867,
+        "body_pos_err": 0.006711610576562714,
+        "body_rot_err": 0.02200785157276176,
+        "dof_vel_err": 0.16243412620142886,
+        "root_vel_err": 0.026153263292814557,
+        "root_ang_vel_err": 0.07523888593528703
+      }
+    },
+    {
+      "mean_seat_support_n": 409.55078125,
+      "mean_pelvis_speed_m_s": 0.0071295700035989285,
+      "pelvis_height_span_m": 0.00017943978309631348,
+      "success": true,
+      "episode": 242,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012202782937657763,
+        "root_rot_err": 0.011804273951123332,
+        "body_pos_err": 0.006636272396957665,
+        "body_rot_err": 0.02183331523025245,
+        "dof_vel_err": 0.1626098476655302,
+        "root_vel_err": 0.02624164268984432,
+        "root_ang_vel_err": 0.07441884871811895
+      }
+    },
+    {
+      "mean_seat_support_n": 410.0952453613281,
+      "mean_pelvis_speed_m_s": 0.0069365790113806725,
+      "pelvis_height_span_m": 0.00018337368965148926,
+      "success": true,
+      "episode": 243,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012265287644681875,
+        "root_rot_err": 0.01195166403787178,
+        "body_pos_err": 0.006647189458211263,
+        "body_rot_err": 0.021894690586112396,
+        "dof_vel_err": 0.16229593823527733,
+        "root_vel_err": 0.026297231863813792,
+        "root_ang_vel_err": 0.07519181569417317
+      }
+    },
+    {
+      "mean_seat_support_n": 409.5249328613281,
+      "mean_pelvis_speed_m_s": 0.007508351467549801,
+      "pelvis_height_span_m": 0.00016951560974121094,
+      "success": true,
+      "episode": 244,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012196790405184205,
+        "root_rot_err": 0.011823117384436534,
+        "body_pos_err": 0.006642209159003364,
+        "body_rot_err": 0.021871287920321638,
+        "dof_vel_err": 0.16276500099583677,
+        "root_vel_err": 0.0262143207572357,
+        "root_ang_vel_err": 0.07502904412342094
+      }
+    },
+    {
+      "mean_seat_support_n": 410.2797546386719,
+      "mean_pelvis_speed_m_s": 0.007212923839688301,
+      "pelvis_height_span_m": 0.000187605619430542,
+      "success": true,
+      "episode": 245,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012255445558425278,
+        "root_rot_err": 0.011977784117760017,
+        "body_pos_err": 0.0066470151756242,
+        "body_rot_err": 0.02188924320957117,
+        "dof_vel_err": 0.16235370524445472,
+        "root_vel_err": 0.026285706904896518,
+        "root_ang_vel_err": 0.07517246335570575
+      }
+    },
+    {
+      "mean_seat_support_n": 409.6976013183594,
+      "mean_pelvis_speed_m_s": 0.00726982019841671,
+      "pelvis_height_span_m": 0.00017887353897094727,
+      "success": true,
+      "episode": 246,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012198594578525476,
+        "root_rot_err": 0.01183117481700161,
+        "body_pos_err": 0.0066390330331367355,
+        "body_rot_err": 0.021824273449635646,
+        "dof_vel_err": 0.1623064565379717,
+        "root_vel_err": 0.026263105939006246,
+        "root_ang_vel_err": 0.0745136863306949
+      }
+    },
+    {
+      "mean_seat_support_n": 410.1731262207031,
+      "mean_pelvis_speed_m_s": 0.0071904598735272884,
+      "pelvis_height_span_m": 0.00018998980522155762,
+      "success": true,
+      "episode": 247,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012241702330739875,
+        "root_rot_err": 0.011946498301991244,
+        "body_pos_err": 0.006641488326223273,
+        "body_rot_err": 0.021901504338136195,
+        "dof_vel_err": 0.16237336989731815,
+        "root_vel_err": 0.026277740099276716,
+        "root_ang_vel_err": 0.07517390223274455
+      }
+    },
+    {
+      "mean_seat_support_n": 409.82965087890625,
+      "mean_pelvis_speed_m_s": 0.007211595308035612,
+      "pelvis_height_span_m": 0.00017890334129333496,
+      "success": true,
+      "episode": 248,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.01225596701192577,
+        "root_rot_err": 0.011947665298194216,
+        "body_pos_err": 0.006681956045808848,
+        "body_rot_err": 0.021900008296408847,
+        "dof_vel_err": 0.16213808561626233,
+        "root_vel_err": 0.026307189673708195,
+        "root_ang_vel_err": 0.07489471547087731
+      }
+    },
+    {
+      "mean_seat_support_n": 409.83380126953125,
+      "mean_pelvis_speed_m_s": 0.0073918248526751995,
+      "pelvis_height_span_m": 0.00018024444580078125,
+      "success": true,
+      "episode": 249,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012184961497435096,
+        "root_rot_err": 0.0118005415152388,
+        "body_pos_err": 0.006639666027492947,
+        "body_rot_err": 0.021847584094220433,
+        "dof_vel_err": 0.16261454353555602,
+        "root_vel_err": 0.026273219906098662,
+        "root_ang_vel_err": 0.07463503162763273
+      }
+    },
+    {
+      "mean_seat_support_n": 410.00482177734375,
+      "mean_pelvis_speed_m_s": 0.007165334187448025,
+      "pelvis_height_span_m": 0.00018525123596191406,
+      "success": true,
+      "episode": 250,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012294841788665594,
+        "root_rot_err": 0.011954994926675719,
+        "body_pos_err": 0.006631262818275139,
+        "body_rot_err": 0.021873440658837034,
+        "dof_vel_err": 0.1627187673111408,
+        "root_vel_err": 0.02632169835051598,
+        "root_ang_vel_err": 0.07497084768194902
+      }
+    },
+    {
+      "mean_seat_support_n": 409.5195617675781,
+      "mean_pelvis_speed_m_s": 0.007260093931108713,
+      "pelvis_height_span_m": 0.0001742839813232422,
+      "success": true,
+      "episode": 251,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012275634453310603,
+        "root_rot_err": 0.011891618806716294,
+        "body_pos_err": 0.00672756022180033,
+        "body_rot_err": 0.022018818827400432,
+        "dof_vel_err": 0.16240392093769987,
+        "root_vel_err": 0.026165641539278087,
+        "root_ang_vel_err": 0.07532446565683822
+      }
+    },
+    {
+      "mean_seat_support_n": 409.9350280761719,
+      "mean_pelvis_speed_m_s": 0.007327688857913017,
+      "pelvis_height_span_m": 0.00018319487571716309,
+      "success": true,
+      "episode": 252,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012247183169537818,
+        "root_rot_err": 0.01194606608117533,
+        "body_pos_err": 0.006733621770178365,
+        "body_rot_err": 0.02200789479484335,
+        "dof_vel_err": 0.16218927171495226,
+        "root_vel_err": 0.026173895562601367,
+        "root_ang_vel_err": 0.07513753433673702
+      }
+    },
+    {
+      "mean_seat_support_n": 410.4853210449219,
+      "mean_pelvis_speed_m_s": 0.007156936917454004,
+      "pelvis_height_span_m": 0.00019249320030212402,
+      "success": true,
+      "episode": 253,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012272073511491743,
+        "root_rot_err": 0.011984673159861426,
+        "body_pos_err": 0.006724547921565541,
+        "body_rot_err": 0.021979442116809866,
+        "dof_vel_err": 0.1621868735865543,
+        "root_vel_err": 0.02616968489529794,
+        "root_ang_vel_err": 0.07483865503679242
+      }
+    },
+    {
+      "mean_seat_support_n": 410.3879699707031,
+      "mean_pelvis_speed_m_s": 0.007179862353950739,
+      "pelvis_height_span_m": 0.00018346309661865234,
+      "success": true,
+      "episode": 254,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012275251031619066,
+        "root_rot_err": 0.011932088617692915,
+        "body_pos_err": 0.006686308230572974,
+        "body_rot_err": 0.02194005843491582,
+        "dof_vel_err": 0.16261628357290525,
+        "root_vel_err": 0.02631935878106725,
+        "root_ang_vel_err": 0.07493922027230959
+      }
+    },
+    {
+      "mean_seat_support_n": 410.19354248046875,
+      "mean_pelvis_speed_m_s": 0.0072547029703855515,
+      "pelvis_height_span_m": 0.0001881122589111328,
+      "success": true,
+      "episode": 255,
+      "steps": 171,
+      "completed": true,
+      "termination": "SUCC",
+      "tracking": {
+        "root_pos_err": 0.012261044909382424,
+        "root_rot_err": 0.011932950270803351,
+        "body_pos_err": 0.006723280538592422,
+        "body_rot_err": 0.022000191504495184,
+        "dof_vel_err": 0.16226131595366183,
+        "root_vel_err": 0.02613558127866154,
+        "root_ang_vel_err": 0.07522990131935878
+      }
+    }
+  ]
+}

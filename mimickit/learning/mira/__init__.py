@@ -34,17 +34,29 @@ from learning.mira.monotone import (
 )
 from learning.mira.muon import HybridMuonAdam, MuonOptimizer, build_ln_gelu_mlp
 from learning.mira.return_sampler import PhaseReturnSampler
+from learning.mira.scene_objects import (
+    BallObjectAdapter,
+    BoxCarryObjectAdapter,
+    NullSceneObjectAdapter,
+    SceneObjectAdapter,
+    build_scene_object_adapter,
+    env_has_scene_geometry,
+)
 from learning.mira.world_model import (
     CircularTrajectoryBuffer,
     DynamicsModel,
     RunningNorm,
     compute_gae_returns,
+    compute_gaussian_tracking_reward,
+    compute_gaussian_tracking_reward_from_metrics,
     compute_soft_termination,
     prefetch_reference_horizon,
 )
 
 __all__ = [
     "ADDPairErrorMetrics",
+    "BallObjectAdapter",
+    "BoxCarryObjectAdapter",
     "CARRY_FEATURE_SLICES",
     "CARRY_GROUPS",
     "CARRY_VELOCITY_FEATURE_SLICES",
@@ -61,17 +73,23 @@ __all__ = [
     "MONOTONE_SCHEMA_VERSION",
     "MixedELU",
     "MuonOptimizer",
+    "NullSceneObjectAdapter",
     "PhaseReturnSampler",
     "PhysicalErrorNormalizer",
     "PositiveDiagonalRescaling",
     "PositiveWeight",
     "RunningNorm",
+    "SceneObjectAdapter",
     "aggregate_error_metrics",
     "aggregate_physical_groups",
     "build_ln_gelu_mlp",
+    "build_scene_object_adapter",
     "calc_heading_quat_inv_diff",
     "compute_gae_returns",
+    "compute_gaussian_tracking_reward",
+    "compute_gaussian_tracking_reward_from_metrics",
     "compute_soft_termination",
+    "env_has_scene_geometry",
     "physical_feature_slices",
     "positive_diagonal_linear",
     "prefetch_reference_horizon",

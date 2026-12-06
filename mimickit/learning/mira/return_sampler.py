@@ -13,8 +13,9 @@ class PhaseReturnSampler:
     """Adaptive phase-bin reset sampler ported from SuperMimic's ReturnSampler.
 
     Tracks discounted return V[b] per normalized motion-phase bin and shifts
-    training reset probability toward low-return hard bins (e.g. takeoff,
-    mid-air inversion, landing) while retaining uniform exploration and memory.
+    training reset probability toward low-return hard bins while preserving
+    task-defined reset constraints (such as fixed-start soccer or hybrid
+    start0/pregrasp resets in CarryEnv).
     """
 
     def __init__(
@@ -57,6 +58,9 @@ class PhaseReturnSampler:
         """Hook adaptive sampling onto ``env._sample_motion_times`` in TRAIN mode."""
         if not (hasattr(env, "_sample_motion_times") and hasattr(env, "_motion_lib")):
             return
+        # Environments with bounded pre-impact windows (Soccer) keep their native sampler.
+        if hasattr(env, "_impact_time"):
+            return
         orig_sample = env._sample_motion_times
 
         def _sampled_motion_times(n):
@@ -64,6 +68,21 @@ class PhaseReturnSampler:
                 motion_ids = env._motion_lib.sample_motions(n)
                 motion_lens = env._motion_lib.get_motion_length(motion_ids)
                 motion_times = self.sample_times(motion_lens)
+                # Respect hybrid start0 / pregrasp reset proportions (e.g. CarryEnv)
+                start0_prob = float(getattr(env, "_start0_prob", 0.0))
+                focus_prob = float(getattr(env, "_focus_reset_prob", 0.0))
+                if start0_prob > 0.0 or focus_prob > 0.0:
+                    coin = torch.rand_like(motion_times)
+                    if focus_prob > 0.0 and hasattr(env, "_focus_reset_frames"):
+                        f_start, f_end = env._focus_reset_frames
+                        frames = torch.randint(f_start, f_end, motion_times.shape, device=motion_times.device)
+                        motion_times = torch.where(
+                            coin >= 1.0 - focus_prob,
+                            env._reference.time_at(frames),
+                            motion_times,
+                        )
+                    if start0_prob > 0.0:
+                        motion_times = motion_times.masked_fill(coin < start0_prob, 0.0)
                 return motion_ids, motion_times
             return orig_sample(n)
 

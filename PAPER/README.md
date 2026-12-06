@@ -9,7 +9,7 @@ Run the commands below from the repository root.
 
 | Location | Contents |
 | --- | --- |
-| `icra2027_paper.tex`, `mira.pdf` | Main manuscript and compiled paper |
+| `mira_paper.tex`, `mira.pdf` | Main manuscript and compiled paper |
 | `experiments_mira.tex`, `appendix_mira.tex` | Experiment section and supplementary material |
 | `figures/` | Current figures, editable PowerPoint sources, and simulator illustration assets |
 | `generated/` | Measured data exports, provenance, and native LaTeX tables |
@@ -57,8 +57,8 @@ python PAPER/tools/evaluation/plot_mira_phase_ablation.py
 python PAPER/tools/evaluation/plot_mira_sensitivity.py --column --out PAPER/figures/mira_main_sensitivity.pdf
 cd PAPER
 mkdir -p build/latex
-/home/y/.local/bin/tectonic --only-cached --outdir build/latex icra2027_paper.tex
-cp build/latex/icra2027_paper.pdf mira.pdf
+/home/y/.local/bin/tectonic --only-cached --outdir build/latex mira_paper.tex
+cp build/latex/mira_paper.pdf mira.pdf
 ```
 
 Use the Isaac Lab Python environment for simulator capture, benchmark tools,

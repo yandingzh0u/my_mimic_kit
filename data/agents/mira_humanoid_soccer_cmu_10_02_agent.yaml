@@ -17,8 +17,7 @@ normalizer_samples: 100000000
 use_mixed_precision: false
 
 traj_buffer_size: 256
-decimation: 4
-include_root_xy: false
+include_root_xy: "auto"
 spherical_right_mul: true
 wm_lr: 3e-4
 wm_horizon: 8

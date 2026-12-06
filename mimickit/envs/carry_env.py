@@ -31,6 +31,7 @@ class CarryEnv(ADDEnv):
         self._box_goal = self._reference.goal
         self._geometry = CarryGeometry(self._box_size).to(device)
         self.tracks_box_velocity = bool(env_config.get("box_velocity_error", False))
+        self._disc_include_box = bool(env_config.get("disc_include_box", True))
         self.grip_release_aware = bool(env_config.get("grip_release_aware", False))
         if self.grip_release_aware:
             frames = torch.arange(len(self._reference.box), device=device)[:, None]
@@ -180,6 +181,8 @@ class CarryEnv(ADDEnv):
 
     def _compute_policy_disc_obs(self, env_ids):
         human = super()._compute_policy_disc_obs(env_ids)
+        if not getattr(self, "_disc_include_box", True):
+            return human
         box = self._box_pose(env_ids)
         if self.tracks_box_velocity:
             velocity = self._engine.get_root_vel(self._box_id)
@@ -190,6 +193,8 @@ class CarryEnv(ADDEnv):
 
     def _compute_disc_obs_demo(self, motion_ids, motion_times0):
         human = super()._compute_disc_obs_demo(motion_ids, motion_times0)
+        if not getattr(self, "_disc_include_box", True):
+            return human
         state_dim = 10 if self.tracks_box_velocity else 7
         box = self._reference.box[self._reference.frame_at(motion_times0), :state_dim]
         if self.grip_release_aware:

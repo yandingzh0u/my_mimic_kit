@@ -320,14 +320,14 @@ def overview(d, robot_files, robot_names):
     d.text(1424, 154, 200, 30, 'Imitation Reward', 21, INK, True)
     d.math(1423, 188, 201, 34, [('r', True, False), ('t', True, True)], 27)
 
-    for x,w in [(328,295),(776,216),(1202,205)]:
+    for x,w in [(328,295),(762,216),(1148,296)]:
         d.shape(x,331,w,48,('#F5F8FC','#E1EAF4'),'#92A8C3',1.2,11)
     d.icon('gear', 359,355,34,'#466994')
     d.text(384,337,223,35,'Physics simulation',21,INK,True)
-    d.icon('policy', 807,355,33,'#3F6498')
-    d.text(833,337,96,35,'Policy',21,INK,True)
-    d.math(922,338,50,32,[('π',True,False)],24)
-    d.text(1210,337,189,35,'PPO',22,INK,True)
+    d.icon('policy', 793,355,33,'#3F6498')
+    d.text(819,337,96,35,'Policy',21,INK,True)
+    d.math(908,338,50,32,[('π',True,False)],24)
+    d.text(1156,337,280,35,'Differentiable World Model',18.5,INK,True)
 
     # Both observations contribute to the measured error. The ideal zero
     # sample is independent of the normalized error (negative-sample branch).
@@ -340,11 +340,11 @@ def overview(d, robot_files, robot_names):
            CONNECTION,2.05)
     d.line([(1015,194),(1039,194)],CONNECTION,2.05, True)
     d.line([(1375,190),(1411,190)],CONNECTION,2.05,True)
-    d.line([(1545,233),(1545,349),(1540,355),(1407,355)],CONNECTION,2.05,True)
-    d.line([(1202,355),(992,355)],'#785590',2,True,True)
-    d.text(1029,326,137,24,'Update π',16,'#694A80',True)
-    d.line([(776,355),(623,355)],CONNECTION,2.05,True)
-    d.math(653,326,70,24,[('a',True,False),('t',True,True)],20)
+    d.line([(1545,233),(1545,349),(1540,355),(1444,355)],CONNECTION,2.05,True)
+    d.line([(1148,355),(978,355)],'#785590',2,True,True)
+    d.text(994,326,138,24,'Update π',16,'#694A80',True)
+    d.line([(762,355),(623,355)],CONNECTION,2.05,True)
+    d.math(655,326,70,24,[('a',True,False),('t',True,True)],20)
     d.line([(328,355),(148,355),(141,348),(141,310)],CONNECTION,2.05,True)
 
 

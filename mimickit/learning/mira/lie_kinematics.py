@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import math
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
 import anim.kin_char_model as kin_char_model
+from learning.mira.scene_objects import (
+    SceneObjectAdapter,
+    build_scene_object_adapter,
+    env_has_scene_geometry,
+)
 import util.torch_util as torch_util
 
 
@@ -72,39 +77,44 @@ def quat_to_tan_norm_diff(q: torch.Tensor) -> torch.Tensor:
     return torch.stack((tx, ty, tz, nx, ny, nz), dim=-1)
 
 
-def calc_heading_quat_inv_diff(q: torch.Tensor, eps: float = 1e-8) -> torch.Tensor:
-    """Smooth inverse yaw quaternion around +Z from xyzw quaternion."""
+def calc_heading_quat_inv_diff(q: torch.Tensor) -> torch.Tensor:
+    """Smooth, gimbal-safe inverse yaw quaternion around +Z from xyzw quaternion."""
     x, y, z, w = q.unbind(-1)
     fx = 1.0 - 2.0 * (y * y + z * z)
     fy = 2.0 * (x * y + z * w)
-    yaw = torch.atan2(fy, fx + eps * (fx == 0).to(fx.dtype))
-    half = -0.5 * yaw
+    degenerate = (fx * fx + fy * fy) < 1e-10
+    fx_safe = torch.where(degenerate, torch.ones_like(fx), fx)
+    fy_safe = torch.where(degenerate, torch.zeros_like(fy), fy)
+    half = -0.5 * torch.atan2(fy_safe, fx_safe)
     zeros = torch.zeros_like(half)
     return torch.stack((zeros, zeros, torch.sin(half), torch.cos(half)), dim=-1)
 
 
 # ---------------------------------------------------------------------------
-# Lie-GenCoord Kinematic State Representation
+# Lie-GenCoord Kinematic State Representation (+ Optional Dynamic Scene Object)
 # ---------------------------------------------------------------------------
 
 class LieGenCoordRepresentation(nn.Module):
-    """Gimbal-free Lie-group kinematic representation for the humanoid character.
+    """Gimbal-free Lie-group representation for humanoid + coupled rigid-body objects.
 
-    Full state layout (97-D for 15-body / 28-DoF humanoid):
+    Humanoid state layout (97-D for 15-body / 28-DoF humanoid):
         root_pos (3) | root_rot (4) | root_vel (3) | root_ang_vel (3)
         | joint_rot ((J-1)*4) | dof_vel (D)
+    Followed by ``scene_object.state_dim`` dims for coupled rigid objects
+    (0 for flat/static scenes, 6 for Soccer ball, 13 for Box Carry).
 
-    Dynamics increment layout (34-D):
-        dv_root_local (3) | dw_root_local (3) | d_dof_vel (D)
+    Dynamics increment layout (``34 + scene_object.pred_dim``):
+        dv_root_local (3) | dw_root_local (3) | d_dof_vel (D) | d_obj_vel (...)
     """
 
     def __init__(
         self,
         env,
-        decimation: int = 4,
-        include_root_xy: bool = False,
+        decimation: Optional[int] = None,
+        include_root_xy: Union[bool, str] = "auto",
         spherical_right_mul: bool = True,
         default_dt: float = 1.0 / 30.0,
+        scene_object: Optional[SceneObjectAdapter] = None,
     ):
         super().__init__()
         char = env._kin_char_model
@@ -114,10 +124,23 @@ class LieGenCoordRepresentation(nn.Module):
         self.dof_size = int(char.get_dof_size())
         engine = getattr(env, "_engine", None)
         self.dt = float(engine.get_timestep()) if engine is not None else float(default_dt)
+        if decimation is None:
+            decimation = int(getattr(engine, "_sim_steps", 4))
         self.decimation = int(max(1, decimation))
         self.substep_coeff = (self.decimation + 1.0) / (2.0 * self.decimation)
-        self.include_root_xy = bool(include_root_xy)
+
+        if isinstance(include_root_xy, str):
+            if include_root_xy.lower() != "auto":
+                raise ValueError(f"include_root_xy must be bool or 'auto', got {include_root_xy!r}")
+            self.include_root_xy = env_has_scene_geometry(env)
+        else:
+            self.include_root_xy = bool(include_root_xy)
         self.spherical_right_mul = bool(spherical_right_mul)
+
+        # Coupled dynamic scene-object adapter (zero overhead for pure humanoid envs)
+        self.scene_object: SceneObjectAdapter = (
+            scene_object if scene_object is not None else build_scene_object_adapter(env)
+        )
 
         # Packed state slices
         self.s_root_pos = slice(0, 3)
@@ -126,19 +149,24 @@ class LieGenCoordRepresentation(nn.Module):
         self.s_root_avel = slice(10, 13)
         jrot_end = 13 + self.num_nonroot_joints * 4
         self.s_joint_rot = slice(13, jrot_end)
-        self.s_dof_vel = slice(jrot_end, jrot_end + self.dof_size)
-        self.full_state_dim = jrot_end + self.dof_size
+        human_end = jrot_end + self.dof_size
+        self.s_dof_vel = slice(jrot_end, human_end)
+        self.human_state_dim = human_end
+        self.s_obj_state = slice(human_end, human_end + self.scene_object.state_dim)
+        self.full_state_dim = human_end + self.scene_object.state_dim
 
         # Gimbal-free dynamics feature dim:
         # [root_xy(optional 2), root_z(1), up_local(3), local_vel(3),
-        #  local_avel(3), joint_rot_6d((J-1)*6), dof_vel(D)]
+        #  local_avel(3), joint_rot_6d((J-1)*6), dof_vel(D), obj_rep(...)]
         self.rep_state_dim = (
             (2 if self.include_root_xy else 0)
             + 1 + 3 + 3 + 3
             + self.num_nonroot_joints * 6
             + self.dof_size
+            + self.scene_object.rep_dim
         )
-        self.prediction_dim = 6 + self.dof_size
+        self.human_pred_dim = 6 + self.dof_size
+        self.prediction_dim = self.human_pred_dim + self.scene_object.pred_dim
 
         # Kinematic tree buffers
         self._parents = tuple(int(char.get_parent_id(j)) for j in range(self.num_joints))
@@ -211,11 +239,14 @@ class LieGenCoordRepresentation(nn.Module):
         joint_rot = torch_util.quat_pos(
             F.normalize(env._kin_char_model.dof_to_rot(dof_pos), dim=-1)
         )
-        return torch.cat(
-            (root_pos, root_rot, root_vel, root_avel,
-             joint_rot.reshape(root_pos.shape[0], -1), dof_vel),
-            dim=-1,
-        )
+        parts = [
+            root_pos, root_rot, root_vel, root_avel,
+            joint_rot.reshape(root_pos.shape[0], -1), dof_vel,
+        ]
+        obj_state = self.scene_object.pack_from_env(env)
+        if obj_state is not None:
+            parts.append(obj_state)
+        return torch.cat(parts, dim=-1)
 
     def unpack(
         self, state: torch.Tensor
@@ -230,12 +261,26 @@ class LieGenCoordRepresentation(nn.Module):
             state[..., self.s_dof_vel],
         )
 
+    def unpack_object(self, state: torch.Tensor) -> Optional[torch.Tensor]:
+        if self.scene_object.state_dim == 0:
+            return None
+        return state[..., self.s_obj_state]
+
+    def map_action(
+        self,
+        action: torch.Tensor,
+        motion_ids: torch.Tensor,
+        motion_time: torch.Tensor,
+        env,
+    ) -> torch.Tensor:
+        """Differentiably map actor output to physical PD target sent to PhysX."""
+        return self.scene_object.map_action(action, motion_ids, motion_time, env)
+
     def represent(self, state: torch.Tensor) -> torch.Tensor:
-        """Map full state -> yaw-invariant, gimbal-free root-frame features."""
+        """Map full state -> gimbal-free root-frame features (humanoid + scene object)."""
         root_pos, root_rot, root_vel, root_avel, joint_rot, dof_vel = self.unpack(state)
         root_inv = torch_util.quat_conjugate(root_rot)
 
-        # Projected world +Z axis in root body frame: R(q)^T [0, 0, 1]
         x, y, z, w = root_rot.unbind(-1)
         up_local = torch.stack(
             (2.0 * (x * z - y * w), 2.0 * (y * z + x * w), 1.0 - 2.0 * (x * x + y * y)),
@@ -249,6 +294,12 @@ class LieGenCoordRepresentation(nn.Module):
         if self.include_root_xy:
             parts.append(root_pos[..., :2])
         parts.extend([root_pos[..., 2:3], up_local, local_vel, local_avel, joint_rot_6d, dof_vel])
+
+        obj_state = self.unpack_object(state)
+        if obj_state is not None:
+            obj_rep = self.scene_object.represent(obj_state, root_pos, root_rot)
+            if obj_rep is not None:
+                parts.append(obj_rep)
         return torch.cat(parts, dim=-1)
 
     def apply_prediction(
@@ -263,9 +314,9 @@ class LieGenCoordRepresentation(nn.Module):
         c = self.substep_coeff
         root_pos, root_rot, root_vel, root_avel, joint_rot, dof_vel = self.unpack(state)
 
-        pred = pred.clamp(-50.0, 50.0)
-        dv_world = torch_util.quat_rotate(root_rot, pred[..., 0:3])
-        dw_world = torch_util.quat_rotate(root_rot, pred[..., 3:6])
+        human_pred = pred[..., : self.human_pred_dim].clamp(-50.0, 50.0)
+        dv_world = torch_util.quat_rotate(root_rot, human_pred[..., 0:3])
+        dw_world = torch_util.quat_rotate(root_rot, human_pred[..., 3:6])
 
         next_root_vel = (root_vel + dv_world).clamp(-30.0, 30.0)
         next_root_avel = (root_avel + dw_world).clamp(-40.0, 40.0)
@@ -277,7 +328,7 @@ class LieGenCoordRepresentation(nn.Module):
             torch_util.quat_mul(safe_exp_map_to_quat(w_eff * dt), root_rot), dim=-1
         )
 
-        next_dof_vel = (dof_vel + pred[..., 6:]).clamp(-50.0, 50.0)
+        next_dof_vel = (dof_vel + human_pred[..., 6:]).clamp(-50.0, 50.0)
         dq_eff = dof_vel + c * (next_dof_vel - dof_vel)
 
         parts: List[torch.Tensor] = []
@@ -301,11 +352,17 @@ class LieGenCoordRepresentation(nn.Module):
             parts.append(joint_rot[..., self._fixed_j, :])
 
         next_joint_rot = torch.cat(parts, dim=-2)[..., self.joint_reassemble_idx, :]
-        return torch.cat(
-            (next_root_pos, next_root_rot, next_root_vel, next_root_avel,
-             next_joint_rot.flatten(-2), next_dof_vel),
-            dim=-1,
-        )
+        out_parts = [
+            next_root_pos, next_root_rot, next_root_vel, next_root_avel,
+            next_joint_rot.flatten(-2), next_dof_vel,
+        ]
+        obj_state = self.unpack_object(state)
+        if obj_state is not None:
+            obj_pred = pred[..., self.human_pred_dim :]
+            next_obj = self.scene_object.apply_prediction(obj_state, obj_pred, root_rot, dt, c)
+            if next_obj is not None:
+                out_parts.append(next_obj)
+        return torch.cat(out_parts, dim=-1)
 
     def forward_kinematics(
         self,
@@ -341,8 +398,9 @@ class LieGenCoordRepresentation(nn.Module):
         tar_joint_rot: Optional[torch.Tensor] = None,
         tar_key_pos: Optional[torch.Tensor] = None,
         motion_phase: Optional[torch.Tensor] = None,
+        motion_time: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
-        """Differentiable replica of ``DeepMimicEnv._compute_obs``."""
+        """Differentiable replica of ``DeepMimicEnv`` (+ scene-object) observations."""
         root_pos, root_rot, root_vel, root_avel, joint_rot, dof_vel = self.unpack(state)
         global_obs = bool(env._global_obs)
         root_height_obs = bool(env._root_height_obs)
@@ -421,6 +479,19 @@ class LieGenCoordRepresentation(nn.Module):
                 tar_obs = torch.cat(tar_step_parts, dim=-1).flatten(-2)
             obs_parts.append(tar_obs)
 
+        obj_state = self.unpack_object(state)
+        if obj_state is not None:
+            obj_tail = self.scene_object.compute_actor_obs_tail(
+                obj_state=obj_state,
+                root_pos=root_pos,
+                root_rot=root_rot,
+                body_pos=body_pos,
+                motion_time=motion_time,
+                env=env,
+            )
+            if obj_tail is not None:
+                obs_parts.append(obj_tail)
+
         return torch.cat(obs_parts, dim=-1)
 
     def compute_mira_error_metrics(
@@ -434,8 +505,10 @@ class LieGenCoordRepresentation(nn.Module):
         ref_dof_vel: torch.Tensor,
         ref_body_pos: torch.Tensor,
         ref_body_rot: torch.Tensor,
+        motion_time: Optional[torch.Tensor] = None,
+        env=None,
     ) -> torch.Tensor:
-        """Differentiable 64-D non-negative MIRA physical error vector."""
+        """Differentiable non-negative MIRA physical error vector (humanoid + scene object)."""
         root_pos, _, root_vel, root_avel, _, dof_vel = self.unpack(state)
         root_pos_err = safe_norm(ref_root_pos - root_pos, dim=-1, keepdim=True)
         angles = safe_quat_geodesic_angle(body_rot, ref_body_rot)
@@ -444,7 +517,7 @@ class LieGenCoordRepresentation(nn.Module):
         body_pos_err = safe_norm(
             ref_rel_body_pos[..., 1:, :] - rel_body_pos[..., 1:, :], dim=-1
         )
-        return torch.cat((
+        human = torch.cat((
             root_pos_err,
             angles[..., :1],
             body_pos_err,
@@ -454,10 +527,22 @@ class LieGenCoordRepresentation(nn.Module):
             safe_abs(ref_root_avel - root_avel),
         ), dim=-1)
 
+        obj_state = self.unpack_object(state)
+        if obj_state is not None and env is not None and motion_time is not None:
+            obj_err = self.scene_object.compute_mira_error_tail(
+                obj_state=obj_state,
+                body_pos=body_pos,
+                motion_time=motion_time,
+                env=env,
+            )
+            if obj_err is not None:
+                return torch.cat((human, obj_err), dim=-1)
+        return human
+
     def bryson_loss_blocks(self, state: torch.Tensor) -> Dict[str, torch.Tensor]:
         """Channel blocks for Bryson's-rule multi-step world-model supervision."""
         root_pos, root_rot, root_vel, root_avel, joint_rot, dof_vel = self.unpack(state)
-        return {
+        blocks = {
             "root_pos": root_pos,
             "root_ori": quat_to_tan_norm_diff(root_rot),
             "joint_ori": quat_to_tan_norm_diff(joint_rot).flatten(-2),
@@ -465,3 +550,7 @@ class LieGenCoordRepresentation(nn.Module):
             "root_avel": root_avel,
             "dof_vel": dof_vel,
         }
+        obj_state = self.unpack_object(state)
+        if obj_state is not None:
+            blocks.update(self.scene_object.bryson_loss_blocks(obj_state))
+        return blocks

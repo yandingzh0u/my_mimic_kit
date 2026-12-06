@@ -25,17 +25,18 @@ else:
 
 ROOT = Path(__file__).resolve().parents[2]
 INTERACTION_VIEWS = {
-    # Sofa uses a fixed view so the approach and final seat are in one scene.
-    'samp_sofa003': {'eye': (-2.09, -1.92, 1.94), 'target': (.42, .53, .74)},
+    # Fixed studio views keep interactive objects anchored while the humanoid moves.
+    'samp_sofa003': {'eye': (-2.09, -1.92, 1.94), 'target': (.42, .53, .74),
+                     'prop_color': (.54, .22, .12)},
     'continuous_box_transport': {'eye': (1.63, -4.15, 2.17), 'target': (1.63, .06, .72),
-                                 'prop_color': (.55, .32, .13)},
+                                 'prop_color': (.64, .34, .10)},
     'cmu_10_02_physics': {'eye': (1.62, -5.05, 2.40), 'target': (1.62, -.61, .73),
-                         'prop_color': (.84, .55, .12)},
+                         'prop_color': (.85, .18, .05)},
 }
 TERRAIN_VIEWS = {
-    # Look across the descending path from the landing side. The eye stays
-    # close to the upper deck, so the lower deck remains visible after landing.
+    # Fixed oblique views keep the platform/ledge stationary while the humanoid traverses it.
     'drop_turn3329': {'eye': (6.20, .82, 1.56), 'target': (1.05, .60, .10)},
+    'platform20': {'eye': (7.50, -2.00, 4.40), 'target': (2.00, 1.80, .65)},
 }
 
 
@@ -83,13 +84,30 @@ def main():
     import torch
     import envs.env_builder as env_builder
     import envs.char_env as char_env
+    import envs.deepmimic_env as deepmimic_env
+    import engines.engine as base_engine_mod
     import learning.agent_builder as agent_builder
     from learning.base_agent import AgentMode
     import util.mp_util as mp_util
     import util.util as util
 
-    # A consistent, readable body material. This changes the renderer only.
-    char_env.CharEnv._get_char_color = lambda self: np.array([0.02, 0.48, 0.52])
+    # A consistent, refined cobalt-teal body material (renderer only).
+    char_env.CharEnv._get_char_color = lambda self: np.array([0.03, 0.38, 0.56])
+    if motion == 'samp_sofa003':
+        sofa_rgb = [float(c) for c in INTERACTION_VIEWS['samp_sofa003']['prop_color']]
+        def _colored_static_objects(self, env_id):
+            for i, obj_config in enumerate(self._static_object_specs):
+                self._engine.create_obj(
+                    env_id=env_id,
+                    obj_type=base_engine_mod.ObjType.rigid,
+                    asset_file=obj_config["file"],
+                    name="static_object{:d}".format(i),
+                    start_pos=obj_config["pos"],
+                    start_rot=obj_config["rot"],
+                    fix_root=True,
+                    color=sofa_rgb,
+                )
+        deepmimic_env.DeepMimicEnv._build_static_objects = _colored_static_objects
     util.set_rand_seed(0)
     torch.set_num_threads(4)
     mp_util.init(rank=0, num_procs=1, device='cuda:0', master_port=6394)
@@ -123,8 +141,10 @@ def main():
     def bind_visual_material(root, name, color):
         material = make_material(name, color)
         for prim in Usd.PrimRange(stage.GetPrimAtPath(root)):
-            if prim.IsA(UsdGeom.Gprim):
-                UsdShade.MaterialBindingAPI.Apply(prim).Bind(material)
+            if prim.IsA(UsdGeom.Gprim) or prim.IsA(UsdGeom.Subset):
+                UsdShade.MaterialBindingAPI.Apply(prim).Bind(
+                    material, UsdShade.Tokens.strongerThanDescendants
+                )
 
     # The default visual bindings leave the physics materials untouched.
     terrain_style = motion in ('drop_turn3329', 'platform20')
@@ -137,22 +157,22 @@ def main():
         normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-10)
         top = np.abs(normals[:, 2]) > .7
         heights = corner[:, :, 2].mean(axis=1)
-        # Linear RGB calibrated for Omniverse RTX tonemapping: warm sandstone
-        # raised deck, cool light-gray lower floor, deep slate-blue risers.
+        # Clean architectural studio palette calibrated for Omniverse RTX:
+        # warm sandstone-terracotta deck, harmonious deeper risers, neutral studio lower floor.
         lower = top & (heights < heights[top].max() - .05)
         mesh.CreateDoubleSidedAttr(True)
         surfaces = UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim())
-        riser_material = make_material('PaperTerrainRiser', (.10, .15, .23))
+        riser_material = make_material('PaperTerrainRiser', (.30, .21, .17))
         for name, mask, mat in (
-            ('PaperTerrainDeck', top & ~lower, make_material('PaperTerrainDeck', (.44, .30, .18))),
-            ('PaperTerrainLower', lower, make_material('PaperTerrainLower', (.44, .48, .53))),
+            ('PaperTerrainDeck', top & ~lower, make_material('PaperTerrainDeck', (.62, .36, .20))),
+            ('PaperTerrainLower', lower, make_material('PaperTerrainLower', (.74, .76, .79))),
             ('PaperTerrainRiser', ~top, riser_material),
         ):
             subset = surfaces.CreateMaterialBindSubset(name, np.flatnonzero(mask).tolist())
             UsdShade.MaterialBindingAPI.Apply(subset.GetPrim()).Bind(mat)
         surfaces.SetMaterialBindSubsetsFamilyType(UsdGeom.Tokens.partition)
 
-        # Render-only crease cylinders and closed boundary skirt (no hollow paper edges).
+        # Closed boundary skirt so platform sides remain solid without cartoon edge tubes.
         edge_faces = {}
         for i, face in enumerate(triangles):
             for a, b in zip(face, np.roll(face, -1)):
@@ -181,32 +201,19 @@ def main():
             skirt.CreateDoubleSidedAttr(True)
             UsdShade.MaterialBindingAPI.Apply(skirt.GetPrim()).Bind(riser_material)
 
-        edge_material = make_material('PaperTerrainEdge', (.03, .04, .06))
-        for i, ((a, b), faces) in enumerate(edge_faces.items()):
-            if not any(abs(np.dot(normals[j], normals[k])) < .866
-                       for j in faces for k in faces if j < k):
-                continue
-            start, end = vertices[a], vertices[b]
-            length = float(np.linalg.norm(end - start))
-            if length < 1e-6:
-                continue
-            edge = UsdGeom.Cylinder.Define(stage, f'/World/PaperTerrainEdges/edge_{i}')
-            edge.CreateHeightAttr(length)
-            edge.CreateRadiusAttr(.011)
-            edge.AddTranslateOp().Set(Gf.Vec3d(*((start + end) / 2).tolist()))
-            edge.AddOrientOp().Set(Gf.Quatf(
-                Gf.Rotation(Gf.Vec3d(0, 0, 1), Gf.Vec3d(*((end - start) / length).tolist())).GetQuat()
-            ))
-            UsdShade.MaterialBindingAPI.Apply(edge.GetPrim()).Bind(edge_material)
         primary_light = stage.GetPrimAtPath('/World/Light/distant_light_xform/distant_light')
-        primary_light.GetAttribute('inputs:angle').Set(4.0)
+        primary_light.GetAttribute('inputs:angle').Set(2.5)
     else:
-        bind_visual_material('/World/ground', 'PaperFloorMaterial', (.72, .75, .79))
+        bind_visual_material('/World/ground', 'PaperFloorMaterial', (.78, .79, .81))
     camera = INTERACTION_VIEWS.get(motion, TERRAIN_VIEWS.get(motion))
     prop_id = getattr(env, '_box_id', getattr(env, '_ball_id', None)) if camera else None
-    if prop_id is not None and 'prop_color' in camera:
+    color_obj_id = prop_id
+    if color_obj_id is None and motion == 'samp_sofa003':
+        matches = [i for i, x in enumerate(engine._obj_cfgs[0]) if Path(x.asset_file).name == 'samp_sofa003.usd']
+        color_obj_id = matches[0] if matches else None
+    if color_obj_id is not None and camera and 'prop_color' in camera:
         from engines.isaac_lab_engine import OBJ_PATH_TEMPLATE
-        bind_visual_material(OBJ_PATH_TEMPLATE.format(0, prop_id), 'PaperPropMaterial',
+        bind_visual_material(OBJ_PATH_TEMPLATE.format(0, color_obj_id), 'PaperPropMaterial',
                              camera['prop_color'])
     flag_xy = None
     if motion == 'continuous_box_transport':
@@ -279,8 +286,8 @@ def main():
             direction = directions[motion]
             eye = target + direction / np.linalg.norm(direction) * distances[motion]
         engine.set_camera_pose(eye, target)
-        # Camera/material/render-product initialization can take several frames.
-        for _ in range(5 if not frames else 2):
+        # Flush RTX TAA temporal history over static frames so edges and shadows are razor-sharp.
+        for _ in range(16 if not frames else 12):
             sim.render()
         raw = annot.get_data()
         if raw is None or raw.size == 0:
