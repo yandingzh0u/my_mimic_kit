@@ -86,10 +86,15 @@ class DynamicsModel(nn.Module):
         self.state_norm.update(self.representation.represent(states))
         self.action_norm.update(actions)
 
-    def forward(self, state: torch.Tensor, action: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        state: torch.Tensor,
+        action: torch.Tensor,
+        use_amp: bool = True,
+    ) -> torch.Tensor:
         rep_state = self.representation.represent(state)
         x = torch.cat((self.state_norm(rep_state), self.action_norm(action)), dim=-1)
-        with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=x.is_cuda):
+        with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=use_amp and x.is_cuda):
             pred = self.mlp(x).float()
         return self.representation.apply_prediction(state, pred)
 
@@ -169,9 +174,9 @@ class CircularTrajectoryBuffer:
 
     @torch.no_grad()
     def sample_sequences(
-        self, seq_len: int, batch_size: int
-    ) -> Optional[Tuple[torch.Tensor, torch.Tensor]]:
-        """Sample done-free ``(states, actions)`` windows of shape ``(B, seq_len, D)``."""
+        self, seq_len: int, batch_size: int, return_times: bool = False
+    ):
+        """Sample done-free ``(states, actions[, motion_times])`` windows of shape ``(B, seq_len, ...)``."""
         valid = self._valid_sequence_mask(seq_len)
         valid_indices = valid.reshape(-1).nonzero(as_tuple=False).squeeze(-1)
         if valid_indices.numel() == 0:
@@ -183,6 +188,12 @@ class CircularTrajectoryBuffer:
         offsets = torch.arange(seq_len, device=self.device).unsqueeze(0)
         time_idx = (start_t.unsqueeze(1) + offsets) % self.capacity
         env_grid = env_idx.unsqueeze(1).expand(-1, seq_len)
+        if return_times:
+            return (
+                self.states[env_grid, time_idx],
+                self.actions[env_grid, time_idx],
+                self.motion_times[env_grid, time_idx],
+            )
         return self.states[env_grid, time_idx], self.actions[env_grid, time_idx]
 
     @torch.no_grad()
@@ -292,6 +303,10 @@ def prefetch_reference_horizon(
         "ref_motion_times": mt_steps,
         "obs_motion_times": obs_mt,
     }
+    if rep.scene_object.tracks_canonical_body:
+        ref_obj = rep.scene_object.ref_state_at(flat_times, env)
+        if ref_obj is not None:
+            out["ref_obj_state"] = ref_obj.reshape(horizon, B, -1)
 
     if env._enable_phase_obs:
         out["obs_phase"] = mlib.calc_motion_phase(

@@ -7,6 +7,7 @@ model:
   action_std: 0.05
   critic_hidden_dims: [512, 512, 256]
   dynamics_hidden_dims: [2048, 2048, 2048]
+  disc_hidden_dims: [128, 128]
 
 discount: 0.98
 td_lambda: 0.95
@@ -16,6 +17,7 @@ test_episodes: 32
 normalizer_samples: 100000000
 use_mixed_precision: false
 
+# 68-D Quadrature-Defect Lie-GenCoord world model (Inertial-Normalized NRMSE; zero Bryson weights)
 traj_buffer_size: 256
 include_root_xy: "auto"
 spherical_right_mul: true
@@ -24,13 +26,16 @@ wm_horizon: 8
 wm_batch_size: 1024
 wm_batches_per_cycle: 14
 wm_warmup_batches: 80
-nominal_error_root_pos: 0.01
-nominal_error_root_ori: 0.02
-nominal_error_joint_ori: 0.1
-nominal_error_root_vel: 0.25
-nominal_error_root_avel: 0.75
-nominal_error_dof_vel: 1.5
 
+# 124-D König-Base Buckingham Conical Even-ICNN W1-GP discriminator (Real = p_WM^{(1)} vs Fake = p_pi)
+disc_lr: 3e-4
+disc_updates_per_iter: 8
+disc_warmup_steps: 120
+disc_batch_size: 1024
+disc_buffer_size: 200000
+disc_gp_weight: 10.0
+
+# Differentiable BPTT actor-critic (single scalar Critic + direct Conical Even-ICNN rational survival reward)
 policy_lr: 2e-4
 critic_lr: 2e-4
 lr_min_ratio: 0.15
@@ -49,22 +54,10 @@ action_rate_weight: 0.05
 collect_action_noise: 0.02
 critic_epochs: 5
 critic_minibatches: 4
-bptt_reward_scale: 0.12
-bptt_reward_margin: 3.0
 
+# Adaptive hard-phase RSI (ReturnSampler)
 return_sampler_bins: 20
 return_sampler_steepness: 15.0
 return_sampler_explore: 0.4
 return_sampler_keep: 0.1
 return_sampler_memory: 256
-
-disc_optimizer_type: "SGD"
-disc_lr: 2.5e-4
-disc_weight_decay: 0.0001
-disc_buffer_size: 200000
-disc_replay_samples: 1000
-disc_batch_size: 4096
-disc_updates_per_iter: 8
-disc_logit_reg: 0.01
-disc_grad_penalty: 0
-disc_group_size_scaling: true
