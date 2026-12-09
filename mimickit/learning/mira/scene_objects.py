@@ -58,6 +58,18 @@ def _quat_to_tan_norm(q: torch.Tensor) -> torch.Tensor:
     ), dim=-1)
 
 
+def _quat_to_rotmat(q: torch.Tensor) -> torch.Tensor:
+    """Differentiable xyzw unit quaternion -> ``(..., 3, 3)`` rotation matrix."""
+    x, y, z, w = q.unbind(-1)
+    xx, yy, zz = x * x, y * y, z * z
+    xy, xz, yz = x * y, x * z, y * z
+    wx, wy, wz = w * x, w * y, w * z
+    r0 = torch.stack((1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy)), dim=-1)
+    r1 = torch.stack((2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)), dim=-1)
+    r2 = torch.stack((2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy)), dim=-1)
+    return torch.stack((r0, r1, r2), dim=-2)
+
+
 def _rotation_obs(matrix: torch.Tensor) -> torch.Tensor:
     return torch.cat((matrix[..., :, 0], matrix[..., :, 2]), dim=-1)
 
@@ -80,9 +92,23 @@ class SceneObjectAdapter(nn.Module):
     state_dim: int = 0
     rep_dim: int = 0
     pred_dim: int = 0
+    tracks_canonical_body: bool = False
+    canonical_residual_dim: int = 0
 
     def default_nominal_errors(self) -> Dict[str, float]:
         return {}
+
+    def ref_state_at(self, motion_time: torch.Tensor, env) -> Optional[torch.Tensor]:
+        return None
+
+    def canonical_signed_residual(
+        self,
+        obj_a: torch.Tensor,
+        obj_b: torch.Tensor,
+        ref_root_rot: torch.Tensor,
+        env=None,
+    ) -> Optional[torch.Tensor]:
+        return None
 
     @torch.no_grad()
     def pack_from_env(self, env) -> Optional[torch.Tensor]:
@@ -120,15 +146,6 @@ class SceneObjectAdapter(nn.Module):
         obj_state: torch.Tensor,
         root_pos: torch.Tensor,
         root_rot: torch.Tensor,
-        body_pos: torch.Tensor,
-        motion_time: torch.Tensor,
-        env,
-    ) -> Optional[torch.Tensor]:
-        return None
-
-    def compute_mira_error_tail(
-        self,
-        obj_state: torch.Tensor,
         body_pos: torch.Tensor,
         motion_time: torch.Tensor,
         env,
@@ -183,9 +200,12 @@ class BallObjectAdapter(SceneObjectAdapter):
         substep_coeff: float,
     ) -> torch.Tensor:
         ball_pos, ball_vel = obj_state[..., :3], obj_state[..., 3:6]
-        dv_world = torch_util.quat_rotate(root_rot, obj_pred.clamp(-50.0, 50.0))
+        pred = obj_pred.clamp(-50.0, 50.0)
+        dv_world = torch_util.quat_rotate(root_rot, pred[..., 0:3])
         next_vel = (ball_vel + dv_world).clamp(-40.0, 40.0)
         v_eff = ball_vel + substep_coeff * (next_vel - ball_vel)
+        if pred.shape[-1] >= 6:
+            v_eff = (v_eff + torch_util.quat_rotate(root_rot, pred[..., 3:6])).clamp(-40.0, 40.0)
         next_pos = ball_pos + v_eff * dt
         return torch.cat((next_pos, next_vel), dim=-1)
 
@@ -240,6 +260,8 @@ class BoxCarryObjectAdapter(SceneObjectAdapter):
     state_dim: int = 13
     rep_dim: int = 15
     pred_dim: int = 6
+    tracks_canonical_body: bool = True
+    canonical_residual_dim: int = 12
 
     def __init__(self, env):
         super().__init__()
@@ -247,6 +269,42 @@ class BoxCarryObjectAdapter(SceneObjectAdapter):
         hand_ids = [names.index(name) for name in ("left_hand", "right_hand")]
         self.register_buffer("hand_ids", torch.tensor(hand_ids, dtype=torch.long))
         self.register_buffer("half_size", env._box_size.detach().clone().reshape(3) / 2.0)
+
+    @torch.no_grad()
+    def ref_state_at(self, motion_time: torch.Tensor, env) -> Optional[torch.Tensor]:
+        ref = getattr(env, "_reference", None)
+        if ref is None or not hasattr(ref, "box"):
+            return None
+        frame = ref.frame_at(motion_time)
+        return ref.box[frame]
+
+    def canonical_signed_residual(
+        self,
+        obj_a: torch.Tensor,
+        obj_b: torch.Tensor,
+        ref_root_rot: torch.Tensor,
+        env=None,
+    ) -> torch.Tensor:
+        """Exact SE(3)-invariant 12-D signed T SE(3) residual for the carried box.
+
+        Layout: ``[dp_box_ref (3), dtheta_box (3), dv_box_ref (3), dw_box_ref (3)]``.
+        """
+        from learning.mira.lie_kinematics import rotmat_to_quat, safe_quat_log, safe_quat_log_diff
+
+        pa, qa, va, wa = obj_a[..., 0:3], obj_a[..., 3:7], obj_a[..., 7:10], obj_a[..., 10:13]
+        pb, qb, vb, wb = obj_b[..., 0:3], obj_b[..., 3:7], obj_b[..., 7:10], obj_b[..., 10:13]
+        q_inv = torch_util.quat_conjugate(ref_root_rot)
+        dp = torch_util.quat_rotate(q_inv, pa - pb)
+        dv = torch_util.quat_rotate(q_inv, va - vb)
+        dw = torch_util.quat_rotate(q_inv, wa - wb)
+
+        geom = getattr(env, "_geometry", None) if env is not None else None
+        if geom is not None and hasattr(geom, "align_box_rotation"):
+            _, _, rel = geom.align_box_rotation(qa, qb)
+            dtheta = safe_quat_log(rotmat_to_quat(rel))
+        else:
+            dtheta = safe_quat_log_diff(qa, qb)
+        return torch.cat((dp, dtheta, dv, dw), dim=-1)
 
     def default_nominal_errors(self) -> Dict[str, float]:
         return {
@@ -303,6 +361,9 @@ class BoxCarryObjectAdapter(SceneObjectAdapter):
         next_avel = (avel + dw_world).clamp(-40.0, 40.0)
         v_eff = vel + substep_coeff * (next_vel - vel)
         w_eff = avel + substep_coeff * (next_avel - avel)
+        if pred.shape[-1] >= 12:
+            v_eff = (v_eff + torch_util.quat_rotate(root_rot, pred[..., 6:9])).clamp(-30.0, 30.0)
+            w_eff = (w_eff + torch_util.quat_rotate(root_rot, pred[..., 9:12])).clamp(-40.0, 40.0)
         next_pos = pos + v_eff * dt
         next_rot = F.normalize(
             torch_util.quat_mul(_safe_exp_map_to_quat(w_eff * dt), rot), dim=-1
@@ -378,53 +439,6 @@ class BoxCarryObjectAdapter(SceneObjectAdapter):
                 torch_util.quat_rotate(heading, preview[..., 7:10] - vel),
             ), dim=-1)
         return obs
-
-    def _smooth_box_surface_distance(self, points: torch.Tensor) -> torch.Tensor:
-        overhang = _safe_abs(points) - self.half_size
-        return _safe_norm(overhang.clamp_min(0.0), dim=-1) + overhang.amax(dim=-1).clamp_max(0.0)
-
-    def compute_mira_error_tail(
-        self,
-        obj_state: torch.Tensor,
-        body_pos: torch.Tensor,
-        motion_time: torch.Tensor,
-        env,
-    ) -> torch.Tensor:
-        """Smooth, NaN-free differentiable replica of ``CarryGeometry`` error channels."""
-        pos, rot, vel = obj_state[..., 0:3], obj_state[..., 3:7], obj_state[..., 7:10]
-        frame = env._reference.frame_at(motion_time)
-        target = env._reference.box[frame]
-        ref_pos, ref_quat, ref_vel = target[..., 0:3], target[..., 3:7], target[..., 7:10]
-
-        actual_rot, ref_rot, relative = env._geometry.align_box_rotation(rot, ref_quat)
-        skew = torch.stack((
-            relative[..., 2, 1] - relative[..., 1, 2],
-            relative[..., 0, 2] - relative[..., 2, 0],
-            relative[..., 1, 0] - relative[..., 0, 1],
-        ), dim=-1)
-        trace = relative.diagonal(dim1=-2, dim2=-1).sum(-1)
-        angle = torch.atan2(_safe_norm(skew, dim=-1), (trace - 1.0).clamp(-2.0, 2.0) + 1e-8)
-
-        hands = body_pos[..., self.hand_ids, :]
-        actual_local = (hands - pos.unsqueeze(-2)) @ actual_rot
-        ref_local = (env._reference.hand_pos[frame] - ref_pos.unsqueeze(-2)) @ ref_rot
-        surface_delta = (
-            self._smooth_box_surface_distance(actual_local)
-            - self._smooth_box_surface_distance(ref_local)
-        )
-        hand_err = _safe_norm(
-            torch.cat((actual_local - ref_local, surface_delta.unsqueeze(-1)), dim=-1),
-            dim=-1,
-        )
-        if getattr(env, "grip_release_aware", False):
-            active = env._active_grips(motion_time)
-            hand_err = hand_err.masked_fill(~active, 0.0)
-
-        center_err = _safe_norm(pos - ref_pos, dim=-1, keepdim=True)
-        parts = [center_err, angle.unsqueeze(-1), hand_err]
-        if getattr(env, "tracks_box_velocity", False):
-            parts.append(_safe_norm(ref_vel - vel, dim=-1, keepdim=True))
-        return torch.cat(parts, dim=-1)
 
 
 def build_scene_object_adapter(env) -> SceneObjectAdapter:

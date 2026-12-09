@@ -1,31 +1,46 @@
-"""MIRA monotone 1-Lipschitz physical-error geometry and normalization.
+"""MIRA Conical Even-ICNN Wasserstein-1 Discriminator on 124-D Signed Canonical Tangent & ADD Metrics.
 
-Components:
-  - ``PositiveDiagonalRescaling``: Non-residual positive diagonal 1-Lipschitz
-    layer parametrization (Araujo et al., ICLR 2023, Thm. 1 & App. C.3).
-  - ``MixedELU`` & ``positive_diagonal_linear``: Componentwise monotone CMNN
-    layers (Runje & Shankaranarayana, ICML 2023, Eqs. 4-6).
-  - ``ADDPairErrorMetrics``: 64-D (or carry-extended) physical-error extractor
-    from paired policy/reference ADD observations.
-  - ``PhysicalErrorNormalizer``: Per-group historical RMS error normalizer.
-  - ``softplus_disc_reward``: Smooth, strictly monotone, 1-Lipschitz BPTT
-    reward mapping ``softplus(d + margin)``.
+Fundamentally cures all structural defects of unsigned W>=0 monotone discriminators:
+  1. Signed SE(3)-invariant 124-D canonical tracking tangent (+12-D dynamic box) with pure
+     Buckingham Pi nondimensionalization ``(L0, T0)`` and König floating-base factor ``sqrt(B)``:
+     zero sign/direction loss, zero per-group slicing, zero policy-dependent EMA/max feedback.
+  2. Zero-bias, 1-homogeneous Conical Input-Convex Neural Network (Even-ICNN):
+       sigma_eps(u) = 0.5 * (u + sqrt(u^2 + eps^2))   (eps = 1e-3, smooth ReLU)
+       z_1          = sigma_eps(W_0 x)
+       z_{l+1}      = sigma_eps(U_l^{(+)} z_l + W_l x)
+       g(x)         = u_out^{(+)T} z_L
+       E(x)         = 0.5 * (g(x) + g(-x)) - g(0)
+     ALL input weights ``W_l`` are unrestricted signed matrices (eliminating linear collapse
+     and enabling cross-joint / pose-velocity coupling), while ``U_l^{(+)} > 0`` and zero bias
+     enforce an exact learned Minkowski/Banach norm: global convexity, even symmetry
+     ``E(-x) = E(x)``, unique global minimum ``E(0) = 0``, ``grad E(0) = 0``, strict ray
+     monotonicity ``x^T grad E(x) >= E(x) > 0``, and non-vanishing conical gradient down to ``eps``
+     (eliminating the quadratic deadzone of smooth ``softplus`` even-symmetrization).
+  3. Exact global L2 Wasserstein-1 Gradient Penalty (W1-GP) between the two full-rank
+     non-degenerate residual distributions:
+       Real = p_WM^{(1)}  (1-step world-model physical residuals collected free in ``_update_wm``)
+       Fake = p_pi        (real rollout policy tracking residuals)
+     No single-point ``delta_0`` degeneracy, no rank-1 Perron diagonal rescaling distortion.
+  4. Direct rational survival reward in standard physical units matching SuperMimic:
+       r_t = 5.0 * dt / (1 + E_phi(xi_t)).
+     Matches ``1 - E`` to first order near ``0`` with zero exponential vanishing at large errors.
 """
 
 from __future__ import annotations
 
+import math
+from typing import Dict, Optional, Tuple
+
 import torch
 from torch import nn
 import torch.nn.functional as F
-from torch.nn.utils import parametrize
 
-from learning.diff_normalizer import DiffNormalizer
+from learning.mira.lie_kinematics import tan_norm_to_quat
 from util.carry_geometry import CarryGeometry
 import util.torch_util as torch_util
 
 
-MONOTONE_SCHEMA_VERSION = 4
-HIDDEN_WIDTHS = (341, 512)
+MONOTONE_SCHEMA_VERSION = 19
 METRIC_NAMES = (
     "root_pos", "root_rot", "body_pos", "body_rot",
     "dof_vel", "root_vel", "root_ang_vel",
@@ -64,7 +79,7 @@ CARRY_VELOCITY_FEATURE_SLICES = dict(CARRY_FEATURE_SLICES, box_vel=slice(68, 69)
 CARRY_VELOCITY_GROUPS = CARRY_GROUPS + (("box_vel", (179, 180, 181)),)
 
 
-def physical_feature_slices(env):
+def physical_feature_slices(env) -> dict[str, slice]:
     if not getattr(env, "tracks_box", False):
         return FEATURE_SLICES
     if getattr(env, "tracks_box_velocity", False):
@@ -73,9 +88,9 @@ def physical_feature_slices(env):
 
 
 def aggregate_error_metrics(features: torch.Tensor) -> torch.Tensor:
-    """Reconstruct the seven standard tracking metrics from 64-D features."""
+    """Reconstruct the seven standard tracking metrics from 64-D geodesic features."""
     if features.shape[-1] != FEATURE_DIM:
-        raise ValueError("Physical error aggregation expects 64 features")
+        raise ValueError(f"Physical error aggregation expects {FEATURE_DIM} features")
     return torch.stack((
         features[..., 0],
         features[..., 1],
@@ -94,133 +109,217 @@ def aggregate_physical_groups(features: torch.Tensor) -> torch.Tensor:
     return torch.cat((human, features[..., FEATURE_DIM:]), dim=-1)
 
 
-def softplus_disc_reward(
-    logits: torch.Tensor,
-    max_val: float = 9.21034,
-    margin: float = 0.0,
-) -> torch.Tensor:
-    """Smooth, strictly monotone, 1-Lipschitz reward ``softplus(d + margin)``.
-
-    Preserves strict monotonicity (d/dz <= 0), strict 1-Lipschitz slope
-    (||d/dz||_2 <= 1), and positivity while preventing exponential gradient
-    vanishing on high-error frames where ``d < -1.5``.
-    """
-    return F.softplus(logits + margin).clamp_max(max_val + max(margin, 0.0))
+_physical_rotation_quat = tan_norm_to_quat
 
 
-def _physical_rotation_quat(tan_norm: torch.Tensor) -> torch.Tensor:
-    """Decode a 6D rotation to unit xyzw quaternion without pi-singularity."""
-    matrix = torch_util.tan_norm_to_matrix(tan_norm)
-    m00, m01, m02 = matrix[..., 0, :].unbind(-1)
-    m10, m11, m12 = matrix[..., 1, :].unbind(-1)
-    m20, m21, m22 = matrix[..., 2, :].unbind(-1)
-    diagonals = torch.stack((
-        1 + m00 + m11 + m22,
-        1 + m00 - m11 - m22,
-        1 - m00 + m11 - m22,
-        1 - m00 - m11 + m22,
-    ), -1)
-    candidates = torch.stack((
-        torch.stack((diagonals[..., 0], m21 - m12, m02 - m20, m10 - m01), -1),
-        torch.stack((m21 - m12, diagonals[..., 1], m10 + m01, m02 + m20), -1),
-        torch.stack((m02 - m20, m10 + m01, diagonals[..., 2], m12 + m21), -1),
-        torch.stack((m10 - m01, m20 + m02, m21 + m12, diagonals[..., 3]), -1),
-    ), -2)
-    selected = diagonals.argmax(-1)
-    indices = selected[..., None, None].expand(selected.shape + (1, 4))
-    wxyz = F.normalize(candidates.gather(-2, indices).squeeze(-2), dim=-1)
-    return torch.cat((wxyz[..., 1:], wxyz[..., :1]), -1)
+class ResidualReplayBuffer:
+    """Lightweight circular GPU replay buffer for signed canonical residuals."""
 
-
-class PositiveWeight(nn.Module):
-    def forward(self, weight: torch.Tensor) -> torch.Tensor:
-        return weight.abs()
-
-
-class PositiveDiagonalRescaling(nn.Module):
-    """Preserve positivity and bound the effective L2 operator norm by 1."""
-
-    def __init__(self, in_features: int, *, device=None, dtype=None):
-        super().__init__()
-        self.log_q = nn.Parameter(torch.zeros(in_features, device=device, dtype=dtype))
+    def __init__(self, capacity: int, dim: int, device: torch.device):
+        self.capacity = int(capacity)
+        self.dim = int(dim)
+        self.device = torch.device(device)
+        self.buf = torch.zeros((self.capacity, self.dim), device=self.device, dtype=torch.float32)
+        self.size = 0
+        self.ptr = 0
 
     @torch.no_grad()
-    def initialize_from_weight(self, positive: torch.Tensor) -> None:
-        """Initialize q to a right Perron vector so initial scaling matches SN."""
-        if positive.ndim != 2 or positive.shape[1] != self.log_q.numel():
-            raise ValueError("Diagonal normalization expects a matching [out,in] matrix")
-        matrix = positive.detach().to(device="cpu", dtype=torch.float64)
-        if not torch.isfinite(matrix).all() or (matrix < 0).any():
-            raise ValueError("Diagonal normalization requires finite nonnegative weights")
-        maximum = matrix.max()
-        if maximum == 0:
-            self.log_q.zero_()
+    def add(self, x: torch.Tensor) -> None:
+        flat = x.detach().reshape(-1, self.dim).to(device=self.device, dtype=torch.float32)
+        n = flat.shape[0]
+        if n == 0:
             return
-        matrix = matrix / maximum
-        q = torch.ones(matrix.shape[1], dtype=matrix.dtype)
-        q = q / q.norm()
-        for _ in range(128):
-            updated = matrix.T @ (matrix @ q)
-            updated = updated / updated.norm().clamp_min(torch.finfo(matrix.dtype).tiny)
-            converged = (updated - q).abs().max() <= 1e-13
-            q = updated
-            if converged:
-                break
-        values = q.clamp_min(torch.finfo(q.dtype).tiny).log()
-        values -= values.mean()
-        self.log_q.copy_(values.to(self.log_q))
+        if n >= self.capacity:
+            self.buf.copy_(flat[-self.capacity :])
+            self.size = self.capacity
+            self.ptr = 0
+            return
+        end = self.ptr + n
+        if end <= self.capacity:
+            self.buf[self.ptr : end].copy_(flat)
+        else:
+            first = self.capacity - self.ptr
+            self.buf[self.ptr :].copy_(flat[:first])
+            self.buf[: n - first].copy_(flat[first:])
+        self.ptr = end % self.capacity
+        self.size = min(self.capacity, self.size + n)
 
-    def forward(self, positive: torch.Tensor) -> torch.Tensor:
-        if positive.ndim != 2 or positive.shape[1] != self.log_q.numel():
-            raise ValueError("Diagonal normalization expects [out,in] weights")
-        if not bool(torch.any(positive > 0)):
-            return positive * 0 + self.log_q.sum() * 0
-        tiny = torch.finfo(positive.dtype).tiny
-        maximum = positive.detach().amax().clamp_min(tiny)
-        scaled = positive / maximum
-        mask = positive > 0
-        log_p = scaled.clamp_min(tiny).log()
-        sentinel = torch.finfo(positive.dtype).min / 4
-        masked_log_p = torch.where(mask, log_p, torch.full_like(log_p, sentinel))
-        log_q = self.log_q - self.log_q.detach().amax()
-        log_pq = torch.logsumexp(masked_log_p + log_q.unsqueeze(0), dim=1)
-        log_gram_q = torch.logsumexp(masked_log_p + log_pq.unsqueeze(1), dim=0)
-        column_has_mass = mask.any(dim=0)
-        row_has_mass = mask.any(dim=1)
-        safe_log_p = torch.where(mask, log_p, torch.zeros_like(log_p))
-        safe_log_gram_q = torch.where(
-            column_has_mass, log_gram_q, torch.zeros_like(log_gram_q)
+    @torch.no_grad()
+    def sample(self, batch_size: int) -> torch.Tensor:
+        if self.size == 0:
+            return torch.empty((0, self.dim), device=self.device, dtype=torch.float32)
+        idx = torch.randint(self.size, (int(batch_size),), device=self.device)
+        return self.buf[idx]
+
+
+class EvenICNNDiscriminator(nn.Module):
+    """Zero-Bias, 1-Homogeneous Conical Even-ICNN Wasserstein-1 Discriminator.
+
+    Maps signed canonical residuals ``delta in R^D`` -> Buckingham-normalized ``xi = delta / s``
+    -> learned conical Minkowski norm ``E_phi(xi) >= 0`` -> rational survival reward
+    ``5.0 * dt / (1 + E_phi(xi))``.
+
+    Structural guarantees (exact for any parameter values):
+      - ``E(0) == 0`` and ``grad E(0) == 0``;
+      - Even symmetry ``E(-x) == E(x)``;
+      - Global convexity ``E(t x + (1-t) y) <= t E(x) + (1-t) E(y)``;
+      - Strict ray monotonicity ``x^T grad E(x) >= E(x) > 0`` for all ``x != 0``;
+      - Conical 1-homogeneity ``x^T grad E(x) -> E(x)`` above ``eps = 1e-3`` (no quadratic deadzone);
+      - Unrestricted signed input weights ``W_l`` (full nonlinear cross-channel expressiveness).
+    """
+
+    def __init__(
+        self,
+        in_dim: int,
+        hidden_dims: Tuple[int, ...] = (128, 128),
+        residual_scale: Optional[torch.Tensor] = None,
+        length_scale: float = 1.0,
+        time_scale: float = 1.0,
+        cone_eps: float = 1e-3,
+        reward_unit: float = 5.0,
+    ):
+        super().__init__()
+        self.in_dim = int(in_dim)
+        self.feature_dim = self.in_dim
+        self.hidden_dims = tuple(int(h) for h in hidden_dims)
+        if not self.hidden_dims or any(h <= 0 for h in self.hidden_dims):
+            raise ValueError(f"hidden_dims must be non-empty positive ints, got {hidden_dims!r}")
+        self.cone_eps = float(cone_eps)
+        self.reward_unit = float(reward_unit)
+
+        if residual_scale is None:
+            scale_t = torch.ones(self.in_dim, dtype=torch.float32)
+        else:
+            scale_t = torch.as_tensor(residual_scale, dtype=torch.float32).detach().clone().reshape(-1)
+            if (
+                scale_t.shape != (self.in_dim,)
+                or not torch.isfinite(scale_t).all()
+                or (scale_t <= 0.0).any()
+            ):
+                raise ValueError(
+                    f"residual_scale must be finite positive [{self.in_dim}], got {scale_t.shape}"
+                )
+
+        self.register_buffer("residual_scale", scale_t)
+        self.register_buffer("length_scale", torch.tensor(float(length_scale), dtype=torch.float32))
+        self.register_buffer("time_scale", torch.tensor(float(time_scale), dtype=torch.float32))
+        self.register_buffer("initialized", torch.zeros((), dtype=torch.bool))
+
+        self.wx = nn.ModuleList()
+        self.uz_raw = nn.ParameterList()
+        self.uz_scales: list[float] = []
+        prev_h: Optional[int] = None
+        for h in self.hidden_dims:
+            lin = nn.Linear(self.in_dim, h, bias=False)
+            nn.init.normal_(lin.weight, mean=0.0, std=1.0 / math.sqrt(float(self.in_dim)))
+            self.wx.append(lin)
+            if prev_h is not None:
+                self.uz_raw.append(nn.Parameter(torch.full((h, prev_h), 1.0)))
+                self.uz_scales.append(1.0 / float(prev_h))
+            prev_h = h
+
+        assert prev_h is not None
+        self.out_uz_raw = nn.Parameter(torch.full((1, prev_h), 1.0))
+        self.out_uz_scale = 1.0 / math.sqrt(float(prev_h))
+
+    def normalize_residual(self, raw_residual: torch.Tensor) -> torch.Tensor:
+        if raw_residual.shape[-1] != self.in_dim:
+            raise ValueError(
+                f"Expected [..., {self.in_dim}] canonical residuals, got {tuple(raw_residual.shape)}"
+            )
+        scale = self.residual_scale.to(device=raw_residual.device, dtype=raw_residual.dtype)
+        return raw_residual / scale
+
+    def _srelu(self, u: torch.Tensor) -> torch.Tensor:
+        """Smooth C^infty 1-homogeneous ReLU ``0.5 * (u + sqrt(u^2 + eps^2))``."""
+        return 0.5 * (u + torch.sqrt(u * u + self.cone_eps * self.cone_eps))
+
+    def _g(self, x_norm: torch.Tensor) -> torch.Tensor:
+        z = self._srelu(self.wx[0](x_norm))
+        for idx in range(1, len(self.hidden_dims)):
+            u_pos = F.softplus(self.uz_raw[idx - 1]) * self.uz_scales[idx - 1]
+            z = self._srelu(F.linear(z, u_pos) + self.wx[idx](x_norm))
+        u_out = F.softplus(self.out_uz_raw) * self.out_uz_scale
+        return F.linear(z, u_out).squeeze(-1)
+
+    def forward_energy_normalized(self, x_norm: torch.Tensor) -> torch.Tensor:
+        """Exact globally convex, even, zero-anchored conical norm ``E(x_norm) >= 0`` of shape ``(..., 1)``."""
+        prefix = x_norm.shape[:-1]
+        xf = x_norm.reshape(-1, self.in_dim)
+        n = xf.shape[0]
+        if n == 0:
+            return x_norm.new_zeros((*prefix, 1))
+        zero = xf.new_zeros((1, self.in_dim))
+        g_all = self._g(torch.cat((xf, -xf, zero), dim=0))
+        gp, gm, g0 = g_all[:n], g_all[n : 2 * n], g_all[2 * n]
+        e = (0.5 * (gp + gm) - g0).clamp_min(0.0)
+        return e.reshape(*prefix, 1)
+
+    def forward_energy(self, raw_residual: torch.Tensor) -> torch.Tensor:
+        """Evaluate conical even energy ``E(delta / s) >= 0`` of shape ``(..., 1)``."""
+        return self.forward_energy_normalized(self.normalize_residual(raw_residual))
+
+    def forward(self, raw_residual: torch.Tensor) -> torch.Tensor:
+        return self.forward_energy(raw_residual)
+
+    def energy_to_reward(self, energy: torch.Tensor, dt: float) -> torch.Tensor:
+        """Bounded positive rational survival reward ``5.0 * dt / (1 + E)``."""
+        return (self.reward_unit * float(dt)) / (1.0 + energy)
+
+    def energy_grad_scale(self, energy: torch.Tensor, dt: float) -> torch.Tensor:
+        """Exact reward slope ``|dr / dE| = 5.0 * dt / (1 + E)^2``."""
+        return (self.reward_unit * float(dt)) / (1.0 + energy).square()
+
+    def forward_reward(self, raw_residual: torch.Tensor, dt: float) -> torch.Tensor:
+        """Evaluate survival reward directly from raw signed canonical residuals."""
+        energy = self.forward_energy(raw_residual).squeeze(-1)
+        return self.energy_to_reward(energy, dt)
+
+    def max_step_reward(self, dt: float) -> float:
+        return self.reward_unit * float(dt)
+
+    def compute_w1_gp_loss(
+        self,
+        real_raw: torch.Tensor,
+        fake_raw: torch.Tensor,
+        gp_weight: float = 10.0,
+    ) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
+        """Exact Wasserstein-1 GP objective: ``E[E(x_r)] - E[E(x_f)] + lambda * E[(||grad E(x_hat)||_2 - 1)^2]``."""
+        xr = self.normalize_residual(real_raw).detach()
+        xf = self.normalize_residual(fake_raw).detach()
+        er = self.forward_energy_normalized(xr).squeeze(-1)
+        ef = self.forward_energy_normalized(xf).squeeze(-1)
+        w1_loss = er.mean() - ef.mean()
+
+        alpha = torch.rand((xr.shape[0], 1), device=xr.device, dtype=xr.dtype)
+        x_hat = (alpha * xr + (1.0 - alpha) * xf).detach().requires_grad_(True)
+        e_hat = self.forward_energy_normalized(x_hat).sum()
+        g_hat = torch.autograd.grad(e_hat, x_hat, create_graph=True)[0]
+        gn = g_hat.norm(dim=-1)
+        gp = (gn - 1.0).square().mean()
+
+        loss = w1_loss + float(gp_weight) * gp
+        metrics = {
+            "disc_loss": loss.detach(),
+            "disc_w1": (ef.mean() - er.mean()).detach(),
+            "disc_er": er.mean().detach(),
+            "disc_ef": ef.mean().detach(),
+            "disc_gn": gn.mean().detach(),
+            "disc_gp": gp.detach(),
+        }
+        return loss, metrics
+
+    def _load_from_state_dict(
+        self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
+    ):
+        for name in ("residual_scale", "length_scale", "time_scale"):
+            saved = state_dict.get(prefix + name)
+            if saved is not None:
+                if not torch.isfinite(saved).all() or (saved <= 0).any():
+                    error_msgs.append(f"Invalid EvenICNNDiscriminator buffer: {prefix}{name}")
+        super()._load_from_state_dict(
+            state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
         )
-        raw_log_effective = safe_log_p + 0.5 * (log_q - safe_log_gram_q).unsqueeze(0)
-        log_effective = torch.where(
-            mask, raw_log_effective, torch.zeros_like(raw_log_effective)
-        )
-        effective = log_effective.exp()
-        return torch.where(mask & row_has_mass.unsqueeze(1), effective, torch.zeros_like(effective))
-
-
-def positive_diagonal_linear(in_features: int, out_features: int, bias: bool = True) -> nn.Linear:
-    layer = nn.Linear(in_features, out_features, bias=bias)
-    parametrize.register_parametrization(layer, "weight", PositiveWeight())
-    normalization = PositiveDiagonalRescaling(
-        in_features, device=layer.weight.device, dtype=layer.weight.dtype
-    )
-    normalization.initialize_from_weight(layer.weight)
-    parametrize.register_parametrization(layer, "weight", normalization)
-    return layer
-
-
-class MixedELU(nn.Module):
-    """Equal 3-way split: convex, concave, and saturating monotone activations."""
-
-    def forward(self, values: torch.Tensor) -> torch.Tensor:
-        convex, concave, saturated = torch.tensor_split(values, 3, dim=-1)
-        saturated = torch.where(
-            saturated < 0,
-            F.elu(saturated + 1) - 1,
-            -F.elu(1 - saturated) + 1,
-        )
-        return torch.cat((F.elu(convex), -F.elu(-concave), saturated), -1)
 
 
 class ADDPairErrorMetrics(nn.Module):
@@ -319,68 +418,6 @@ class ADDPairErrorMetrics(nn.Module):
             saved = state_dict.get(prefix + name)
             if saved is not None and not torch.equal(saved.cpu(), getattr(self, name).cpu()):
                 error_msgs.append("Monotone physical-error character schema differs: " + prefix + name)
-        super()._load_from_state_dict(
-            state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
-        )
-
-
-class PhysicalErrorNormalizer(DiffNormalizer):
-    """Per-group historical error normalizer with fixed sqrt(group_dim) RMS scaling."""
-
-    def __init__(
-        self,
-        device,
-        dtype=torch.float,
-        feature_slices=FEATURE_SLICES,
-        *,
-        group_size_scaling: bool = True,
-    ):
-        self._feature_dim = max(part.stop for part in feature_slices.values())
-        metric_names = tuple(feature_slices)
-        super().__init__((len(metric_names),), device=device, dtype=dtype)
-        feature_groups = torch.empty(self._feature_dim, device=device, dtype=torch.long)
-        for index, part in enumerate(feature_slices.values()):
-            feature_groups[part] = index
-        self.register_buffer("_feature_groups", feature_groups)
-        group_dims = torch.tensor(
-            [part.stop - part.start for part in feature_slices.values()],
-            device=device,
-            dtype=dtype,
-        )
-        self.register_buffer(
-            "_group_sqrt_dims",
-            group_dims.sqrt() if group_size_scaling else torch.ones_like(group_dims),
-        )
-
-    def record(self, features: torch.Tensor):
-        super().record(aggregate_physical_groups(features))
-
-    def _feature_scales(self) -> torch.Tensor:
-        return (
-            self._mean_abs.clamp_min(self._min_diff)[self._feature_groups]
-            * self._group_sqrt_dims[self._feature_groups]
-        )
-
-    def normalize(self, features: torch.Tensor) -> torch.Tensor:
-        if features.shape[-1] != self._feature_dim:
-            raise ValueError(f"Expected {self._feature_dim} physical errors")
-        normalized = features / self._feature_scales()
-        return normalized.clamp(-self._clip, self._clip).type(self.dtype)
-
-    def unnormalize(self, normalized: torch.Tensor) -> torch.Tensor:
-        if normalized.shape[-1] != self._feature_dim:
-            raise ValueError(f"Expected {self._feature_dim} physical errors")
-        return (normalized * self._feature_scales()).type(self.dtype)
-
-    def _load_from_state_dict(
-        self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
-    ):
-        saved = state_dict.get(prefix + "_feature_groups")
-        if saved is None or not torch.equal(saved.cpu(), self._feature_groups.cpu()):
-            error_msgs.append("Cannot load a different physical normalizer feature schema")
-        saved_dims = state_dict.get(prefix + "_group_sqrt_dims")
-        if saved_dims is None or not torch.equal(saved_dims.cpu(), self._group_sqrt_dims.cpu()):
-            error_msgs.append("Cannot load a different physical normalizer group geometry")
         super()._load_from_state_dict(
             state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
         )

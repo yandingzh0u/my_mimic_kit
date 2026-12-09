@@ -1,4 +1,0 @@
-smoke 8192 environments, 3 updates
-smoke pressure passed
-formal 8192 environments, 2000 updates, fresh seed=0
-formal complete: 2000 updates, 524288000 samples

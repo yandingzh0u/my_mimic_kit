@@ -1,9 +1,11 @@
-"""Unified MIRA model: LN+GELU Actor-Critic, Lie-GenCoord World Model, and Monotone CMNN.
+"""Unified MIRA model: LN+GELU Actor-Critic, 68-D Lie-GenCoord WM, and 124-D Even-ICNN W1-GP Discriminator.
 
-Actor defaults to SuperMimic's ``[2048, 1024, 512, 256]`` LayerNorm+GELU trunk,
-Critic to ``[512, 512, 256]`` LayerNorm+GELU, World Model to ``[2048, 2048, 2048]``
-Lie-GenCoord dynamics, and Discriminator to MIRA's anchored, componentwise
-monotone, 1-Lipschitz CMNN over physical error channels.
+Actor defaults to ``[2048, 1024, 512, 256]`` LayerNorm+GELU trunk,
+Critic to ``[512, 512, 256]`` LayerNorm+GELU with a single scalar value head,
+World Model to ``[2048, 2048, 2048]`` Quadrature-Defect Lie-GenCoord dynamics,
+and Discriminator to ``EvenICNNDiscriminator`` (``[128, 128]``) operating on the
+exact 124-D SE(3)-invariant signed canonical tracking tangent nondimensionalized
+solely by pure Buckingham Pi constants ``(L0, T0)`` and König root factor ``sqrt(B)``.
 """
 
 from __future__ import annotations
@@ -25,18 +27,13 @@ from learning.mira.monotone import (
     EXPECTED_GROUPS,
     FEATURE_DIM,
     FEATURE_SLICES,
-    HIDDEN_WIDTHS,
     METRIC_NAMES,
     MONOTONE_SCHEMA_VERSION,
     ADDPairErrorMetrics,
-    MixedELU,
-    PhysicalErrorNormalizer,
-    PositiveDiagonalRescaling,
-    PositiveWeight,
+    EvenICNNDiscriminator,
     aggregate_error_metrics,
     aggregate_physical_groups,
     physical_feature_slices,
-    positive_diagonal_linear,
 )
 from learning.mira.muon import build_ln_gelu_mlp
 from learning.mira.world_model import DynamicsModel
@@ -45,16 +42,18 @@ from learning.mira.world_model import DynamicsModel
 DEFAULT_ACTOR_HIDDEN = (2048, 1024, 512, 256)
 DEFAULT_CRITIC_HIDDEN = (512, 512, 256)
 DEFAULT_DYNAMICS_HIDDEN = (2048, 2048, 2048)
+DEFAULT_DISC_HIDDEN = (128, 128)
 
 
 class MIRAModel(nn.Module):
-    """Welded MIRA model combining SuperMimic WM+Actor-Critic and MIRA CMNN."""
+    """Unified MIRA model: Actor, Critic, Lie-GenCoord World Model, and Even-ICNN Discriminator."""
 
     def __init__(
         self,
         config: dict,
         env,
         representation: LieGenCoordRepresentation | None = None,
+        buckingham_horizon: int = 12,
     ):
         super().__init__()
         obs_dim = int(np.prod(env.get_obs_space().shape))
@@ -66,6 +65,7 @@ class MIRAModel(nn.Module):
         actor_hidden = tuple(int(x) for x in config.get("actor_hidden_dims", DEFAULT_ACTOR_HIDDEN))
         critic_hidden = tuple(int(x) for x in config.get("critic_hidden_dims", DEFAULT_CRITIC_HIDDEN))
         dyn_hidden = tuple(int(x) for x in config.get("dynamics_hidden_dims", DEFAULT_DYNAMICS_HIDDEN))
+        disc_hidden = tuple(int(x) for x in config.get("disc_hidden_dims", DEFAULT_DISC_HIDDEN))
 
         # Actor: [2048, 1024, 512, 256] + LayerNorm + GELU -> GaussianDiag head
         self._actor_layers = build_ln_gelu_mlp(obs_dim, actor_hidden)
@@ -80,12 +80,12 @@ class MIRAModel(nn.Module):
             init_output_scale=a_init_scale,
         )
 
-        # Critic: [512, 512, 256] + LayerNorm + GELU -> scalar value
+        # Single Scalar Critic: [512, 512, 256] + LayerNorm + GELU -> scalar value
         self._critic_layers = build_ln_gelu_mlp(obs_dim, critic_hidden)
         self._critic_out = nn.Linear(critic_hidden[-1], 1)
         nn.init.zeros_(self._critic_out.bias)
 
-        # Differentiable Lie-GenCoord World Model
+        # Differentiable Quadrature-Defect Lie-GenCoord World Model
         if representation is None:
             representation = LieGenCoordRepresentation(env=env)
         self.dynamics = DynamicsModel(
@@ -94,17 +94,18 @@ class MIRAModel(nn.Module):
             hidden_dims=dyn_hidden,
         )
 
-        # MIRA Monotone 1-Lipschitz CMNN Discriminator
+        # Globally convex even W1-GP discriminator on Buckingham-scaled 124-D canonical tangent
         self._pair_metrics = ADDPairErrorMetrics(env)
-        w0, w1 = HIDDEN_WIDTHS
-        self._disc_energy = nn.Sequential(
-            positive_diagonal_linear(self._pair_metrics.feature_dim, w0),
-            MixedELU(),
-            positive_diagonal_linear(w0, w1),
-            MixedELU(),
-            positive_diagonal_linear(w1, 1, bias=False),
+        l0, t0, residual_scale = representation.compute_buckingham_scales(
+            env, horizon=buckingham_horizon
         )
-        self._anchor_logit = nn.Parameter(torch.zeros(()))
+        self._disc = EvenICNNDiscriminator(
+            in_dim=representation.canonical_residual_dim,
+            hidden_dims=disc_hidden,
+            residual_scale=residual_scale,
+            length_scale=l0,
+            time_scale=t0,
+        )
 
     def eval_actor(self, norm_obs: torch.Tensor):
         return self._action_dist(self._actor_layers(norm_obs))
@@ -112,16 +113,11 @@ class MIRAModel(nn.Module):
     def eval_critic(self, norm_obs: torch.Tensor) -> torch.Tensor:
         return self._critic_out(self._critic_layers(norm_obs))
 
-    def eval_disc_raw(self, disc_obs: torch.Tensor) -> torch.Tensor:
-        feature_dim = self._pair_metrics.feature_dim
-        if disc_obs.ndim != 2 or disc_obs.shape[-1] != feature_dim:
-            raise ValueError(f"MIRA expects {feature_dim} normalized physical errors")
-        anchor = disc_obs.new_zeros((1, feature_dim))
-        energy = self._disc_energy(torch.cat((disc_obs, anchor), dim=0))
-        return self._anchor_logit - (energy[:-1] - energy[-1:])
+    def eval_disc_energy(self, raw_residual: torch.Tensor) -> torch.Tensor:
+        return self._disc.forward_energy(raw_residual)
 
-    def eval_disc(self, disc_obs: torch.Tensor) -> torch.Tensor:
-        return self.eval_disc_raw(disc_obs)
+    def eval_reward(self, raw_residual: torch.Tensor, dt: float) -> torch.Tensor:
+        return self._disc.forward_reward(raw_residual, dt)
 
     def pair_to_error_metrics(self, policy: torch.Tensor, reference: torch.Tensor) -> torch.Tensor:
         return self._pair_metrics(policy, reference)
@@ -140,24 +136,7 @@ class MIRAModel(nn.Module):
         return list(self.dynamics.parameters())
 
     def get_disc_params(self) -> List[nn.Parameter]:
-        return list(self._disc_energy.parameters()) + [self._anchor_logit]
-
-    def get_disc_logit_weights(self) -> torch.Tensor:
-        return self._disc_energy[-1].weight.flatten()
-
-    def _load_from_state_dict(
-        self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
-    ):
-        for index in (0, 2, 4):
-            prefix_weight = f"{prefix}_disc_energy.{index}.parametrizations.weight."
-            for suffix in ("original", "1.log_q"):
-                key = prefix_weight + suffix
-                value = state_dict.get(key)
-                if value is not None and (not value.is_floating_point() or not torch.isfinite(value).all()):
-                    error_msgs.append("Invalid CMNN weight parameter: " + key)
-        super()._load_from_state_dict(
-            state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
-        )
+        return list(self._disc.parameters())
 
 
 __all__ = [
@@ -168,20 +147,16 @@ __all__ = [
     "CARRY_VELOCITY_GROUPS",
     "DEFAULT_ACTOR_HIDDEN",
     "DEFAULT_CRITIC_HIDDEN",
+    "DEFAULT_DISC_HIDDEN",
     "DEFAULT_DYNAMICS_HIDDEN",
     "EXPECTED_GROUPS",
+    "EvenICNNDiscriminator",
     "FEATURE_DIM",
     "FEATURE_SLICES",
-    "HIDDEN_WIDTHS",
     "METRIC_NAMES",
     "MIRAModel",
     "MONOTONE_SCHEMA_VERSION",
-    "MixedELU",
-    "PhysicalErrorNormalizer",
-    "PositiveDiagonalRescaling",
-    "PositiveWeight",
     "aggregate_error_metrics",
     "aggregate_physical_groups",
     "physical_feature_slices",
-    "positive_diagonal_linear",
 ]

@@ -1,5 +1,0 @@
-{
-  "actor_initial_sha256": "437588dfad13fee4c5c65a948d5fe3ccd0c20a70a1bb9282af779acf93333c7b",
-  "critic_initial_sha256": "559b4ae633c3690f816ed7ae87d37492b30e36327a4a5a1d275642f1517a2f1a",
-  "source": "/home/y/my_project/MimicKit/output/paper_benchmark/dare_cmnn64_group_rms_backflip_2000_8192_seed0_20261113/initial_state.json"
-}

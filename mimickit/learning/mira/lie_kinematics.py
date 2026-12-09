@@ -65,6 +65,70 @@ def safe_quat_geodesic_angle(
     return 2.0 * torch.atan2(v_norm, w_abs)
 
 
+def safe_quat_log(dq: torch.Tensor, eps: float = 1e-10) -> torch.Tensor:
+    """Differentiable SO(3) logarithm ``log(dq)`` in ``R^3`` (antipodal-invariant)."""
+    sign = torch.where(dq[..., 3:4] >= 0.0, 1.0, -1.0)
+    dq = dq * sign
+    vec = dq[..., :3]
+    w = dq[..., 3:4].clamp_min(1e-7)
+    v_norm = torch.sqrt(torch.sum(vec * vec, dim=-1, keepdim=True) + eps)
+    theta = 2.0 * torch.atan2(v_norm, w)
+    return vec * (theta / v_norm)
+
+
+def safe_quat_log_diff(
+    qa: torch.Tensor,
+    qb: torch.Tensor,
+    eps: float = 1e-10,
+) -> torch.Tensor:
+    """Differentiable SO(3) tangent ``log(qb^{-1} * qa)`` in ``R^3`` (antipodal-invariant)."""
+    return safe_quat_log(torch_util.quat_mul(torch_util.quat_conjugate(qb), qa), eps=eps)
+
+
+def quat_to_rotmat(q: torch.Tensor) -> torch.Tensor:
+    """Differentiable C^infty xyzw unit quaternion -> ``(..., 3, 3)`` rotation matrix.
+
+    Exact quadratic polynomial in quaternion components: smooth everywhere with zero
+    pi-singularity and exact antipodal double-cover invariance ``R(-q) == R(q)``.
+    """
+    x, y, z, w = q.unbind(-1)
+    xx, yy, zz = x * x, y * y, z * z
+    xy, xz, yz = x * y, x * z, y * z
+    wx, wy, wz = w * x, w * y, w * z
+    r0 = torch.stack((1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy)), dim=-1)
+    r1 = torch.stack((2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)), dim=-1)
+    r2 = torch.stack((2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy)), dim=-1)
+    return torch.stack((r0, r1, r2), dim=-2)
+
+
+def rotmat_to_quat(matrix: torch.Tensor) -> torch.Tensor:
+    """Differentiable Shepperd conversion ``(..., 3, 3)`` rotation matrix -> unit xyzw quat."""
+    m00, m01, m02 = matrix[..., 0, :].unbind(-1)
+    m10, m11, m12 = matrix[..., 1, :].unbind(-1)
+    m20, m21, m22 = matrix[..., 2, :].unbind(-1)
+    diagonals = torch.stack((
+        1.0 + m00 + m11 + m22,
+        1.0 + m00 - m11 - m22,
+        1.0 - m00 + m11 - m22,
+        1.0 - m00 - m11 + m22,
+    ), -1)
+    candidates = torch.stack((
+        torch.stack((diagonals[..., 0], m21 - m12, m02 - m20, m10 - m01), -1),
+        torch.stack((m21 - m12, diagonals[..., 1], m10 + m01, m02 + m20), -1),
+        torch.stack((m02 - m20, m10 + m01, diagonals[..., 2], m12 + m21), -1),
+        torch.stack((m10 - m01, m20 + m02, m21 + m12, diagonals[..., 3]), -1),
+    ), -2)
+    selected = diagonals.argmax(-1)
+    indices = selected[..., None, None].expand(selected.shape + (1, 4))
+    wxyz = F.normalize(candidates.gather(-2, indices).squeeze(-2), dim=-1)
+    return torch.cat((wxyz[..., 1:], wxyz[..., :1]), -1)
+
+
+def tan_norm_to_quat(tan_norm: torch.Tensor) -> torch.Tensor:
+    """Decode a 6D ``(tan, norm)`` rotation to unit xyzw quaternion without pi-singularity."""
+    return rotmat_to_quat(torch_util.tan_norm_to_matrix(tan_norm))
+
+
 def quat_to_tan_norm_diff(q: torch.Tensor) -> torch.Tensor:
     """Differentiable 6D (tan, norm) rotation from xyzw quaternion."""
     x, y, z, w = q.unbind(-1)
@@ -115,6 +179,7 @@ class LieGenCoordRepresentation(nn.Module):
         spherical_right_mul: bool = True,
         default_dt: float = 1.0 / 30.0,
         scene_object: Optional[SceneObjectAdapter] = None,
+        quadrature_defect: bool = False,
     ):
         super().__init__()
         char = env._kin_char_model
@@ -165,8 +230,12 @@ class LieGenCoordRepresentation(nn.Module):
             + self.dof_size
             + self.scene_object.rep_dim
         )
-        self.human_pred_dim = 6 + self.dof_size
-        self.prediction_dim = self.human_pred_dim + self.scene_object.pred_dim
+        self.quadrature_defect = bool(quadrature_defect)
+        self.human_vel_pred_dim = 6 + self.dof_size
+        pred_mult = 2 if self.quadrature_defect else 1
+        self.human_pred_dim = pred_mult * self.human_vel_pred_dim
+        self.obj_pred_dim = pred_mult * self.scene_object.pred_dim
+        self.prediction_dim = self.human_pred_dim + self.obj_pred_dim
 
         # Kinematic tree buffers
         self._parents = tuple(int(char.get_parent_id(j)) for j in range(self.num_joints))
@@ -225,6 +294,44 @@ class LieGenCoordRepresentation(nn.Module):
             self.register_buffer("key_body_ids", env._key_body_ids.detach().clone().long())
         else:
             self.register_buffer("key_body_ids", torch.empty(0, dtype=torch.long))
+
+        # 124-D SE(3)-invariant signed canonical tracking tangent (+12-D for dynamic Carry box):
+        # [dp_root(3), dp_rel_bodies((J-1)*3), dtheta_all_bodies(J*3),
+        #  dv_root(3), dw_root(3), d_dof_vel(D), obj_canonical(...)]
+        self.human_canonical_dim = (
+            3
+            + self.num_nonroot_joints * 3
+            + self.num_joints * 3
+            + 3
+            + 3
+            + self.dof_size
+        )
+        self.canonical_residual_dim = (
+            self.human_canonical_dim + self.scene_object.canonical_residual_dim
+        )
+
+    def pack_state(
+        self,
+        root_pos: torch.Tensor,
+        root_rot: torch.Tensor,
+        root_vel: torch.Tensor,
+        root_avel: torch.Tensor,
+        joint_rot: torch.Tensor,
+        dof_vel: torch.Tensor,
+        obj_state: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        """Pack kinematic state tensors into ``(..., full_state_dim)`` (or human_state_dim)."""
+        parts = [
+            root_pos,
+            root_rot,
+            root_vel,
+            root_avel,
+            joint_rot.flatten(-2),
+            dof_vel,
+        ]
+        if obj_state is not None:
+            parts.append(obj_state)
+        return torch.cat(parts, dim=-1)
 
     @torch.no_grad()
     def pack_from_env(self, env) -> torch.Tensor:
@@ -315,21 +422,28 @@ class LieGenCoordRepresentation(nn.Module):
         root_pos, root_rot, root_vel, root_avel, joint_rot, dof_vel = self.unpack(state)
 
         human_pred = pred[..., : self.human_pred_dim].clamp(-50.0, 50.0)
-        dv_world = torch_util.quat_rotate(root_rot, human_pred[..., 0:3])
-        dw_world = torch_util.quat_rotate(root_rot, human_pred[..., 3:6])
+        dv_block = human_pred[..., : self.human_vel_pred_dim]
+        dv_world = torch_util.quat_rotate(root_rot, dv_block[..., 0:3])
+        dw_world = torch_util.quat_rotate(root_rot, dv_block[..., 3:6])
 
         next_root_vel = (root_vel + dv_world).clamp(-30.0, 30.0)
         next_root_avel = (root_avel + dw_world).clamp(-40.0, 40.0)
 
         v_eff = root_vel + c * (next_root_vel - root_vel)
         w_eff = root_avel + c * (next_root_avel - root_avel)
+        next_dof_vel = (dof_vel + dv_block[..., 6:]).clamp(-50.0, 50.0)
+        dq_eff = dof_vel + c * (next_dof_vel - dof_vel)
+
+        if self.quadrature_defect:
+            q_block = human_pred[..., self.human_vel_pred_dim : self.human_pred_dim]
+            v_eff = (v_eff + torch_util.quat_rotate(root_rot, q_block[..., 0:3])).clamp(-30.0, 30.0)
+            w_eff = (w_eff + torch_util.quat_rotate(root_rot, q_block[..., 3:6])).clamp(-40.0, 40.0)
+            dq_eff = (dq_eff + q_block[..., 6:]).clamp(-50.0, 50.0)
+
         next_root_pos = root_pos + v_eff * dt
         next_root_rot = F.normalize(
             torch_util.quat_mul(safe_exp_map_to_quat(w_eff * dt), root_rot), dim=-1
         )
-
-        next_dof_vel = (dof_vel + human_pred[..., 6:]).clamp(-50.0, 50.0)
-        dq_eff = dof_vel + c * (next_dof_vel - dof_vel)
 
         parts: List[torch.Tensor] = []
         if self._sph_j:
@@ -387,6 +501,257 @@ class LieGenCoordRepresentation(nn.Module):
             body_rot.append(curr_rot)
 
         return torch.stack(body_pos, dim=-2), torch.stack(body_rot, dim=-2)
+
+    def canonical_signed_residual_from_fk(
+        self,
+        state: torch.Tensor,
+        body_pos: torch.Tensor,
+        body_rot: torch.Tensor,
+        ref_root_pos: torch.Tensor,
+        ref_root_rot: torch.Tensor,
+        ref_root_vel: torch.Tensor,
+        ref_root_avel: torch.Tensor,
+        ref_dof_vel: torch.Tensor,
+        ref_body_pos: torch.Tensor,
+        ref_body_rot: torch.Tensor,
+        ref_obj_state: Optional[torch.Tensor] = None,
+        env=None,
+    ) -> torch.Tensor:
+        """Exact SE(3)-invariant signed canonical tracking residual (124-D humanoid + optional object).
+
+        Exact signed Lie-tangent lift of the 64-D ADD tracking space:
+            ``[dp_root (3), dp_rel_bodies ((J-1)*3), dtheta_all_bodies (J*3),
+               dv_root (3), dw_root (3), d_dof_vel (D), obj_residual (...)]``
+        with world translational and root velocity deltas rotated into ``ref_root_rot^{-1}``.
+        """
+        rp, _, rv, rw, _, dv = self.unpack(state)
+        q_inv = torch_util.quat_conjugate(ref_root_rot)
+        q_inv_b = q_inv.unsqueeze(-2).expand(
+            *body_pos.shape[:-2], self.num_nonroot_joints, 4
+        )
+
+        dp_root = torch_util.quat_rotate(q_inv, rp - ref_root_pos)
+        rel_bp = (body_pos[..., 1:, :] - rp.unsqueeze(-2)) - (
+            ref_body_pos[..., 1:, :] - ref_root_pos.unsqueeze(-2)
+        )
+        dp_body = torch_util.quat_rotate(q_inv_b, rel_bp).flatten(-2)
+        dth_body = safe_quat_log_diff(body_rot, ref_body_rot).flatten(-2)
+        dv_root = torch_util.quat_rotate(q_inv, rv - ref_root_vel)
+        dw_root = torch_util.quat_rotate(q_inv, rw - ref_root_avel)
+        ddv = dv - ref_dof_vel
+        human = torch.cat((dp_root, dp_body, dth_body, dv_root, dw_root, ddv), dim=-1)
+
+        if self.scene_object.tracks_canonical_body and ref_obj_state is not None:
+            obj_a = self.unpack_object(state) if state.shape[-1] == self.full_state_dim else None
+            if obj_a is not None:
+                obj_res = self.scene_object.canonical_signed_residual(
+                    obj_a, ref_obj_state, ref_root_rot, env=env
+                )
+                if obj_res is not None:
+                    return torch.cat((human, obj_res), dim=-1)
+        return human
+
+    def canonical_signed_residual(
+        self,
+        state_a: torch.Tensor,
+        state_b: torch.Tensor,
+        env=None,
+    ) -> torch.Tensor:
+        """Exact SE(3)-invariant signed canonical residual between two packed states."""
+        rp_a, rr_a, _, _, jr_a, _ = self.unpack(state_a)
+        rp_b, rr_b, rv_b, rw_b, jr_b, dv_b = self.unpack(state_b)
+        bp_a, br_a = self.forward_kinematics(rp_a, rr_a, jr_a)
+        bp_b, br_b = self.forward_kinematics(rp_b, rr_b, jr_b)
+        obj_b = self.unpack_object(state_b) if state_b.shape[-1] == self.full_state_dim else None
+        return self.canonical_signed_residual_from_fk(
+            state=state_a,
+            body_pos=bp_a,
+            body_rot=br_a,
+            ref_root_pos=rp_b,
+            ref_root_rot=rr_b,
+            ref_root_vel=rv_b,
+            ref_root_avel=rw_b,
+            ref_dof_vel=dv_b,
+            ref_body_pos=bp_b,
+            ref_body_rot=br_b,
+            ref_obj_state=obj_b,
+            env=env,
+        )
+
+    @torch.no_grad()
+    def disc_obs_pair_to_canonical_residual(
+        self,
+        policy_obs: torch.Tensor,
+        ref_obs: torch.Tensor,
+        env=None,
+    ) -> torch.Tensor:
+        """Recover exact signed canonical residual from paired global ADD observations."""
+        if policy_obs.shape[0] == 0:
+            return policy_obs.new_zeros((0, self.canonical_residual_dim))
+        prefix = policy_obs.shape[:-1]
+        j_end = 9 + self.num_nonroot_joints * 6
+        v_start = j_end + self.num_joints * 3
+        w_start = v_start + 3
+        dv_start = w_start + 3
+        dv_end = dv_start + self.dof_size
+
+        def _unpack_disc_state(obs: torch.Tensor) -> torch.Tensor:
+            rp = obs[..., 0:3]
+            rr = tan_norm_to_quat(obs[..., 3:9])
+            jr = tan_norm_to_quat(obs[..., 9:j_end].reshape(*prefix, self.num_nonroot_joints, 6))
+            rv = obs[..., v_start:w_start]
+            rw = obs[..., w_start:dv_start]
+            dv = obs[..., dv_start:dv_end]
+            obj: Optional[torch.Tensor] = None
+            if self.scene_object.tracks_canonical_body and obs.shape[-1] >= dv_end + 7:
+                bpos = obs[..., dv_end : dv_end + 3]
+                brot = F.normalize(obs[..., dv_end + 3 : dv_end + 7], dim=-1)
+                if getattr(env, "tracks_box_velocity", False) and obs.shape[-1] >= dv_end + 10:
+                    bvel = obs[..., dv_end + 7 : dv_end + 10]
+                else:
+                    bvel = torch.zeros_like(bpos)
+                bavel = torch.zeros_like(bpos)
+                obj = torch.cat((bpos, brot, bvel, bavel), dim=-1)
+            return self.pack_state(rp, rr, rv, rw, jr, dv, obj_state=obj)
+
+        return self.canonical_signed_residual(
+            _unpack_disc_state(policy_obs), _unpack_disc_state(ref_obs), env=env
+        )
+
+    @torch.no_grad()
+    def _angular_disp_and_vel_sq(
+        self, state_a: torch.Tensor, state_b: torch.Tensor
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Minimal-coordinate angular displacement & angular velocity squared norms."""
+        _, rr_a, _, rw_a, jr_a, dv_a = self.unpack(state_a)
+        _, rr_b, _, rw_b, jr_b, dv_b = self.unpack(state_b)
+        dth_root = safe_quat_log_diff(rr_a, rr_b)
+        dth_j_full = safe_quat_log_diff(jr_a, jr_b)
+
+        prefix = rr_a.shape[:-1]
+        dth_dof = rr_a.new_zeros((*prefix, self.dof_size))
+        if self._sph_j:
+            sph_vec = dth_j_full[..., self.sph_j_idx, :]
+            dth_dof = dth_dof.scatter(
+                -1,
+                self.sph_dof_idx.reshape(1, -1).expand(*prefix, -1),
+                sph_vec.flatten(-2),
+            )
+        if self._hinge_j:
+            hg_vec = dth_j_full[..., self.hinge_j_idx, :]
+            hg_ang = (hg_vec * self.hinge_axes).sum(dim=-1)
+            dth_dof = dth_dof.scatter(
+                -1,
+                self.hinge_dof_idx.view(*([1] * len(prefix)), -1).expand(*prefix, -1),
+                hg_ang,
+            )
+        th_sq = dth_root.double().square().sum() + dth_dof.double().square().sum()
+        w_sq = (rw_a - rw_b).double().square().sum() + (dv_a - dv_b).double().square().sum()
+        return th_sq, w_sq
+
+    @torch.no_grad()
+    def build_buckingham_scale(self, length_scale: float, time_scale: float) -> torch.Tensor:
+        """Build exact König-Base Buckingham Pi scale vector ``s`` (``xi = delta / s``).
+
+        Uses ONLY two physical constants ``(L0, T0)`` plus the exact König whole-body
+        floating-base inertia factor ``sqrt(B)`` on root channels ``(RP, RR, RV, AV)``.
+        """
+        L0 = max(float(length_scale), 1e-3)
+        T0 = max(float(time_scale), 1e-3)
+        sqrt_B = math.sqrt(float(self.num_joints))
+        j_child = self.num_nonroot_joints
+
+        s = torch.empty(self.canonical_residual_dim, dtype=torch.float32)
+        p0 = 0
+        s[p0 : p0 + 3] = L0 / sqrt_B                      # RP (m)
+        p0 += 3
+        s[p0 : p0 + j_child * 3] = L0                     # BP (m)
+        p0 += j_child * 3
+        s[p0 : p0 + 3] = 1.0 / sqrt_B                     # RR (rad)
+        p0 += 3
+        s[p0 : p0 + j_child * 3] = 1.0                    # BR (rad)
+        p0 += j_child * 3
+        s[p0 : p0 + 3] = (L0 / T0) / sqrt_B               # RV (m/s)
+        p0 += 3
+        s[p0 : p0 + 3] = (1.0 / T0) / sqrt_B              # AV (rad/s)
+        p0 += 3
+        s[p0 : p0 + self.dof_size] = 1.0 / T0             # DV (rad/s)
+        p0 += self.dof_size
+        if self.scene_object.canonical_residual_dim == 12:
+            s[p0 : p0 + 3] = L0                           # box pos (m)
+            s[p0 + 3 : p0 + 6] = 1.0                      # box ori (rad)
+            s[p0 + 6 : p0 + 9] = L0 / T0                  # box vel (m/s)
+            s[p0 + 9 : p0 + 12] = 1.0 / T0                # box avel (rad/s)
+        elif self.scene_object.canonical_residual_dim > 0:
+            s[p0:] = 1.0
+        return s
+
+    @torch.no_grad()
+    def compute_buckingham_scales(
+        self, env, horizon: int = 12
+    ) -> Tuple[float, float, torch.Tensor]:
+        """Compute pure Buckingham constants ``(L0, T0)`` once from reference kinematics.
+
+        - ``L0 = RMS(||p_b* - p_0*||_2)``: skeleton geometric radius of gyration (meters)
+        - ``T0 = RMS(dtheta*_{1..H}) / RMS(dw*_{1..H})``: horizon-matched angular time scale (s)
+        Falls back to rest-pose FK ``L0`` and ``T0 = 2.5 * dt`` when ``env`` has no ``_motion_lib``.
+        """
+        mlib = getattr(env, "_motion_lib", None)
+        dev = self.local_translation.device
+        if mlib is None or not hasattr(mlib, "get_num_motions") or mlib.get_num_motions() <= 0:
+            id_q = torch.tensor([[0.0, 0.0, 0.0, 1.0]], device=dev)
+            bp, _ = self.forward_kinematics(
+                torch.zeros((1, 3), device=dev),
+                id_q,
+                id_q.unsqueeze(1).expand(1, self.num_nonroot_joints, 4),
+            )
+            rel_bp = bp[:, 1:, :] - bp[:, 0:1, :]
+            L0 = float(rel_bp.norm(dim=-1).square().mean().sqrt().clamp_min(0.1).item())
+            T0 = float(2.5 * self.dt)
+            return L0, T0, self.build_buckingham_scale(L0, T0).to(dev)
+
+        dt = float(self.dt)
+        mlib_dev = getattr(mlib, "_device", dev)
+        rep_dev = dev
+        if mlib_dev != rep_dev:
+            self.to(mlib_dev)
+        try:
+            sq_r = 0.0
+            cnt_r = 0
+            sq_th = 0.0
+            sq_w = 0.0
+            cnt_ang = 0
+            ang_dims = 3 + self.dof_size
+            H = max(1, int(horizon))
+
+            for mid in range(int(mlib.get_num_motions())):
+                length = float(mlib.get_motion_length(torch.tensor([mid], device=mlib_dev)).item())
+                n_frames = max(2, int(round(length / dt)) + 1)
+                ts = torch.linspace(0.0, length, n_frames, device=mlib_dev)
+                mids = torch.full((n_frames,), mid, dtype=torch.long, device=mlib_dev)
+                r_pos, r_rot, r_vel, r_avel, j_rot, d_vel = mlib.calc_motion_frame(mids, ts)
+                bp, _ = self.forward_kinematics(r_pos, r_rot, j_rot)
+                rel_bp = bp[:, 1:, :] - bp[:, 0:1, :]
+                sq_r += float(rel_bp.double().square().sum().item())
+                cnt_r += int(rel_bp.shape[0] * rel_bp.shape[1])
+
+                clip_s = self.pack_state(r_pos, r_rot, r_vel, r_avel, j_rot, d_vel)
+                max_k = min(H, n_frames - 1)
+                for k in range(1, max_k + 1):
+                    th_k, w_k = self._angular_disp_and_vel_sq(clip_s[k:], clip_s[:-k])
+                    sq_th += float(th_k.item())
+                    sq_w += float(w_k.item())
+                    cnt_ang += (n_frames - k) * ang_dims
+
+            L0 = math.sqrt(sq_r / max(cnt_r, 1)) if cnt_r > 0 else 0.45
+            rms_th = math.sqrt(sq_th / max(cnt_ang, 1)) if cnt_ang > 0 else 0.0
+            rms_w = math.sqrt(sq_w / max(cnt_ang, 1)) if cnt_ang > 0 else 0.0
+            T0 = rms_th / rms_w if rms_w > 1e-6 and rms_th > 1e-6 else float(2.5 * dt)
+        finally:
+            if mlib_dev != rep_dev:
+                self.to(rep_dev)
+
+        return L0, T0, self.build_buckingham_scale(L0, T0).to(rep_dev)
 
     def compute_actor_obs(
         self,
@@ -493,51 +858,6 @@ class LieGenCoordRepresentation(nn.Module):
                 obs_parts.append(obj_tail)
 
         return torch.cat(obs_parts, dim=-1)
-
-    def compute_mira_error_metrics(
-        self,
-        state: torch.Tensor,
-        body_pos: torch.Tensor,
-        body_rot: torch.Tensor,
-        ref_root_pos: torch.Tensor,
-        ref_root_vel: torch.Tensor,
-        ref_root_avel: torch.Tensor,
-        ref_dof_vel: torch.Tensor,
-        ref_body_pos: torch.Tensor,
-        ref_body_rot: torch.Tensor,
-        motion_time: Optional[torch.Tensor] = None,
-        env=None,
-    ) -> torch.Tensor:
-        """Differentiable non-negative MIRA physical error vector (humanoid + scene object)."""
-        root_pos, _, root_vel, root_avel, _, dof_vel = self.unpack(state)
-        root_pos_err = safe_norm(ref_root_pos - root_pos, dim=-1, keepdim=True)
-        angles = safe_quat_geodesic_angle(body_rot, ref_body_rot)
-        rel_body_pos = body_pos - root_pos.unsqueeze(-2)
-        ref_rel_body_pos = ref_body_pos - ref_root_pos.unsqueeze(-2)
-        body_pos_err = safe_norm(
-            ref_rel_body_pos[..., 1:, :] - rel_body_pos[..., 1:, :], dim=-1
-        )
-        human = torch.cat((
-            root_pos_err,
-            angles[..., :1],
-            body_pos_err,
-            angles[..., 1:],
-            safe_abs(ref_dof_vel - dof_vel),
-            safe_abs(ref_root_vel - root_vel),
-            safe_abs(ref_root_avel - root_avel),
-        ), dim=-1)
-
-        obj_state = self.unpack_object(state)
-        if obj_state is not None and env is not None and motion_time is not None:
-            obj_err = self.scene_object.compute_mira_error_tail(
-                obj_state=obj_state,
-                body_pos=body_pos,
-                motion_time=motion_time,
-                env=env,
-            )
-            if obj_err is not None:
-                return torch.cat((human, obj_err), dim=-1)
-        return human
 
     def bryson_loss_blocks(self, state: torch.Tensor) -> Dict[str, torch.Tensor]:
         """Channel blocks for Bryson's-rule multi-step world-model supervision."""
