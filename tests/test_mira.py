@@ -1,4 +1,4 @@
-"""Welded MIRA contracts: 124-D Even-ICNN W1-GP discriminator, 68-D NRMSE WM, Muon, ReturnSampler, checkpoints."""
+"""Welded MIRA contracts: Signed Eq.9 Even-ICNN BCE discriminator, 68-D NRMSE WM, Muon, ReturnSampler, checkpoints."""
 
 import copy
 import hashlib
@@ -12,9 +12,12 @@ import torch
 import yaml
 
 from anim.mjcf_char_model import MJCFCharModel
+from anim.motion import LoopMode, Motion
+from anim.motion_lib import MotionLib
 from envs.add_env import ADDEnv, build_disc_error_groups, compute_disc_obs
 from envs.carry_env import CarryEnv
-from envs.deepmimic_env import compute_tracking_error
+from envs.deepmimic_env import DeepMimicEnv, compute_tracking_error
+from learning.mira.world_model import prefetch_reference_horizon
 from learning.agent_builder import build_agent
 from learning.mira import (
     BallObjectAdapter,
@@ -35,6 +38,7 @@ from learning.mira import (
     rotmat_to_quat,
     safe_exp_map_to_quat,
     safe_quat_log_diff,
+    signed_eq9,
 )
 from learning.mira_agent import MIRAAgent
 from learning.mira_model import (
@@ -260,7 +264,11 @@ def test_welded_architecture_defaults_and_even_icnn_invariants():
     assert tuple(cfg["model"]["actor_hidden_dims"]) == DEFAULT_ACTOR_HIDDEN == (2048, 1024, 512, 256)
     assert tuple(cfg["model"]["critic_hidden_dims"]) == DEFAULT_CRITIC_HIDDEN == (512, 512, 256)
     assert tuple(cfg["model"]["dynamics_hidden_dims"]) == DEFAULT_DYNAMICS_HIDDEN == (2048, 2048, 2048)
-    assert tuple(cfg["model"]["disc_hidden_dims"]) == DEFAULT_DISC_HIDDEN == (128, 128)
+    assert cfg["model"].get("disc_hidden_dims") is DEFAULT_DISC_HIDDEN is None
+    assert "disc_gp_weight" not in cfg
+    assert float(cfg["disc_lr"]) == pytest.approx(1e-3)
+    assert cfg["action_bound_weight"] == pytest.approx(1.0)
+    assert cfg["action_rate_weight"] == pytest.approx(0.01)
 
     model = MIRAModel(cfg["model"], env)
     actor_linears = [m for m in model._actor_layers if isinstance(m, torch.nn.Linear)]
@@ -271,10 +279,9 @@ def test_welded_architecture_defaults_and_even_icnn_invariants():
 
     disc = model._disc
     assert isinstance(disc, EvenICNNDiscriminator)
-    assert MONOTONE_SCHEMA_VERSION == 19
+    assert MONOTONE_SCHEMA_VERSION == 20
     assert disc.in_dim == 124
-    assert abs(disc.reward_unit - 5.0) < 1e-12
-    assert all(lin.bias is None for lin in disc.wx)
+    assert disc.hidden_dims == (124, 124)
     assert not hasattr(disc, "group_slices")
     assert not hasattr(disc, "group_ids")
 
@@ -292,63 +299,54 @@ def test_welded_architecture_defaults_and_even_icnn_invariants():
     torch.testing.assert_close(sc[93:96], torch.full((3,), (1.0 / T0) / sqrt_B))
     torch.testing.assert_close(sc[96:124], torch.full((28,), 1.0 / T0))
 
-    # 1. Bit-exact E(0) == 0 and grad E(0) == 0
+    # 1. Bit-exact e(0) == 0 and grad e(0) == 0
     x0 = torch.zeros(1, disc.in_dim, requires_grad=True)
-    e0 = disc.forward_energy(x0)
+    e0 = disc.forward_energy_normalized(x0)
     assert e0.item() == 0.0
     g0 = torch.autograd.grad(e0.sum(), x0)[0]
     assert torch.isfinite(g0).all() and torch.allclose(g0, torch.zeros_like(g0), atol=1e-6)
 
-    # 2. Bit-exact even symmetry E(-x) == E(x)
+    # 2. Bit-exact even symmetry e(-x) == e(x) and f(-x) == f(x)
     x = torch.randn(64, disc.in_dim) * sc.unsqueeze(0) * 0.2
     torch.testing.assert_close(disc.forward_energy(x), disc.forward_energy(-x), rtol=1e-6, atol=1e-6)
 
-    # 3. Exact global convexity: E(t*x + (1-t)*y) <= t*E(x) + (1-t)*E(y)
+    # 3. Exact global convexity: e(t*x + (1-t)*y) <= t*e(x) + (1-t)*e(y)
     y = torch.randn(64, disc.in_dim) * sc.unsqueeze(0) * 0.2
     t = torch.rand(64, 1)
     lhs = disc.forward_energy(t * x + (1.0 - t) * y)
     rhs = t * disc.forward_energy(x) + (1.0 - t) * disc.forward_energy(y)
     assert (lhs <= rhs + 1e-5).all()
 
-    # 4. Strict ray monotonicity & conical 1-homogeneity (non-vanishing gradient near 0)
-    x_g = x.detach().clone().requires_grad_(True)
-    e_x = disc.forward_energy(x_g).squeeze(-1)
-    assert torch.isfinite(e_x).all() and (e_x > 0.0).all()
-    g_x = torch.autograd.grad(e_x.sum(), x_g)[0]
-    ray_deriv = (x_g * g_x).sum(dim=-1)
-    assert (ray_deriv >= e_x - 1e-5).all() and (ray_deriv > 0.0).all()
-    hom_ratio = (ray_deriv / e_x.clamp_min(1e-8)).mean().item()
-    assert 0.99 <= hom_ratio <= 1.05  # exact conical Minkowski norm (vs ~1.7 quadratic softplus!)
+    # 4. Strict global 1-Lipschitz bound (||grad_xi f(xi)||_2 < 1.0), ray monotonicity & zero anti-monotonicity
+    xi = x / sc.unsqueeze(0)
+    xi_g = xi.detach().clone().requires_grad_(True)
+    e_xi = disc.forward_energy_normalized(xi_g).squeeze(-1)
+    assert torch.isfinite(e_xi).all() and (e_xi > 0.0).all()
+    g_xi = torch.autograd.grad(e_xi.sum(), xi_g)[0]
+    gn = g_xi.norm(dim=-1)
+    assert (gn < 1.0 + 1e-6).all() and 0.4 < gn.mean().item() < 0.85
+    ray_deriv = (xi_g * g_xi).sum(dim=-1)
+    assert (ray_deriv >= e_xi - 1e-5).all() and (ray_deriv > 0.0).all()
     assert (disc.forward_energy(1.2 * x) > disc.forward_energy(x)).all()
-    # Unit-Jacobian initialization check (||grad_xi E||_2 ~ O(1))
-    xi_g = (x / sc).detach().requires_grad_(True)
-    gn_init = torch.autograd.grad(disc.forward_energy_normalized(xi_g).sum(), xi_g)[0].norm(dim=-1).mean().item()
-    assert 0.5 < gn_init < 2.0
+    # Zero anti-monotonicity when zeroing physical groups (RR, DV, RP)
+    for sl in (slice(0, 3), slice(45, 48), slice(96, 124)):
+        xi_zero = xi.clone()
+        xi_zero[:, sl] = 0.0
+        assert (disc.forward_energy_normalized(xi_zero).squeeze(-1) <= e_xi.detach() + 1e-5).all()
 
-    # 5. True signed cross-channel coupling & nonlinearity (impossible for unsigned W>=0 CMNN!)
-    e_sum = disc.forward_energy(x + y)
-    e_diff = disc.forward_energy(x - y)
-    sign_coupling = ((e_sum - e_diff).abs() / (e_sum + e_diff + 1e-8)).mean().item()
-    assert sign_coupling > 0.02  # strictly sign-coupled in 124-D (0 identically for unsigned |x|!)
-    # Direct sign-flip invariance failure check: E(x_a + x_b) != E(x_a - x_b) for coordinate-disjoint vectors
-    xa = torch.zeros(1, disc.in_dim); xa[0, 0] = sc[0] * 0.5
-    xb = torch.zeros(1, disc.in_dim); xb[0, 1] = sc[1] * 0.5
-    assert abs(disc.forward_energy(xa + xb).item() - disc.forward_energy(xa - xb).item()) > 1e-4
-    g_norm = torch.nn.functional.normalize(g_x.detach(), dim=-1)
-    mean_abs_cos = (g_norm[:32] * g_norm[32:]).sum(dim=-1).abs().mean().item()
-    assert mean_abs_cos < 0.7  # genuinely nonlinear (not collapsed to a constant linear direction!)
-
-    # 6. Exact bounded positive rational survival reward r(x) = 5.0 * dt / (1 + E(x))
+    # 5. Exact Eq. 2-4 bit-scale reward r_t = -dt * log2(1 - sigmoid(-f)) = dt * softplus(-f) / ln(2)
     dt = 1.0 / 30.0
     r_zero = disc.forward_reward(torch.zeros(1, disc.in_dim), dt=dt)
     r_x = disc.forward_reward(x, dt=dt)
     r_smaller = disc.forward_reward(0.9 * x, dt=dt)
     assert (r_x > 0.0).all() and (r_smaller > r_x).all()
     assert abs(r_zero.item() - disc.max_step_reward(dt)) < 1e-6
-    e_probe = torch.tensor([0.0, 0.5, 2.0, 5.0], requires_grad=True)
-    r_probe = disc.energy_to_reward(e_probe, dt=dt)
-    dr_de = -torch.autograd.grad(r_probe.sum(), e_probe)[0]
-    torch.testing.assert_close(dr_de, disc.energy_grad_scale(e_probe.detach(), dt=dt), rtol=1e-6, atol=1e-6)
+    f_probe = torch.tensor([-2.0, 0.0, 0.5, 2.0, 5.0], requires_grad=True)
+    r_probe = disc.energy_to_reward(f_probe, dt=dt)
+    d_probe = torch.sigmoid(-f_probe.detach())
+    torch.testing.assert_close(r_probe.detach(), -dt * torch.log2(1.0 - d_probe), rtol=1e-5, atol=1e-5)
+    dr_df = -torch.autograd.grad(r_probe.sum(), f_probe)[0]
+    torch.testing.assert_close(dr_df, disc.energy_grad_scale(f_probe.detach(), dt=dt), rtol=1e-6, atol=1e-6)
     x_huge = torch.full((1, disc.in_dim), 50.0) * sc
     assert torch.isfinite(disc.forward_energy(x_huge)).all()
     assert torch.isfinite(disc.forward_reward(x_huge, dt=dt)).all()
@@ -402,7 +400,61 @@ def test_welded_architecture_defaults_and_even_icnn_invariants():
     assert torch.allclose(s_a_grad.grad, torch.zeros_like(s_a_grad.grad), atol=1e-3)
 
 
-def test_even_icnn_w1_gp_update_and_quadrature_nrmse_loss():
+def test_signed_eq9_spectral_bound_and_bce_midpoint_init():
+    torch.manual_seed(13)
+    # 1. Gershgorin spectral bound ||signed_eq9(M)||_2 <= 1.0 across diverse matrix shapes & signs
+    for shape in ((124, 124), (64, 124), (124, 64), (16, 16)):
+        for mat in (
+            torch.randn(*shape) * 5.0,
+            torch.rand(*shape) * 3.0,
+            torch.randn(*shape) * (torch.rand(*shape) > 0.8).float(),
+            torch.eye(shape[0], shape[1]) * 7.0,
+        ):
+            m_tilde = signed_eq9(mat)
+            spec = torch.linalg.matrix_norm(m_tilde, ord=2).item()
+            assert spec <= 1.0 + 1e-5, f"Spectral norm {spec} > 1 for shape {shape}"
+
+    # 2. Global 1-Lip bound holds even after random arbitrary parameter perturbations (zero GP, zero SVD)
+    disc = EvenICNNDiscriminator(in_dim=32, hidden_dims=(32, 32))
+    with torch.no_grad():
+        for p in disc.parameters():
+            p.copy_(torch.randn_like(p) * 3.0)
+    xi = (torch.randn(128, 32) * 5.0).requires_grad_(True)
+    e = disc.forward_energy_normalized(xi).squeeze(-1)
+    g = torch.autograd.grad(e.sum(), xi)[0]
+    assert (g.norm(dim=-1) < 1.0 + 1e-5).all()
+    # Evenness, zero anchor, convexity still hold after arbitrary parameter perturbations
+    assert disc.forward_energy_normalized(torch.zeros(1, 32)).item() == 0.0
+    torch.testing.assert_close(
+        disc.forward_energy_normalized(xi.detach()),
+        disc.forward_energy_normalized(-xi.detach()),
+        rtol=1e-5, atol=1e-5,
+    )
+    yi = torch.randn(128, 32) * 5.0
+    lam = torch.rand(128, 1)
+    assert (
+        disc.forward_energy_normalized(lam * xi.detach() + (1.0 - lam) * yi)
+        <= lam * disc.forward_energy_normalized(xi.detach()) + (1.0 - lam) * disc.forward_energy_normalized(yi) + 1e-4
+    ).all()
+
+    # 3. One-shot midpoint out_bias initialization at step 0 prevents iter-0 sigmoid saturation
+    disc2 = EvenICNNDiscriminator(in_dim=32, hidden_dims=(32, 32))
+    assert not bool(disc2.bias_initialized.item())
+    real_x = torch.randn(64, 32) * 0.1
+    fake_x = torch.randn(64, 32) * 1.5
+    loss1, stats1 = disc2.compute_bce_loss(real_x, fake_x)
+    assert bool(disc2.bias_initialized.item())
+    assert torch.isfinite(loss1)
+    assert 0.6 < stats1["disc_d0"].item() < 0.999
+    saved_bias = disc2.out_bias.item()
+    # Second call must NOT re-overwrite out_bias
+    disc2.out_bias.data.fill_(-0.25)
+    _, _ = disc2.compute_bce_loss(real_x, fake_x)
+    assert disc2.out_bias.item() == pytest.approx(-0.25)
+    assert saved_bias < -0.5
+
+
+def test_even_icnn_bce_update_and_quadrature_nrmse_loss():
     torch.manual_seed(47)
     env = MockHumanoidEnv()
     agent = MIRAAgent(small_config(), env, "cpu")
@@ -421,6 +473,8 @@ def test_even_icnn_w1_gp_update_and_quadrature_nrmse_loss():
             done=torch.zeros(4, dtype=torch.bool),
             motion_id=torch.zeros(4, dtype=torch.long),
             motion_time=torch.full((4,), step * (1.0 / 30.0)),
+            motion_offset=torch.zeros(4),
+            episode_step=torch.full((4,), step),
         )
 
     # Populate exp_buffer with paired disc_obs / disc_obs_demo
@@ -440,24 +494,25 @@ def test_even_icnn_w1_gp_update_and_quadrature_nrmse_loss():
 
     disc_info = agent._update_disc()
     assert bool(agent._model._disc.initialized.item())
-    for key in ("disc_loss", "disc_w1", "disc_er", "disc_ef", "disc_gn", "disc_gp"):
+    assert bool(agent._model._disc.bias_initialized.item())
+    for key in ("disc_loss", "disc_w1", "disc_er", "disc_ef", "disc_gn", "disc_d0"):
         assert key in disc_info and torch.isfinite(disc_info[key]).all()
     assert all(not param.requires_grad for param in agent._model.get_disc_params())
     assert not agent._model._disc.training
 
-    # 2. Direct W1-GP convergence check on separated Real vs Fake distributions
-    disc_tmp = EvenICNNDiscriminator(in_dim=124, hidden_dims=(32, 32))
-    opt_tmp = torch.optim.Adam(disc_tmp.parameters(), lr=3e-3)
+    # 2. Direct zero-GP BCE convergence check on separated Real vs Fake distributions
+    disc_tmp = EvenICNNDiscriminator(in_dim=124, hidden_dims=(124, 124))
+    opt_tmp = torch.optim.Adam(disc_tmp.parameters(), lr=1e-3)
     real_x = torch.randn(256, 124) * 0.02
     fake_x = torch.randn(256, 124) * 0.12
     for _ in range(30):
-        loss_tmp, m_tmp = disc_tmp.compute_w1_gp_loss(real_x, fake_x, gp_weight=10.0)
+        loss_tmp, m_tmp = disc_tmp.compute_bce_loss(real_x, fake_x)
         opt_tmp.zero_grad()
         loss_tmp.backward()
         opt_tmp.step()
     assert m_tmp["disc_ef"].item() > m_tmp["disc_er"].item()
     assert m_tmp["disc_w1"].item() > 0.1
-    assert 0.5 < m_tmp["disc_gn"].item() < 1.5
+    assert 0.5 < m_tmp["disc_gn"].item() < 1.0
 
     # 3. Verify Quadrature-Defect Lie Integrator & Multi-Step Inertial-Normalized NRMSE WM loss
     assert agent._rep.quadrature_defect is True
@@ -621,7 +676,8 @@ def test_circular_trajectory_buffer_respects_dones_and_seams():
         s = torch.full((4, 6), float(step))
         a = torch.zeros(4, 2)
         done = torch.tensor([step == 2, False, False, False])
-        buf.add(s, a, a, done, torch.zeros(4, dtype=torch.long), torch.full((4,), float(step) * 0.1))
+        buf.add(s, a, a, done, torch.zeros(4, dtype=torch.long), torch.full((4,), float(step) * 0.1),
+                torch.zeros(4), torch.full((4,), step))
     buf.mark_seam()
     assert buf.dones[:, 5].all()
     seq = buf.sample_sequences(seq_len=3, batch_size=32, return_times=True)
@@ -639,6 +695,33 @@ def test_circular_trajectory_buffer_respects_dones_and_seams():
     assert rbuf.size == 10
     samp = rbuf.sample(16)
     assert samp.shape == (16, 4) and torch.isfinite(samp).all()
+
+
+def test_imagined_velocities_match_live_ticks_across_frame_boundaries(tmp_path):
+    env = DeepMimicEnv.__new__(DeepMimicEnv)
+    env._engine = SimpleNamespace(get_timestep=lambda: 1 / 30)
+    env._enable_phase_obs = env._enable_tar_obs = False
+    mock = MockHumanoidEnv()
+    rep = LieGenCoordRepresentation(mock)
+    # A changing slope makes a one-frame indexing error observable in velocity
+    # even when the two interpolated poses agree to floating-point precision.
+    frames = torch.zeros(89, 6 + rep.dof_size)
+    frames[:, [0, 4, 6]] = torch.sin(torch.arange(len(frames))[:, None] / 5)
+    path = tmp_path / "accelerating.pkl"
+    Motion(LoopMode.CLAMP, 30, frames).save(path)
+    lib = env._motion_lib = MotionLib(str(path), mock._kin_char_model, "cpu")
+    starts = torch.arange(76, dtype=torch.int32).repeat(2)
+    offsets = torch.cat((torch.zeros(76), torch.full((76,), 1 / 90)))
+    ids = torch.zeros_like(starts, dtype=torch.long)
+    ref = prefetch_reference_horizon(env, rep, ids, offsets, starts, 12)
+    for k in range(1, 13):
+        # Compare to SimEnv's absolute tick, not to an incremented float timestamp.
+        times = (starts + k) * env._engine.get_timestep() + offsets
+        _, _, rv, av, _, dv = lib.calc_motion_frame(ids, times)
+        assert torch.equal(ref["ref_motion_times"][k - 1], times)
+        assert torch.equal(ref["obs_motion_times"][k], times)
+        for key, expected in (("ref_root_vel", rv), ("ref_root_avel", av), ("ref_dof_vel", dv)):
+            assert torch.equal(ref[key][k - 1], expected)
 
 
 # ---------------------------------------------------------------------------

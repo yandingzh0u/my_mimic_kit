@@ -1,9 +1,10 @@
-"""Unified MIRA model: LN+GELU Actor-Critic, 68-D Lie-GenCoord WM, and 124-D Even-ICNN W1-GP Discriminator.
+"""Unified MIRA model: LN+GELU Actor-Critic, 68-D Lie-GenCoord WM, and 124-D Even-ICNN.
 
 Actor defaults to ``[2048, 1024, 512, 256]`` LayerNorm+GELU trunk,
 Critic to ``[512, 512, 256]`` LayerNorm+GELU with a single scalar value head,
 World Model to ``[2048, 2048, 2048]`` Quadrature-Defect Lie-GenCoord dynamics,
-and Discriminator to ``EvenICNNDiscriminator`` (``[128, 128]``) operating on the
+and Discriminator to ``EvenICNNDiscriminator`` (Signed Eq.9 2-layer Even-ICNN with
+exact convex L2 cone readout and zero-GP Eq. 2-4 BCE objective) operating on the
 exact 124-D SE(3)-invariant signed canonical tracking tangent nondimensionalized
 solely by pure Buckingham Pi constants ``(L0, T0)`` and König root factor ``sqrt(B)``.
 """
@@ -34,6 +35,7 @@ from learning.mira.monotone import (
     aggregate_error_metrics,
     aggregate_physical_groups,
     physical_feature_slices,
+    signed_eq9,
 )
 from learning.mira.muon import build_ln_gelu_mlp
 from learning.mira.world_model import DynamicsModel
@@ -42,7 +44,7 @@ from learning.mira.world_model import DynamicsModel
 DEFAULT_ACTOR_HIDDEN = (2048, 1024, 512, 256)
 DEFAULT_CRITIC_HIDDEN = (512, 512, 256)
 DEFAULT_DYNAMICS_HIDDEN = (2048, 2048, 2048)
-DEFAULT_DISC_HIDDEN = (128, 128)
+DEFAULT_DISC_HIDDEN = None
 
 
 class MIRAModel(nn.Module):
@@ -65,7 +67,8 @@ class MIRAModel(nn.Module):
         actor_hidden = tuple(int(x) for x in config.get("actor_hidden_dims", DEFAULT_ACTOR_HIDDEN))
         critic_hidden = tuple(int(x) for x in config.get("critic_hidden_dims", DEFAULT_CRITIC_HIDDEN))
         dyn_hidden = tuple(int(x) for x in config.get("dynamics_hidden_dims", DEFAULT_DYNAMICS_HIDDEN))
-        disc_hidden = tuple(int(x) for x in config.get("disc_hidden_dims", DEFAULT_DISC_HIDDEN))
+        disc_hidden_cfg = config.get("disc_hidden_dims", DEFAULT_DISC_HIDDEN)
+        disc_hidden = tuple(int(x) for x in disc_hidden_cfg) if disc_hidden_cfg is not None else None
 
         # Actor: [2048, 1024, 512, 256] + LayerNorm + GELU -> GaussianDiag head
         self._actor_layers = build_ln_gelu_mlp(obs_dim, actor_hidden)
@@ -94,7 +97,7 @@ class MIRAModel(nn.Module):
             hidden_dims=dyn_hidden,
         )
 
-        # Globally convex even W1-GP discriminator on Buckingham-scaled 124-D canonical tangent
+        # Signed Eq.9 Even-ICNN Discriminator on Buckingham-normalized canonical tangent
         self._pair_metrics = ADDPairErrorMetrics(env)
         l0, t0, residual_scale = representation.compute_buckingham_scales(
             env, horizon=buckingham_horizon
@@ -159,4 +162,5 @@ __all__ = [
     "aggregate_error_metrics",
     "aggregate_physical_groups",
     "physical_feature_slices",
+    "signed_eq9",
 ]

@@ -312,12 +312,15 @@ class DeepMimicEnv(char_env.CharEnv):
         self._engine.set_body_ang_vel(env_ids, char_id, 0.0)
         return
 
+    def motion_times_at_steps(self, offsets, steps):
+        """Use the same integer clock for live and replayed reference queries."""
+        return self._engine.get_timestep() * steps + offsets
+
     def _get_motion_times(self, env_ids=None):
-        if (env_ids is None):
-            motion_times = self._time_buf + self._motion_time_offsets
-        else:
-            motion_times = self._time_buf[env_ids] + self._motion_time_offsets[env_ids]
-        return motion_times
+        offsets, steps = self._motion_time_offsets, self._timestep_buf
+        if env_ids is not None:
+            offsets, steps = offsets[env_ids], steps[env_ids]
+        return self.motion_times_at_steps(offsets, steps)
 
     def _update_misc(self):
         super()._update_misc()

@@ -122,6 +122,8 @@ class CircularTrajectoryBuffer:
         self.dones = torch.ones((num_envs, capacity), device=device, dtype=torch.bool)
         self.motion_ids = torch.zeros((num_envs, capacity), device=device, dtype=torch.long)
         self.motion_times = torch.zeros((num_envs, capacity), device=device, dtype=torch.float32)
+        self.motion_offsets = torch.zeros_like(self.motion_times)
+        self.episode_steps = torch.zeros((num_envs, capacity), device=device, dtype=torch.int32)
 
     @torch.no_grad()
     def add(
@@ -132,6 +134,8 @@ class CircularTrajectoryBuffer:
         done: torch.Tensor,
         motion_id: torch.Tensor,
         motion_time: torch.Tensor,
+        motion_offset: torch.Tensor,
+        episode_step: torch.Tensor,
     ) -> None:
         idx = self.ptr
         self.states[:, idx].copy_(state)
@@ -140,6 +144,8 @@ class CircularTrajectoryBuffer:
         self.dones[:, idx].copy_(done.bool())
         self.motion_ids[:, idx].copy_(motion_id)
         self.motion_times[:, idx].copy_(motion_time)
+        self.motion_offsets[:, idx].copy_(motion_offset)
+        self.episode_steps[:, idx].copy_(episode_step)
         self.ptr = (idx + 1) % self.capacity
         if self.size < self.capacity:
             self.size += 1
@@ -205,7 +211,8 @@ class CircularTrajectoryBuffer:
             "state": self.states[env_idx, t_idx],
             "prev_action": self.prev_actions[env_idx, t_idx],
             "motion_id": self.motion_ids[env_idx, t_idx],
-            "motion_time": self.motion_times[env_idx, t_idx],
+            "motion_offset": self.motion_offsets[env_idx, t_idx],
+            "episode_step": self.episode_steps[env_idx, t_idx],
         }
 
 
@@ -265,7 +272,8 @@ def prefetch_reference_horizon(
     env,
     rep: LieGenCoordRepresentation,
     motion_ids: torch.Tensor,
-    motion_times0: torch.Tensor,
+    motion_offsets: torch.Tensor,
+    episode_steps: torch.Tensor,
     horizon: int,
 ) -> Dict[str, torch.Tensor]:
     """Vectorized fetch of reference frames and target obs across steps ``0..horizon``."""
@@ -273,9 +281,12 @@ def prefetch_reference_horizon(
     dt = rep.dt
     mlib = env._motion_lib
 
-    step_offsets = torch.arange(1, horizon + 1, device=motion_ids.device, dtype=torch.float32) * dt
-    mt_steps = motion_times0.unsqueeze(0) + step_offsets.unsqueeze(1)
-    mid_steps = motion_ids.unsqueeze(0).expand(horizon, B)
+    # Adding dt to a rounded replay timestamp can select the previous velocity
+    # sample. Reconstruct the simulator clock before converting ticks to seconds.
+    ticks = torch.arange(horizon + 1, device=motion_ids.device, dtype=episode_steps.dtype)
+    obs_mt = env.motion_times_at_steps(motion_offsets, episode_steps + ticks[:, None])
+    obs_mid = motion_ids.unsqueeze(0).expand(horizon + 1, B)
+    mt_steps, mid_steps = obs_mt[1:], obs_mid[1:]
 
     flat_ids = mid_steps.reshape(-1)
     flat_times = mt_steps.reshape(-1)
@@ -285,10 +296,6 @@ def prefetch_reference_horizon(
     motion_lens = mlib.get_motion_length(flat_ids)
     loop_modes = mlib.get_motion_loop_mode(flat_ids)
     clip_end = (flat_times >= motion_lens) & (loop_modes != motion.LoopMode.WRAP.value)
-
-    obs_offsets = torch.arange(0, horizon + 1, device=motion_ids.device, dtype=torch.float32) * dt
-    obs_mt = motion_times0.unsqueeze(0) + obs_offsets.unsqueeze(1)
-    obs_mid = motion_ids.unsqueeze(0).expand(horizon + 1, B)
 
     out: Dict[str, torch.Tensor] = {
         "ref_root_pos": r_pos.reshape(horizon, B, 3),
