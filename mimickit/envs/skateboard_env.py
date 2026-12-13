@@ -64,14 +64,17 @@ class SkateboardEnv(ADDEnv):
         frame = (time * self._fps).long().clamp_max(self._last_frame - 1)
         return ids, frame / self._fps
 
+    def _frame_at_steps(self, offsets, elapsed):
+        return ((offsets * self._fps).round().long() + elapsed).clamp_max(self._last_frame)
+
     def _frame(self, env_ids=None):
         offsets, elapsed = self._motion_time_offsets, self._timestep_buf
         if env_ids is not None:
             offsets, elapsed = offsets[env_ids], elapsed[env_ids]
-        return ((offsets * self._fps).round().long() + elapsed).clamp_max(self._last_frame)
+        return self._frame_at_steps(offsets, elapsed)
 
-    def _get_motion_times(self, env_ids=None):
-        return self._frame(env_ids) / self._fps
+    def motion_times_at_steps(self, offsets, steps):
+        return self._frame_at_steps(offsets, steps) / self._fps
 
     def _ref_state_init(self, env_ids):
         super()._ref_state_init(env_ids)

@@ -1,4 +1,4 @@
-"""Decoupled building blocks for MIRA (124-D Even-ICNN W1-GP Discriminator + Lie World Model)."""
+"""Decoupled building blocks for MIRA (Signed Eq.9 Even-ICNN Discriminator + Lie World Model)."""
 
 from learning.mira.lie_kinematics import (
     LieGenCoordRepresentation,
@@ -31,6 +31,7 @@ from learning.mira.monotone import (
     aggregate_error_metrics,
     aggregate_physical_groups,
     physical_feature_slices,
+    signed_eq9,
 )
 from learning.mira.muon import HybridMuonAdam, MuonOptimizer, build_ln_gelu_mlp
 from learning.mira.return_sampler import PhaseReturnSampler
@@ -99,5 +100,6 @@ __all__ = [
     "safe_quat_geodesic_angle",
     "safe_quat_log",
     "safe_quat_log_diff",
+    "signed_eq9",
     "tan_norm_to_quat",
 ]

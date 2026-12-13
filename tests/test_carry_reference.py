@@ -45,9 +45,11 @@ def test_carry_uses_recorded_frame_and_velocities_after_every_reset(tmp_path):
 
     # Cover every control step from every recorded reset frame until the end.
     start, frame = torch.ones(count, count, dtype=torch.bool).triu().nonzero().T
-    env = SimpleNamespace(_reference=reference, _timestep_buf=frame - start,
-                          _motion_time_offsets=start.float() / fps)
-    times = CarryEnv._get_motion_times(env)
+    env = CarryEnv.__new__(CarryEnv)
+    env._reference = reference
+    env._timestep_buf = frame - start
+    env._motion_time_offsets = start.float() / fps
+    times = env._get_motion_times()
     ids = reference.sample_motions(len(times))
     assert torch.equal(reference.frame_at(times), frame)
     assert torch.equal(times >= reference.get_motion_length(ids), frame == count - 1)

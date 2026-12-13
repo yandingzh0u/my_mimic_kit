@@ -1,15 +1,9 @@
-"""Unified MIRA Agent: 124-D Conical Even-ICNN W1-GP Discriminator + Differentiable World-Model BPTT.
+"""MIRA: Signed Eq.9 Even-ICNN BCE Discriminator and differentiable world-model BPTT.
 
-Couples the 68-D Quadrature-Defect Lie-GenCoord world model (trained with zero-Bryson
-Inertial-Normalized NRMSE) directly to a zero-bias, 1-homogeneous Conical Input-Convex
-Neural Network discriminator (``EvenICNNDiscriminator``) trained via exact global L2
-Wasserstein-1 Gradient Penalty between the two full-rank residual distributions:
-  - ``Real = p_WM^{(1)}``: 1-step world-model physical residuals collected free in ``_update_wm``
-  - ``Fake = p_pi``: real rollout policy tracking residuals
-in the exact 124-D SE(3)-invariant signed canonical tracking tangent scaled solely by pure
-Buckingham Pi constants ``(L0, T0)`` and König root inertia factor ``sqrt(B)``.
-Reward comes directly from the learned conical energy ``r_t = 5.0 * dt / (1 + E(xi_t))``,
-optimized end-to-end via imagined BPTT, Muon, and adaptive hard-phase ReturnSampler.
+Tracking is measured in Buckingham-normalized SE(3)-invariant signed canonical residuals.
+The zero-GP, zero-SVD Signed Eq.9 Even-ICNN discriminator plays the exact Eq. 2-4 BCE game
+against one-step world-model defects and defines the same bit-scale reward law for real
+and imagined transitions.
 """
 
 from __future__ import annotations
@@ -37,7 +31,7 @@ from learning.mira_model import MIRAModel, MONOTONE_SCHEMA_VERSION
 
 
 class MIRAAgent(base_agent.BaseAgent):
-    """MIRA agent powered by 124-D Even-ICNN W1-GP discriminator, BPTT, Muon, and ReturnSampler."""
+    """MIRA agent with an Even-ICNN discriminator, BPTT, Muon and ReturnSampler."""
 
     CHECKPOINT_AGENT_ALIASES = ("SuperMimicAgent",)
 
@@ -56,7 +50,7 @@ class MIRAAgent(base_agent.BaseAgent):
     def _load_params(self, config: dict) -> None:
         super()._load_params(config)
 
-        # Reward mode: "mira" (124-D Even-ICNN W1-GP discriminator) or
+        # Reward mode: "mira" (124-D Even-ICNN discriminator) or
         # "gaussian" (SuperMimic handcrafted Gaussian-kernel baseline on 34-D Bryson WM)
         self._reward_mode = str(config.get("reward_mode", "mira")).lower()
         if self._reward_mode not in ("mira", "gaussian"):
@@ -75,13 +69,12 @@ class MIRAAgent(base_agent.BaseAgent):
         self._wm_batches_per_cycle = int(config.get("wm_batches_per_cycle", 14))
         self._wm_warmup_batches = int(config.get("wm_warmup_batches", 80))
 
-        # Conical Even-ICNN W1-GP discriminator parameters (Real = p_WM^{(1)} vs Fake = p_pi)
-        self._disc_lr = float(config.get("disc_lr", 3e-4))
+        # The two buffers hold prediction defects (Real = p_WM^1) and actual tracking residuals (Fake = p_pi).
+        self._disc_lr = float(config.get("disc_lr", 1e-3))
         self._disc_updates_per_iter = int(config.get("disc_updates_per_iter", 8))
         self._disc_warmup_steps = int(config.get("disc_warmup_steps", 120))
         self._disc_batch_size = int(config.get("disc_batch_size", 1024))
         self._disc_buffer_size = int(config.get("disc_buffer_size", 200000))
-        self._disc_gp_weight = float(config.get("disc_gp_weight", 10.0))
 
         # Bryson nominal weights (used ONLY by SuperMimic gaussian baseline & wm_bryson_ref logging)
         self._bryson_weights = {
@@ -108,8 +101,8 @@ class MIRAAgent(base_agent.BaseAgent):
         self._termination_softness = float(config.get("termination_softness", 0.05))
         self._grad_clip_norm = float(config.get("grad_clip_norm", 1.0))
         self._grad_clip_value = float(config.get("grad_clip_value", 0.1))
-        self._action_bound_weight = float(config.get("action_bound_weight", 5.0))
-        self._action_rate_weight = float(config.get("action_rate_weight", 0.05))
+        self._action_bound_weight = float(config.get("action_bound_weight", 1.0))
+        self._action_rate_weight = float(config.get("action_rate_weight", 0.01))
         self._collect_action_noise = float(config.get("collect_action_noise", 0.02))
         self._critic_epochs = int(config.get("critic_epochs", 5))
         self._critic_minibatches = int(config.get("critic_minibatches", 4))
@@ -215,7 +208,7 @@ class MIRAAgent(base_agent.BaseAgent):
             steepness=self._rs_steepness,
             explore=self._rs_explore,
             keep=self._rs_keep,
-            v_max=max(self._max_step_reward() / max(1.0 - float(self._discount), 1e-4), 1.0),
+            v_max=self._max_step_reward() / max(1.0 - float(self._discount), 1e-4),
             device=dev,
         )
         self._return_sampler.attach_to_env(self._env)
@@ -275,6 +268,8 @@ class MIRAAgent(base_agent.BaseAgent):
         self._pending_action = action_clean
         self._pending_motion_id = self._env._motion_ids.detach().clone()
         self._pending_motion_time = self._env._get_motion_times().detach().clone()
+        self._pending_motion_offset = self._env._motion_time_offsets.detach().clone()
+        self._pending_episode_step = self._env._timestep_buf.detach().clone()
         with torch.no_grad():
             phys_action = self._rep.map_action(
                 action_clean, self._pending_motion_id, self._pending_motion_time, self._env
@@ -312,6 +307,8 @@ class MIRAAgent(base_agent.BaseAgent):
             done=is_done,
             motion_id=self._pending_motion_id,
             motion_time=self._pending_motion_time,
+            motion_offset=self._pending_motion_offset,
+            episode_step=self._pending_episode_step,
         )
         self._prev_env_action = torch.where(
             is_done.unsqueeze(-1),
@@ -354,7 +351,7 @@ class MIRAAgent(base_agent.BaseAgent):
         )
 
     def _score_disc_reward(self, canonical_residuals: torch.Tensor) -> torch.Tensor:
-        """Conical Even-ICNN rational survival reward ``5.0 * dt / (1 + E_phi(xi))``."""
+        """Score physical rollouts with the same energy mapping as imagined ones."""
         return self._model.eval_reward(canonical_residuals, self._rep.dt)
 
     @torch.no_grad()
@@ -587,11 +584,11 @@ class MIRAAgent(base_agent.BaseAgent):
         return {k: v / float(done_batches) for k, v in totals.items()}
 
     # ------------------------------------------------------------------
-    # Stage 2: Even-ICNN W1-GP Discriminator Update (Real = p_WM vs Fake = p_pi)
+    # Stage 2: Even-ICNN discriminator update
     # ------------------------------------------------------------------
 
     def _update_disc(self) -> Dict[str, torch.Tensor]:
-        """Train globally convex Even-ICNN via exact W1-GP between p_WM and p_pi."""
+        """Fit the learned energy from one-step defects and tracking errors."""
         if self._reward_mode == "gaussian":
             return {}
 
@@ -638,9 +635,7 @@ class MIRAAgent(base_agent.BaseAgent):
                 cur_idx = torch.randint(delta_cur.shape[0], (cur_half,), device=self._device)
                 xf_raw = torch.cat((delta_cur[cur_idx], self._disc_fake_buf.sample(rep_half)), dim=0)
 
-                loss, step_m = disc.compute_w1_gp_loss(
-                    xr_raw, xf_raw, gp_weight=self._disc_gp_weight
-                )
+                loss, step_m = disc.compute_bce_loss(xr_raw, xf_raw)
                 self._disc_optimizer.zero_grad(set_to_none=True)
                 loss.backward()
                 gn = torch.nn.utils.clip_grad_norm_(disc_params, max_norm=5.0)
@@ -778,7 +773,7 @@ class MIRAAgent(base_agent.BaseAgent):
                 motion_ids = starts["motion_id"]
                 prev_norm_a = self._a_norm.normalize(starts["prev_action"].detach()).detach()
                 ref = prefetch_reference_horizon(
-                    self._env, self._rep, motion_ids, starts["motion_time"], H
+                    self._env, self._rep, motion_ids, starts["motion_offset"], starts["episode_step"], H
                 )
                 rpos0, rrot0, _, _, jrot0, _ = self._rep.unpack(state)
                 body_pos, _ = self._rep.forward_kinematics(rpos0, rrot0, jrot0)

@@ -95,10 +95,7 @@ class CarryEnv(ADDEnv):
             env_id, ObjType.rigid, config["box_asset"], "carry_box",
             start_pos=start[:3], start_rot=start[3:7], fix_root=False)
 
-    def _get_motion_times(self, env_ids=None):
-        steps, offsets = self._timestep_buf, self._motion_time_offsets
-        if env_ids is not None:
-            steps, offsets = steps[env_ids], offsets[env_ids]
+    def motion_times_at_steps(self, offsets, steps):
         return self._reference.time_at(self._reference.frame_at(offsets) + steps)
 
     def _sample_motion_times(self, n):
