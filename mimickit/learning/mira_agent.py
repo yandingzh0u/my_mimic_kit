@@ -1,6 +1,6 @@
 """MIRA: Zero-Bias Monotone Minimax Discriminator and differentiable world-model BPTT.
 
-Tracking is measured in 1-frame reference-lag normalized SO(3)-invariant physical errors.
+Tracking is measured in cumulative Eq. (6) normalized SO(3)-invariant physical errors.
 The zero-bias, zero-GP, zero-SVD Symmetric Schur + Monotone Residual + FullSort discriminator
 plays the exact Eq. 2-4 zero-sum minimax game (Real = 0) and defines the same bit-scale reward
 law for real and imagined transitions.
@@ -230,6 +230,7 @@ class MIRAAgent(base_agent.BaseAgent):
         self._exp_buffer.reset()
         self._iter_states: List[torch.Tensor] = []
         self._iter_actions: List[torch.Tensor] = []
+        self._iter_obj_deltas: List[torch.Tensor] = []
         self._iter_bad_env_count = 0
 
     def _decide_action(self, obs, info):
@@ -314,6 +315,36 @@ class MIRAAgent(base_agent.BaseAgent):
         self._exp_buffer.record("disc_obs", d_obs)
         self._exp_buffer.record("disc_obs_demo", d_demo)
         self._exp_buffer.record("disc_valid", (~bad_env).float())
+
+        # For dynamic rigid-body tasks (e.g. CarryEnv), record full post-step residuals directly
+        # so discriminator & BPTT share exact box velocity channels (OV, OW).
+        if self._rep.scene_object.tracks_canonical_body and (~is_done).any():
+            with torch.no_grad():
+                alive = ~is_done
+                st = self._rep.pack_from_env(self._env)[alive]
+                mids = self._env._motion_ids[alive]
+                mt = self._env._get_motion_times()[alive]
+                mlib = getattr(self._env, "_motion_lib", None)
+                if mlib is not None:
+                    r_rp, r_rr, r_rv, r_rw, r_jr, r_dv = mlib.calc_motion_frame(mids, mt)
+                else:
+                    ref = self._env._reference
+                    fr = ref.frame_at(mt)
+                    r_rp, r_rr = ref.root_pos[fr], ref.root_rot[fr]
+                    r_rv, r_rw = ref.root_vel[fr], ref.root_ang_vel[fr]
+                    r_jr, r_dv = ref.joint_rot[fr], ref.dof_vel[fr]
+                r_bp, r_br = self._rep.forward_kinematics(r_rp, r_rr, r_jr)
+                rp, rr, _, _, jr, _ = self._rep.unpack(st)
+                bp, br = self._rep.forward_kinematics(rp, rr, jr)
+                ref_obj = self._rep.scene_object.ref_state_at(mt, self._env)
+                delta = self._rep.canonical_signed_residual_from_fk(
+                    state=st, body_pos=bp, body_rot=br,
+                    ref_root_pos=r_rp, ref_root_rot=r_rr, ref_root_vel=r_rv,
+                    ref_root_avel=r_rw, ref_dof_vel=r_dv,
+                    ref_body_pos=r_bp, ref_body_rot=r_br,
+                    ref_obj_state=ref_obj, env=self._env,
+                )
+                self._iter_obj_deltas.append(delta)
 
     # ------------------------------------------------------------------
     # Normalizer Sync, Discriminator Reward Scoring & ReturnSampler Update
@@ -571,24 +602,28 @@ class MIRAAgent(base_agent.BaseAgent):
         if self._reward_mode == "gaussian":
             return {}
 
-        disc_obs = self._exp_buffer.get_data_flat("disc_obs")
-        disc_obs_demo = self._exp_buffer.get_data_flat("disc_obs_demo")
-        disc_valid = self._exp_buffer.get_data_flat("disc_valid") > 0.5
-        if disc_valid.any():
-            disc_obs_v, disc_obs_demo_v = disc_obs[disc_valid], disc_obs_demo[disc_valid]
-        else:
-            disc_obs_v, disc_obs_demo_v = disc_obs, disc_obs_demo
-
+        disc = self._model._disc
         with torch.no_grad():
-            delta_cur = self._pair_canonical_residual_chunked(disc_obs_v, disc_obs_demo_v)
+            if self._rep.scene_object.tracks_canonical_body and getattr(self, "_iter_obj_deltas", None):
+                delta_cur = torch.cat(self._iter_obj_deltas, dim=0)
+            else:
+                disc_obs = self._exp_buffer.get_data_flat("disc_obs")
+                disc_obs_demo = self._exp_buffer.get_data_flat("disc_obs_demo")
+                disc_valid = self._exp_buffer.get_data_flat("disc_valid") > 0.5
+                if disc_valid.any():
+                    disc_obs_v, disc_obs_demo_v = disc_obs[disc_valid], disc_obs_demo[disc_valid]
+                else:
+                    disc_obs_v, disc_obs_demo_v = disc_obs, disc_obs_demo
+                delta_cur = self._pair_canonical_residual_chunked(disc_obs_v, disc_obs_demo_v)
+
             delta_cur = delta_cur[self._is_sane(delta_cur, 50.0)]
             if delta_cur.shape[0] > 0:
                 self._disc_fake_buf.add(delta_cur)
+                disc.update_scale_from_residuals(delta_cur, self._rep.physical_error_groups)
 
         if self._disc_fake_buf.size < 64 or delta_cur.shape[0] < 32:
             return {}
 
-        disc = self._model._disc
         disc_params = self._model.get_disc_params()
         disc.train()
         for p in disc_params:
