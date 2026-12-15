@@ -1,22 +1,19 @@
-"""MIRA Signed Eq.9 Even-ICNN Discriminator on 124-D Signed Canonical Tangent & ADD Metrics.
+"""MIRA Zero-Bias Symmetric Schur + Monotone Residual + FullSort Minimax Discriminator & ADD Metrics.
 
-Exact realization of MIRA Eq. (2)-(4) and Signed Eq. (9) with zero gradient penalty and zero SVD:
-  1. Signed SE(3)-invariant 124-D canonical tracking tangent (+12-D dynamic box) with pure
-     Buckingham Pi nondimensionalization ``(L0, T0)`` and König floating-base factor ``sqrt(B)``.
-  2. Exact Signed Eq. (9) 1-Lipschitz weight rescaling (Gershgorin bound):
-       M_tilde = M * diag(|M|^T |M| 1)^{-1/2}   ==>   ||M_tilde||_2 <= 1.0
-     for ANY signed or nonnegative weight matrix ``M`` (two matvecs; zero SVD, zero GP).
-  3. 2-layer Even-ICNN with exact convex L2 cone readout:
-       z_1(xi) = srelu(W_0_tilde xi)
-       z_l(xi) = srelu(beta_l U_l_tilde z_{l-1}(xi) + (1 - beta_l) W_l_tilde xi)
-       e(xi)   = sqrt(0.5 * (||z_L(xi)||_2^2 + ||z_L(-xi)||_2^2) + eps^2) - eps
-       f(xi)   = e(xi) + c
-     Guarantees ``e(0) = 0``, ``grad e(0) = 0``, even symmetry ``e(-xi) = e(xi)``,
-     global convexity, strict ray monotonicity, and global 1-Lipschitz ``||grad f(xi)||_2 < 1``.
-  4. Standard zero-GP BCE minimax game (Eq. 2-4 in bits) against one-step WM residuals ``p_WM^{(1)}``:
-       D(xi) = sigmoid(-f(xi))
-       L_D   = 0.5 * (E_{x ~ p_WM^{(1)}}[-log2 D(x)] + E_{y ~ p_pi}[-log2(1 - D(y))])
-       r_t   = -dt * log2(1 - D(xi_t)) = dt * softplus(-f(xi_t)) / ln(2).
+Exact, zero-patch realization of MIRA Eq. (2)-(4) & Eq. (10) with zero bias, zero GP, and zero SVD:
+  1. Explicit SO(3)-invariant nonnegative physical errors ``e_t in R_+^{60}`` (+4-D box) normalized
+     by policy-independent 1-frame reference lag ``sigma_g = E_t[e^{(g)}(s_hat_{t+1}, s_hat_t)]``:
+       z_t^{(g)} = e_t^{(g)} / (sigma_g * sqrt(G * d_g))
+  2. 2-layer Zero-Bias Symmetric Schur + Monotone Residual + FullSort:
+       W_l = diag(P_l 1)^{-1/2} P_l diag(P_l^T 1)^{-1/2},  P_l = V_l^2 >= 0  (==> ||W_l||_2 === 1)
+       h_l = Sort(alpha_l h_{l-1} + (1 - alpha_l) W_l h_{l-1})               (ZERO biases b_l)
+       f(z) = w_out^T h_L,  w_out = v_out^2 / ||v_out^2||_2                  (ZERO bias b_out)
+     Guarantees ``f(0) === 0`` (<=> ``D(0) === 1/2``), positive 1-homogeneity ``f(lambda z) = lambda f(z)``,
+     unconditional coordinate-wise monotonicity ``grad f >= 0``, global 1-Lipschitz ``||grad f||_2 <= 1``,
+     full rank, and genuine piecewise-linear nonlinearity (FullSort).
+  3. Exact Zero-Sum Minimax Game (PAPER Eq. 2-4 with Real = 0):
+       min_phi max_pi  E_{z ~ p_pi}[ log2(1 + exp(-f_phi(z))) ]
+       r_t = -dt * log2(1 - D_phi(z_t)) = dt * softplus(-f_phi(z_t)) / ln(2) in (0, dt].
 """
 
 from __future__ import annotations
@@ -33,7 +30,7 @@ from util.carry_geometry import CarryGeometry
 import util.torch_util as torch_util
 
 
-MONOTONE_SCHEMA_VERSION = 20
+MONOTONE_SCHEMA_VERSION = 21
 METRIC_NAMES = (
     "root_pos", "root_rot", "body_pos", "body_rot",
     "dof_vel", "root_vel", "root_ang_vel",
@@ -145,144 +142,156 @@ class ResidualReplayBuffer:
         return self.buf[idx]
 
 
-def signed_eq9(weight: torch.Tensor, eps: float = 1e-8) -> torch.Tensor:
-    """Exact Signed Generalization of MIRA Eq. (9) via Gershgorin's circle theorem.
+def schur_nonneg(pos_weight: torch.Tensor, eps: float = 1e-8) -> torch.Tensor:
+    """Symmetric Schur 1-Lipschitz normalization for any nonnegative matrix ``P >= 0``.
 
-    For any signed or nonnegative matrix ``M``:
-        ``M_tilde = M @ diag(|M|^T |M| 1)^{-1/2}``
-    satisfies ``||M_tilde||_2 <= 1.0`` identically with two matrix-vector products
-    (zero SVD, zero power iteration, zero gradient penalty).
+        ``W = diag(P 1)^{-1/2} P diag(P^T 1)^{-1/2}``
+
+    By Schur's test (1911), ``W >= 0`` and ``||W||_2 <= 1.0`` identically with only two
+    row/column sums (zero SVD, zero matvecs, zero gradient penalty).
     """
-    abs_w = weight.abs()
-    col_scale = (abs_w.T @ abs_w.sum(dim=1)).clamp_min(eps).rsqrt()
-    return weight * col_scale.unsqueeze(0)
+    r_inv_sqrt = pos_weight.sum(dim=1).clamp_min(eps).rsqrt()
+    c_inv_sqrt = pos_weight.sum(dim=0).clamp_min(eps).rsqrt()
+    return pos_weight * r_inv_sqrt.unsqueeze(1) * c_inv_sqrt.unsqueeze(0)
 
 
-class EvenICNNDiscriminator(nn.Module):
-    """Signed Eq.9 Even-ICNN Discriminator with Exact Convex L2 Cone Readout & Eq. 2-4 BCE Game.
+def raw_canonical_to_physical_errors(
+    raw_residual: torch.Tensor,
+    num_nonroot_joints: int = 14,
+    dof_size: int = 28,
+    eps: float = 1e-4,
+) -> torch.Tensor:
+    """Convert SE(3)-invariant signed canonical tangent into nonnegative physical errors ``e_t >= 0``."""
+    def _snorm(v: torch.Tensor) -> torch.Tensor:
+        return torch.sqrt(v.square().sum(dim=-1) + eps * eps) - eps
 
-    Maps signed canonical residuals ``delta in R^D`` -> Buckingham-normalized ``xi = delta / s``
-    -> nonnegative convex even 1-Lip energy ``e(xi) >= 0`` with ``f(xi) = e(xi) + out_bias``
-    -> exact negative fake BCE reward in bits ``r_t = dt * softplus(-f(xi_t)) / ln(2)``.
+    prefix = raw_residual.shape[:-1]
+    p = 0
+    rp = _snorm(raw_residual[..., p : p + 3]).unsqueeze(-1)
+    p += 3
+    bp = _snorm(raw_residual[..., p : p + num_nonroot_joints * 3].reshape(*prefix, num_nonroot_joints, 3))
+    p += num_nonroot_joints * 3
+    rr = _snorm(raw_residual[..., p : p + 3]).unsqueeze(-1)
+    p += 3
+    br = _snorm(raw_residual[..., p : p + num_nonroot_joints * 3].reshape(*prefix, num_nonroot_joints, 3))
+    p += num_nonroot_joints * 3
+    rv = _snorm(raw_residual[..., p : p + 3]).unsqueeze(-1)
+    p += 3
+    av = _snorm(raw_residual[..., p : p + 3]).unsqueeze(-1)
+    p += 3
+    dv = torch.sqrt(raw_residual[..., p : p + dof_size].square() + eps * eps) - eps
+    p += dof_size
 
-    Structural guarantees (exact for any parameter values):
-      - ``e(0) == 0`` and ``grad e(0) == 0``;
-      - Even symmetry ``e(-x) == e(x)`` and ``f(-x) == f(x)``;
-      - Global convexity ``e(t x + (1-t) y) <= t e(x) + (1-t) e(y)``;
-      - Strict ray monotonicity ``x^T grad e(x) >= e(x) > 0`` for all ``x != 0``;
-      - Strict global 1-Lipschitz bound ``||grad f(x)||_2 < 1.0`` everywhere (zero GP / zero SVD).
+    parts = [rp, bp, rr, br, rv, av, dv]
+    rem = raw_residual.shape[-1] - p
+    if rem == 12:
+        for k in range(4):
+            parts.append(_snorm(raw_residual[..., p + k * 3 : p + (k + 1) * 3]).unsqueeze(-1))
+    elif rem > 0:
+        parts.append(torch.sqrt(raw_residual[..., p:].square() + eps * eps) - eps)
+    return torch.cat(parts, dim=-1)
+
+
+class MonotoneMinimaxDiscriminator(nn.Module):
+    """Zero-Bias Symmetric Schur + Monotone Residual + FullSort Minimax Discriminator.
+
+    Maps signed canonical residuals ``delta in R^{in_dim}`` -> nonnegative physical errors
+    ``e in R_+^{err_dim}`` -> 1-frame reference lag normalized ``z = e / residual_scale``
+    -> strictly monotone, 1-Lipschitz, positively 1-homogeneous score ``f(z) >= 0`` with ``f(0) === 0``
+    -> exact zero-sum minimax reward in bits ``r_t = dt * softplus(-f(z_t)) / ln(2) in (0, dt]``.
+
+    Exact structural guarantees (for any parameter values):
+      - ``f(0) === 0``  <=>  ``D(0) === 1/2``  <=>  ``r(0) === dt``;
+      - Positive 1-homogeneity ``f(lambda z) === lambda f(z)`` for all ``lambda >= 0``;
+      - Unconditional coordinate-wise monotonicity ``grad_z f(z) >= 0`` everywhere;
+      - Global 1-Lipschitz sensitivity bound ``||grad_z f(z)||_2 <= 1.0`` everywhere (zero GP / zero SVD);
+      - Full rank (monotone residual prevents dead-joint collapse) & nonlinear (FullSort).
     """
 
     def __init__(
         self,
-        in_dim: int,
-        hidden_dims: Optional[Tuple[int, ...]] = None,
+        in_dim: int = 124,
+        err_dim: int = 60,
+        n_layers: int = 2,
         residual_scale: Optional[torch.Tensor] = None,
-        length_scale: float = 1.0,
-        time_scale: float = 1.0,
-        cone_eps: float = 1e-3,
+        num_nonroot_joints: int = 14,
+        dof_size: int = 28,
+        norm_eps: float = 1e-4,
     ):
         super().__init__()
         self.in_dim = int(in_dim)
-        self.feature_dim = self.in_dim
-        if hidden_dims is None:
-            hidden_dims = (self.in_dim, self.in_dim)
-        self.hidden_dims = tuple(int(h) for h in hidden_dims)
-        if not self.hidden_dims or any(h <= 0 for h in self.hidden_dims):
-            raise ValueError(f"hidden_dims must be non-empty positive ints, got {hidden_dims!r}")
-        self.cone_eps = float(cone_eps)
+        self.err_dim = int(err_dim)
+        self.feature_dim = self.err_dim
+        self.n_layers = int(n_layers)
+        if self.n_layers < 1:
+            raise ValueError(f"n_layers must be >= 1, got {n_layers!r}")
+        self.num_nonroot_joints = int(num_nonroot_joints)
+        self.dof_size = int(dof_size)
+        self.norm_eps = float(norm_eps)
 
         if residual_scale is None:
-            scale_t = torch.ones(self.in_dim, dtype=torch.float32)
+            scale_t = torch.ones(self.err_dim, dtype=torch.float32)
         else:
             scale_t = torch.as_tensor(residual_scale, dtype=torch.float32).detach().clone().reshape(-1)
             if (
-                scale_t.shape != (self.in_dim,)
+                scale_t.shape != (self.err_dim,)
                 or not torch.isfinite(scale_t).all()
                 or (scale_t <= 0.0).any()
             ):
                 raise ValueError(
-                    f"residual_scale must be finite positive [{self.in_dim}], got {scale_t.shape}"
+                    f"residual_scale must be finite positive [{self.err_dim}], got {scale_t.shape}"
                 )
 
         self.register_buffer("residual_scale", scale_t)
-        self.register_buffer("length_scale", torch.tensor(float(length_scale), dtype=torch.float32))
-        self.register_buffer("time_scale", torch.tensor(float(time_scale), dtype=torch.float32))
         self.register_buffer("initialized", torch.zeros((), dtype=torch.bool))
-        self.register_buffer("bias_initialized", torch.zeros((), dtype=torch.bool))
 
-        # Near-identity initialization ensures Signed Eq.9 starts near full gradient norm (~0.68)
-        # from step 0 with zero warmup attenuation.
-        h0 = self.hidden_dims[0]
-        w0 = 0.02 * torch.randn(h0, self.in_dim) / math.sqrt(float(self.in_dim))
-        m0 = min(h0, self.in_dim)
-        w0[:m0, :m0] = w0[:m0, :m0] + torch.eye(m0)
-        self.w0 = nn.Parameter(w0)
+        self.raw_w = nn.ParameterList([
+            nn.Parameter(torch.randn(self.err_dim, self.err_dim) / math.sqrt(float(self.err_dim)))
+            for _ in range(self.n_layers)
+        ])
+        self.alpha_logits = nn.ParameterList([
+            nn.Parameter(torch.tensor(0.0)) for _ in range(self.n_layers)
+        ])
+        self.out_w = nn.Parameter(torch.ones(1, self.err_dim) / math.sqrt(float(self.err_dim)))
 
-        self.u_raw = nn.ParameterList()
-        self.w_skip = nn.ParameterList()
-        self.beta_logit = nn.ParameterList()
-        prev_h = h0
-        for h in self.hidden_dims[1:]:
-            u = torch.full((h, prev_h), -6.0)
-            m = min(h, prev_h)
-            u[:m, :m].fill_diagonal_(2.0)
-            self.u_raw.append(nn.Parameter(u))
-            self.w_skip.append(
-                nn.Parameter(0.02 * torch.randn(h, self.in_dim) / math.sqrt(float(self.in_dim)))
-            )
-            self.beta_logit.append(nn.Parameter(torch.tensor(2.0)))
-            prev_h = h
-
-        self.out_bias = nn.Parameter(torch.zeros(()))
-
-    def normalize_residual(self, raw_residual: torch.Tensor) -> torch.Tensor:
+    def raw_to_normalized(self, raw_residual: torch.Tensor) -> torch.Tensor:
         if raw_residual.shape[-1] != self.in_dim:
             raise ValueError(
                 f"Expected [..., {self.in_dim}] canonical residuals, got {tuple(raw_residual.shape)}"
             )
-        scale = self.residual_scale.to(device=raw_residual.device, dtype=raw_residual.dtype)
-        return raw_residual / scale
+        e = raw_canonical_to_physical_errors(
+            raw_residual,
+            num_nonroot_joints=self.num_nonroot_joints,
+            dof_size=self.dof_size,
+            eps=self.norm_eps,
+        )
+        scale = self.residual_scale.to(device=e.device, dtype=e.dtype)
+        return e / scale
 
-    def _srelu(self, u: torch.Tensor) -> torch.Tensor:
-        """Smooth C^infty 1-Lip convex ReLU ``0.5 * (u + sqrt(u^2 + eps^2) - eps)`` with ``srelu(0) = 0``."""
-        return 0.5 * (u + torch.sqrt(u * u + self.cone_eps * self.cone_eps) - self.cone_eps)
-
-    def _forward_features(self, x_norm: torch.Tensor) -> torch.Tensor:
-        z = self._srelu(F.linear(x_norm, signed_eq9(self.w0)))
-        for u_raw, ws, blog in zip(self.u_raw, self.w_skip, self.beta_logit):
-            beta = torch.sigmoid(blog)
-            u = signed_eq9(F.softplus(u_raw))
-            w = signed_eq9(ws)
-            z = self._srelu(beta * F.linear(z, u) + (1.0 - beta) * F.linear(x_norm, w))
-        return z
-
-    def forward_energy_normalized(self, x_norm: torch.Tensor) -> torch.Tensor:
-        """Exact globally convex, even, 1-Lip conical energy ``e(x_norm) >= 0`` with ``e(0) = 0``."""
-        prefix = x_norm.shape[:-1]
-        xf = x_norm.reshape(-1, self.in_dim)
-        if xf.shape[0] == 0:
-            return x_norm.new_zeros((*prefix, 1))
-        zp = self._forward_features(xf)
-        zm = self._forward_features(-xf)
-        e = torch.sqrt(
-            0.5 * (zp.square() + zm.square()).sum(dim=-1) + self.cone_eps * self.cone_eps
-        ) - self.cone_eps
-        return e.clamp_min(0.0).reshape(*prefix, 1)
-
-    def forward_f_normalized(self, x_norm: torch.Tensor) -> torch.Tensor:
-        """Discriminator logit score ``f(x_norm) = e(x_norm) + out_bias`` of shape ``(..., 1)``."""
-        return self.forward_energy_normalized(x_norm) + self.out_bias
+    def forward_f_normalized(self, z: torch.Tensor) -> torch.Tensor:
+        """Evaluate zero-bias monotone 1-Lip score ``f(z) >= 0`` of shape ``(..., 1)``."""
+        prefix = z.shape[:-1]
+        h = z.reshape(-1, self.err_dim)
+        if h.shape[0] == 0:
+            return z.new_zeros((*prefix, 1))
+        for raw, alog in zip(self.raw_w, self.alpha_logits):
+            w = schur_nonneg(raw.square())
+            a = torch.sigmoid(alog)
+            h = a * h + (1.0 - a) * F.linear(h, w)
+            h = torch.sort(h, dim=-1, descending=True).values
+        w_out = F.normalize(self.out_w.square(), dim=-1, eps=1e-8)
+        f = F.linear(h, w_out).squeeze(-1)
+        return f.reshape(*prefix, 1)
 
     def forward_energy(self, raw_residual: torch.Tensor) -> torch.Tensor:
-        """Evaluate discriminator score ``f(delta / s)`` of shape ``(..., 1)``."""
-        return self.forward_f_normalized(self.normalize_residual(raw_residual))
+        """Evaluate discriminator score ``f(z)`` of shape ``(..., 1)``."""
+        return self.forward_f_normalized(self.raw_to_normalized(raw_residual))
 
     def forward(self, raw_residual: torch.Tensor) -> torch.Tensor:
         return self.forward_energy(raw_residual)
 
     def energy_to_reward(self, f_val: torch.Tensor, dt: float) -> torch.Tensor:
-        """Exact negative fake BCE loss in bits: ``-dt * log2(1 - sigmoid(-f)) = dt * softplus(-f) / ln(2)``."""
+        """Exact negative fake BCE loss in bits: ``-dt * log2(1 - D(z)) = dt * softplus(-f) / ln(2)``."""
         return float(dt) * F.softplus(-f_val) / math.log(2.0)
 
     def energy_grad_scale(self, f_val: torch.Tensor, dt: float) -> torch.Tensor:
@@ -295,58 +304,40 @@ class EvenICNNDiscriminator(nn.Module):
         return self.energy_to_reward(f_val, dt)
 
     def max_step_reward(self, dt: float) -> float:
-        """Exact maximum reward at zero error: ``dt * softplus(-out_bias) / ln(2)``."""
-        with torch.no_grad():
-            val = float(F.softplus(-self.out_bias.detach()).item() / math.log(2.0))
-        return float(dt) * max(val, 1e-3)
+        """Exact analytical maximum reward at zero error: ``f(0) === 0 => r(0) === dt``."""
+        return float(dt)
 
-    def compute_bce_loss(
+    def compute_minimax_loss(
         self,
-        real_raw: torch.Tensor,
         fake_raw: torch.Tensor,
     ) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
-        """Pure zero-GP standard BCE loss in bits (MIRA Eq. 3) with ``Real = p_WM^{(1)}`` vs ``Fake = p_pi``."""
-        xr = self.normalize_residual(real_raw).detach()
-        xf = self.normalize_residual(fake_raw).detach()
-
-        if not bool(self.bias_initialized.item()):
-            with torch.no_grad():
-                ex0 = self.forward_energy_normalized(xr).squeeze(-1)
-                ey0 = self.forward_energy_normalized(xf).squeeze(-1)
-                self.out_bias.fill_(float(-0.5 * (ex0.mean() + ey0.mean()).item()))
-                self.bias_initialized.fill_(True)
-
-        fx = self.forward_f_normalized(xr).squeeze(-1)
-        fy = self.forward_f_normalized(xf).squeeze(-1)
-        loss_real = F.softplus(fx).mean() / math.log(2.0)
-        loss_fake = F.softplus(-fy).mean() / math.log(2.0)
-        loss = 0.5 * (loss_real + loss_fake)
+        """Exact zero-sum minimax BCE loss in bits (MIRA Eq. 2-3 with ``Real = 0``, ``f(0) === 0``)."""
+        zf = self.raw_to_normalized(fake_raw.detach())
+        fy = self.forward_f_normalized(zf).squeeze(-1)
+        loss = 0.5 * (1.0 + F.softplus(-fy).mean() / math.log(2.0))
 
         with torch.enable_grad():
-            xf_det = xf.detach().requires_grad_(True)
-            f_det = self.forward_f_normalized(xf_det).squeeze(-1)
-            g_det = torch.autograd.grad(f_det.sum(), xf_det, create_graph=False)[0]
+            zf_det = zf.detach().requires_grad_(True)
+            f_det = self.forward_f_normalized(zf_det).squeeze(-1)
+            g_det = torch.autograd.grad(f_det.sum(), zf_det, create_graph=False)[0]
             gn = g_det.norm(dim=-1).mean().detach()
 
-        f0 = self.out_bias.detach()
         metrics = {
             "disc_loss": loss.detach(),
-            "disc_w1": (fy.mean() - fx.mean()).detach(),
-            "disc_er": (fx.mean() - f0).detach(),
-            "disc_ef": (fy.mean() - f0).detach(),
+            "disc_w1": fy.mean().detach(),
+            "disc_ef": fy.mean().detach(),
             "disc_gn": gn,
-            "disc_d0": torch.sigmoid(-f0).detach(),
+            "disc_d0": torch.tensor(0.5, device=zf.device, dtype=zf.dtype),
         }
         return loss, metrics
 
     def _load_from_state_dict(
         self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
     ):
-        for name in ("residual_scale", "length_scale", "time_scale"):
-            saved = state_dict.get(prefix + name)
-            if saved is not None:
-                if not torch.isfinite(saved).all() or (saved <= 0).any():
-                    error_msgs.append(f"Invalid EvenICNNDiscriminator buffer: {prefix}{name}")
+        saved = state_dict.get(prefix + "residual_scale")
+        if saved is not None:
+            if not torch.isfinite(saved).all() or (saved <= 0).any():
+                error_msgs.append(f"Invalid MonotoneMinimaxDiscriminator buffer: {prefix}residual_scale")
         super()._load_from_state_dict(
             state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
         )

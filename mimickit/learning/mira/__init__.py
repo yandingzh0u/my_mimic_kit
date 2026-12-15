@@ -1,4 +1,4 @@
-"""Decoupled building blocks for MIRA (Signed Eq.9 Even-ICNN Discriminator + Lie World Model)."""
+"""Decoupled building blocks for MIRA (Zero-Bias Schur-FullSort Minimax Discriminator + Lie World Model)."""
 
 from learning.mira.lie_kinematics import (
     LieGenCoordRepresentation,
@@ -26,12 +26,13 @@ from learning.mira.monotone import (
     METRIC_NAMES,
     MONOTONE_SCHEMA_VERSION,
     ADDPairErrorMetrics,
-    EvenICNNDiscriminator,
+    MonotoneMinimaxDiscriminator,
     ResidualReplayBuffer,
     aggregate_error_metrics,
     aggregate_physical_groups,
     physical_feature_slices,
-    signed_eq9,
+    raw_canonical_to_physical_errors,
+    schur_nonneg,
 )
 from learning.mira.muon import HybridMuonAdam, MuonOptimizer, build_ln_gelu_mlp
 from learning.mira.return_sampler import PhaseReturnSampler
@@ -65,13 +66,13 @@ __all__ = [
     "CircularTrajectoryBuffer",
     "DynamicsModel",
     "EXPECTED_GROUPS",
-    "EvenICNNDiscriminator",
     "FEATURE_DIM",
     "FEATURE_SLICES",
     "HybridMuonAdam",
     "LieGenCoordRepresentation",
     "METRIC_NAMES",
     "MONOTONE_SCHEMA_VERSION",
+    "MonotoneMinimaxDiscriminator",
     "MuonOptimizer",
     "NullSceneObjectAdapter",
     "PhaseReturnSampler",
@@ -92,6 +93,7 @@ __all__ = [
     "prefetch_reference_horizon",
     "quat_to_rotmat",
     "quat_to_tan_norm_diff",
+    "raw_canonical_to_physical_errors",
     "rotmat_to_quat",
     "safe_abs",
     "safe_axis_angle_to_quat",
@@ -100,6 +102,6 @@ __all__ = [
     "safe_quat_geodesic_angle",
     "safe_quat_log",
     "safe_quat_log_diff",
-    "signed_eq9",
+    "schur_nonneg",
     "tan_norm_to_quat",
 ]
