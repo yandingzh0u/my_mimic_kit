@@ -310,6 +310,33 @@ class LieGenCoordRepresentation(nn.Module):
             self.human_canonical_dim + self.scene_object.canonical_residual_dim
         )
 
+        # Explicit SO(3)-invariant nonnegative physical error groups (60-D humanoid + optional 4-D box):
+        # [RP(1), BP(J-1), RR(1), BR(J-1), RV(1), AV(1), DV(D), (OP(1), OR(1), OV(1), OW(1))]
+        j_child = self.num_nonroot_joints
+        groups = []
+        p = 0
+        for name, width in (
+            ("RP", 1),
+            ("BP", j_child),
+            ("RR", 1),
+            ("BR", j_child),
+            ("RV", 1),
+            ("AV", 1),
+            ("DV", self.dof_size),
+        ):
+            groups.append((name, slice(p, p + width)))
+            p += width
+        obj_res_dim = self.scene_object.canonical_residual_dim
+        if obj_res_dim == 12:
+            for name in ("OP", "OR", "OV", "OW"):
+                groups.append((name, slice(p, p + 1)))
+                p += 1
+        elif obj_res_dim > 0:
+            groups.append(("OBJ", slice(p, p + obj_res_dim)))
+            p += obj_res_dim
+        self.physical_error_groups: Tuple[Tuple[str, slice], ...] = tuple(groups)
+        self.physical_error_dim: int = p
+
     def pack_state(
         self,
         root_pos: torch.Tensor,
@@ -618,97 +645,54 @@ class LieGenCoordRepresentation(nn.Module):
             _unpack_disc_state(policy_obs), _unpack_disc_state(ref_obs), env=env
         )
 
-    @torch.no_grad()
-    def _angular_disp_and_vel_sq(
-        self, state_a: torch.Tensor, state_b: torch.Tensor
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
-        """Minimal-coordinate angular displacement & angular velocity squared norms."""
-        _, rr_a, _, rw_a, jr_a, dv_a = self.unpack(state_a)
-        _, rr_b, _, rw_b, jr_b, dv_b = self.unpack(state_b)
-        dth_root = safe_quat_log_diff(rr_a, rr_b)
-        dth_j_full = safe_quat_log_diff(jr_a, jr_b)
+    def signed_residual_to_physical_errors(
+        self, raw_residual: torch.Tensor, eps: float = 1e-4
+    ) -> torch.Tensor:
+        """Convert SE(3)-invariant signed canonical tangent into nonnegative physical errors ``e_t >= 0``."""
+        def _snorm(v: torch.Tensor) -> torch.Tensor:
+            return torch.sqrt(v.square().sum(dim=-1) + eps * eps) - eps
 
-        prefix = rr_a.shape[:-1]
-        dth_dof = rr_a.new_zeros((*prefix, self.dof_size))
-        if self._sph_j:
-            sph_vec = dth_j_full[..., self.sph_j_idx, :]
-            dth_dof = dth_dof.scatter(
-                -1,
-                self.sph_dof_idx.reshape(1, -1).expand(*prefix, -1),
-                sph_vec.flatten(-2),
-            )
-        if self._hinge_j:
-            hg_vec = dth_j_full[..., self.hinge_j_idx, :]
-            hg_ang = (hg_vec * self.hinge_axes).sum(dim=-1)
-            dth_dof = dth_dof.scatter(
-                -1,
-                self.hinge_dof_idx.view(*([1] * len(prefix)), -1).expand(*prefix, -1),
-                hg_ang,
-            )
-        th_sq = dth_root.double().square().sum() + dth_dof.double().square().sum()
-        w_sq = (rw_a - rw_b).double().square().sum() + (dv_a - dv_b).double().square().sum()
-        return th_sq, w_sq
-
-    @torch.no_grad()
-    def build_buckingham_scale(self, length_scale: float, time_scale: float) -> torch.Tensor:
-        """Build exact König-Base Buckingham Pi scale vector ``s`` (``xi = delta / s``).
-
-        Uses ONLY two physical constants ``(L0, T0)`` plus the exact König whole-body
-        floating-base inertia factor ``sqrt(B)`` on root channels ``(RP, RR, RV, AV)``.
-        """
-        L0 = max(float(length_scale), 1e-3)
-        T0 = max(float(time_scale), 1e-3)
-        sqrt_B = math.sqrt(float(self.num_joints))
         j_child = self.num_nonroot_joints
+        prefix = raw_residual.shape[:-1]
+        p = 0
+        rp = _snorm(raw_residual[..., p : p + 3]).unsqueeze(-1)
+        p += 3
+        bp = _snorm(raw_residual[..., p : p + j_child * 3].reshape(*prefix, j_child, 3))
+        p += j_child * 3
+        rr = _snorm(raw_residual[..., p : p + 3]).unsqueeze(-1)
+        p += 3
+        br = _snorm(raw_residual[..., p : p + j_child * 3].reshape(*prefix, j_child, 3))
+        p += j_child * 3
+        rv = _snorm(raw_residual[..., p : p + 3]).unsqueeze(-1)
+        p += 3
+        av = _snorm(raw_residual[..., p : p + 3]).unsqueeze(-1)
+        p += 3
+        dv = torch.sqrt(raw_residual[..., p : p + self.dof_size].square() + eps * eps) - eps
+        p += self.dof_size
 
-        s = torch.empty(self.canonical_residual_dim, dtype=torch.float32)
-        p0 = 0
-        s[p0 : p0 + 3] = L0 / sqrt_B                      # RP (m)
-        p0 += 3
-        s[p0 : p0 + j_child * 3] = L0                     # BP (m)
-        p0 += j_child * 3
-        s[p0 : p0 + 3] = 1.0 / sqrt_B                     # RR (rad)
-        p0 += 3
-        s[p0 : p0 + j_child * 3] = 1.0                    # BR (rad)
-        p0 += j_child * 3
-        s[p0 : p0 + 3] = (L0 / T0) / sqrt_B               # RV (m/s)
-        p0 += 3
-        s[p0 : p0 + 3] = (1.0 / T0) / sqrt_B              # AV (rad/s)
-        p0 += 3
-        s[p0 : p0 + self.dof_size] = 1.0 / T0             # DV (rad/s)
-        p0 += self.dof_size
-        if self.scene_object.canonical_residual_dim == 12:
-            s[p0 : p0 + 3] = L0                           # box pos (m)
-            s[p0 + 3 : p0 + 6] = 1.0                      # box ori (rad)
-            s[p0 + 6 : p0 + 9] = L0 / T0                  # box vel (m/s)
-            s[p0 + 9 : p0 + 12] = 1.0 / T0                # box avel (rad/s)
-        elif self.scene_object.canonical_residual_dim > 0:
-            s[p0:] = 1.0
-        return s
+        parts = [rp, bp, rr, br, rv, av, dv]
+        rem = raw_residual.shape[-1] - p
+        if rem == 12:
+            for k in range(4):
+                parts.append(_snorm(raw_residual[..., p + k * 3 : p + (k + 1) * 3]).unsqueeze(-1))
+        elif rem > 0:
+            parts.append(torch.sqrt(raw_residual[..., p:].square() + eps * eps) - eps)
+        return torch.cat(parts, dim=-1)
 
     @torch.no_grad()
-    def compute_buckingham_scales(
-        self, env, horizon: int = 12
-    ) -> Tuple[float, float, torch.Tensor]:
-        """Compute pure Buckingham constants ``(L0, T0)`` once from reference kinematics.
+    def compute_one_frame_ref_lag_scale(self, env) -> torch.Tensor:
+        """Compute policy-independent 1-frame reference lag scale once from ``env._motion_lib``:
 
-        - ``L0 = RMS(||p_b* - p_0*||_2)``: skeleton geometric radius of gyration (meters)
-        - ``T0 = RMS(dtheta*_{1..H}) / RMS(dw*_{1..H})``: horizon-matched angular time scale (s)
-        Falls back to rest-pose FK ``L0`` and ``T0 = 2.5 * dt`` when ``env`` has no ``_motion_lib``.
+            ``sigma_g = E_t[ e^{(g)}(s_hat_{t+1}, s_hat_t) ]``,
+            ``scale_g = sigma_g * sqrt(G * d_g)``.
+
+        Invariant: 1 frame of lag across all ``G`` groups has ``||z_t||_2 == 1.0`` identically.
+        Falls back to ones when ``env`` has no ``_motion_lib``.
         """
-        mlib = getattr(env, "_motion_lib", None)
         dev = self.local_translation.device
+        mlib = getattr(env, "_motion_lib", None)
         if mlib is None or not hasattr(mlib, "get_num_motions") or mlib.get_num_motions() <= 0:
-            id_q = torch.tensor([[0.0, 0.0, 0.0, 1.0]], device=dev)
-            bp, _ = self.forward_kinematics(
-                torch.zeros((1, 3), device=dev),
-                id_q,
-                id_q.unsqueeze(1).expand(1, self.num_nonroot_joints, 4),
-            )
-            rel_bp = bp[:, 1:, :] - bp[:, 0:1, :]
-            L0 = float(rel_bp.norm(dim=-1).square().mean().sqrt().clamp_min(0.1).item())
-            T0 = float(2.5 * self.dt)
-            return L0, T0, self.build_buckingham_scale(L0, T0).to(dev)
+            return torch.ones(self.physical_error_dim, device=dev, dtype=torch.float32)
 
         dt = float(self.dt)
         mlib_dev = getattr(mlib, "_device", dev)
@@ -716,42 +700,50 @@ class LieGenCoordRepresentation(nn.Module):
         if mlib_dev != rep_dev:
             self.to(mlib_dev)
         try:
-            sq_r = 0.0
-            cnt_r = 0
-            sq_th = 0.0
-            sq_w = 0.0
-            cnt_ang = 0
-            ang_dims = 3 + self.dof_size
-            H = max(1, int(horizon))
-
+            e_accum: Dict[str, List[torch.Tensor]] = {
+                nm: [] for nm, _ in self.physical_error_groups
+            }
             for mid in range(int(mlib.get_num_motions())):
                 length = float(mlib.get_motion_length(torch.tensor([mid], device=mlib_dev)).item())
-                n_frames = max(2, int(round(length / dt)) + 1)
-                ts = torch.linspace(0.0, length, n_frames, device=mlib_dev)
-                mids = torch.full((n_frames,), mid, dtype=torch.long, device=mlib_dev)
-                r_pos, r_rot, r_vel, r_avel, j_rot, d_vel = mlib.calc_motion_frame(mids, ts)
-                bp, _ = self.forward_kinematics(r_pos, r_rot, j_rot)
-                rel_bp = bp[:, 1:, :] - bp[:, 0:1, :]
-                sq_r += float(rel_bp.double().square().sum().item())
-                cnt_r += int(rel_bp.shape[0] * rel_bp.shape[1])
+                n = max(int(round(length / dt)), 2)
+                ts = torch.arange(n, device=mlib_dev, dtype=torch.float32) * dt
+                mids = torch.full((n,), mid, dtype=torch.long, device=mlib_dev)
+                rp, rr, rv, rw, jr, dv = mlib.calc_motion_frame(mids, ts)
+                bp, br = self.forward_kinematics(rp, rr, jr)
+                bp_loc = bp[:, 1:] - rp.unsqueeze(1)
+                br_loc = br[:, 1:]
 
-                clip_s = self.pack_state(r_pos, r_rot, r_vel, r_avel, j_rot, d_vel)
-                max_k = min(H, n_frames - 1)
-                for k in range(1, max_k + 1):
-                    th_k, w_k = self._angular_disp_and_vel_sq(clip_s[k:], clip_s[:-k])
-                    sq_th += float(th_k.item())
-                    sq_w += float(w_k.item())
-                    cnt_ang += (n_frames - k) * ang_dims
+                e_accum["RP"].append(safe_norm(rp[1:] - rp[:-1], dim=-1).reshape(-1))
+                e_accum["BP"].append(safe_norm(bp_loc[1:] - bp_loc[:-1], dim=-1).reshape(-1))
+                e_accum["RR"].append(safe_quat_geodesic_angle(rr[1:], rr[:-1]).reshape(-1))
+                e_accum["BR"].append(safe_quat_geodesic_angle(br_loc[1:], br_loc[:-1]).reshape(-1))
+                e_accum["RV"].append(safe_norm(rv[1:] - rv[:-1], dim=-1).reshape(-1))
+                e_accum["AV"].append(safe_norm(rw[1:] - rw[:-1], dim=-1).reshape(-1))
+                e_accum["DV"].append((dv[1:] - dv[:-1]).abs().reshape(-1))
 
-            L0 = math.sqrt(sq_r / max(cnt_r, 1)) if cnt_r > 0 else 0.45
-            rms_th = math.sqrt(sq_th / max(cnt_ang, 1)) if cnt_ang > 0 else 0.0
-            rms_w = math.sqrt(sq_w / max(cnt_ang, 1)) if cnt_ang > 0 else 0.0
-            T0 = rms_th / rms_w if rms_w > 1e-6 and rms_th > 1e-6 else float(2.5 * dt)
+                if self.scene_object.canonical_residual_dim == 12 and hasattr(env, "_ref_obj_state"):
+                    obj_seq = env._ref_obj_state(mids, ts)
+                    if obj_seq is not None and obj_seq.shape[-1] >= 13:
+                        op, oq, ov, ow = obj_seq[:, 0:3], obj_seq[:, 3:7], obj_seq[:, 7:10], obj_seq[:, 10:13]
+                        e_accum["OP"].append(safe_norm(op[1:] - op[:-1], dim=-1).reshape(-1))
+                        e_accum["OR"].append(safe_quat_geodesic_angle(oq[1:], oq[:-1]).reshape(-1))
+                        e_accum["OV"].append(safe_norm(ov[1:] - ov[:-1], dim=-1).reshape(-1))
+                        e_accum["OW"].append(safe_norm(ow[1:] - ow[:-1], dim=-1).reshape(-1))
+
+            n_groups = len(self.physical_error_groups)
+            scale = torch.ones(self.physical_error_dim, device=mlib_dev, dtype=torch.float32)
+            for nm, sl in self.physical_error_groups:
+                dg = sl.stop - sl.start
+                if e_accum[nm]:
+                    sg = float(torch.cat(e_accum[nm]).mean().clamp_min(1e-4).item())
+                else:
+                    sg = 1.0
+                scale[sl] = sg * math.sqrt(float(n_groups * dg))
         finally:
             if mlib_dev != rep_dev:
                 self.to(rep_dev)
 
-        return L0, T0, self.build_buckingham_scale(L0, T0).to(rep_dev)
+        return scale.to(rep_dev)
 
     def compute_actor_obs(
         self,

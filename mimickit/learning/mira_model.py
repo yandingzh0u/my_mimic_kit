@@ -1,12 +1,11 @@
-"""Unified MIRA model: LN+GELU Actor-Critic, 68-D Lie-GenCoord WM, and 124-D Even-ICNN.
+"""Unified MIRA model: LN+GELU Actor-Critic, 68-D Lie-GenCoord WM, and Zero-Bias Minimax Discriminator.
 
 Actor defaults to ``[2048, 1024, 512, 256]`` LayerNorm+GELU trunk,
 Critic to ``[512, 512, 256]`` LayerNorm+GELU with a single scalar value head,
 World Model to ``[2048, 2048, 2048]`` Quadrature-Defect Lie-GenCoord dynamics,
-and Discriminator to ``EvenICNNDiscriminator`` (Signed Eq.9 2-layer Even-ICNN with
-exact convex L2 cone readout and zero-GP Eq. 2-4 BCE objective) operating on the
-exact 124-D SE(3)-invariant signed canonical tracking tangent nondimensionalized
-solely by pure Buckingham Pi constants ``(L0, T0)`` and König root factor ``sqrt(B)``.
+and Discriminator to ``MonotoneMinimaxDiscriminator`` (Zero-Bias 2-layer Symmetric Schur +
+Monotone Residual + FullSort minimax game, zero GP, zero SVD) operating on 60-D (+4-D box)
+SO(3)-invariant physical errors normalized by 1-frame reference lag.
 """
 
 from __future__ import annotations
@@ -31,11 +30,11 @@ from learning.mira.monotone import (
     METRIC_NAMES,
     MONOTONE_SCHEMA_VERSION,
     ADDPairErrorMetrics,
-    EvenICNNDiscriminator,
+    MonotoneMinimaxDiscriminator,
     aggregate_error_metrics,
     aggregate_physical_groups,
     physical_feature_slices,
-    signed_eq9,
+    schur_nonneg,
 )
 from learning.mira.muon import build_ln_gelu_mlp
 from learning.mira.world_model import DynamicsModel
@@ -44,18 +43,17 @@ from learning.mira.world_model import DynamicsModel
 DEFAULT_ACTOR_HIDDEN = (2048, 1024, 512, 256)
 DEFAULT_CRITIC_HIDDEN = (512, 512, 256)
 DEFAULT_DYNAMICS_HIDDEN = (2048, 2048, 2048)
-DEFAULT_DISC_HIDDEN = None
+DEFAULT_DISC_LAYERS = 2
 
 
 class MIRAModel(nn.Module):
-    """Unified MIRA model: Actor, Critic, Lie-GenCoord World Model, and Even-ICNN Discriminator."""
+    """Unified MIRA model: Actor, Critic, Lie-GenCoord World Model, and Zero-Bias Minimax Discriminator."""
 
     def __init__(
         self,
         config: dict,
         env,
         representation: LieGenCoordRepresentation | None = None,
-        buckingham_horizon: int = 12,
     ):
         super().__init__()
         obs_dim = int(np.prod(env.get_obs_space().shape))
@@ -67,8 +65,7 @@ class MIRAModel(nn.Module):
         actor_hidden = tuple(int(x) for x in config.get("actor_hidden_dims", DEFAULT_ACTOR_HIDDEN))
         critic_hidden = tuple(int(x) for x in config.get("critic_hidden_dims", DEFAULT_CRITIC_HIDDEN))
         dyn_hidden = tuple(int(x) for x in config.get("dynamics_hidden_dims", DEFAULT_DYNAMICS_HIDDEN))
-        disc_hidden_cfg = config.get("disc_hidden_dims", DEFAULT_DISC_HIDDEN)
-        disc_hidden = tuple(int(x) for x in disc_hidden_cfg) if disc_hidden_cfg is not None else None
+        disc_layers = int(config.get("disc_layers", DEFAULT_DISC_LAYERS))
 
         # Actor: [2048, 1024, 512, 256] + LayerNorm + GELU -> GaussianDiag head
         self._actor_layers = build_ln_gelu_mlp(obs_dim, actor_hidden)
@@ -97,17 +94,16 @@ class MIRAModel(nn.Module):
             hidden_dims=dyn_hidden,
         )
 
-        # Signed Eq.9 Even-ICNN Discriminator on Buckingham-normalized canonical tangent
+        # Zero-Bias Symmetric Schur + Monotone Residual + FullSort Minimax Discriminator
         self._pair_metrics = ADDPairErrorMetrics(env)
-        l0, t0, residual_scale = representation.compute_buckingham_scales(
-            env, horizon=buckingham_horizon
-        )
-        self._disc = EvenICNNDiscriminator(
+        ref_scale = representation.compute_one_frame_ref_lag_scale(env)
+        self._disc = MonotoneMinimaxDiscriminator(
             in_dim=representation.canonical_residual_dim,
-            hidden_dims=disc_hidden,
-            residual_scale=residual_scale,
-            length_scale=l0,
-            time_scale=t0,
+            err_dim=representation.physical_error_dim,
+            n_layers=disc_layers,
+            residual_scale=ref_scale,
+            num_nonroot_joints=representation.num_nonroot_joints,
+            dof_size=representation.dof_size,
         )
 
     def eval_actor(self, norm_obs: torch.Tensor):
@@ -150,17 +146,17 @@ __all__ = [
     "CARRY_VELOCITY_GROUPS",
     "DEFAULT_ACTOR_HIDDEN",
     "DEFAULT_CRITIC_HIDDEN",
-    "DEFAULT_DISC_HIDDEN",
+    "DEFAULT_DISC_LAYERS",
     "DEFAULT_DYNAMICS_HIDDEN",
     "EXPECTED_GROUPS",
-    "EvenICNNDiscriminator",
     "FEATURE_DIM",
     "FEATURE_SLICES",
     "METRIC_NAMES",
     "MIRAModel",
     "MONOTONE_SCHEMA_VERSION",
+    "MonotoneMinimaxDiscriminator",
     "aggregate_error_metrics",
     "aggregate_physical_groups",
     "physical_feature_slices",
-    "signed_eq9",
+    "schur_nonneg",
 ]

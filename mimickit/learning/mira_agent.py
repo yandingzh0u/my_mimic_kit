@@ -1,9 +1,9 @@
-"""MIRA: Signed Eq.9 Even-ICNN BCE Discriminator and differentiable world-model BPTT.
+"""MIRA: Zero-Bias Monotone Minimax Discriminator and differentiable world-model BPTT.
 
-Tracking is measured in Buckingham-normalized SE(3)-invariant signed canonical residuals.
-The zero-GP, zero-SVD Signed Eq.9 Even-ICNN discriminator plays the exact Eq. 2-4 BCE game
-against one-step world-model defects and defines the same bit-scale reward law for real
-and imagined transitions.
+Tracking is measured in 1-frame reference-lag normalized SO(3)-invariant physical errors.
+The zero-bias, zero-GP, zero-SVD Symmetric Schur + Monotone Residual + FullSort discriminator
+plays the exact Eq. 2-4 zero-sum minimax game (Real = 0) and defines the same bit-scale reward
+law for real and imagined transitions.
 """
 
 from __future__ import annotations
@@ -131,7 +131,6 @@ class MIRAAgent(base_agent.BaseAgent):
             config=config["model"],
             env=self._env,
             representation=rep,
-            buckingham_horizon=self._policy_horizon,
         )
         # Register Bryson's-rule weights for any coupled dynamic scene objects (ball / box)
         for name, nom_err in self._rep.scene_object.default_nominal_errors().items():
@@ -186,11 +185,6 @@ class MIRAAgent(base_agent.BaseAgent):
             capacity=self._traj_buffer_size,
             state_dim=self._rep.full_state_dim,
             action_dim=action_dim,
-            device=dev,
-        )
-        self._disc_real_buf = ResidualReplayBuffer(
-            capacity=self._disc_buffer_size,
-            dim=self._rep.canonical_residual_dim,
             device=dev,
         )
         self._disc_fake_buf = ResidualReplayBuffer(
@@ -530,9 +524,7 @@ class MIRAAgent(base_agent.BaseAgent):
             metrics["wm_bryson_ref"] = bryson_weighted / max(total_width, 1.0)
         return weighted_nrmse / max(total_dof, 1.0), metrics
 
-    def _update_wm(
-        self, num_batches: int, record_disc_real: bool = True
-    ) -> Dict[str, torch.Tensor]:
+    def _update_wm(self, num_batches: int) -> Dict[str, torch.Tensor]:
         self._dynamics.train()
         for p in self._model.get_wm_params():
             p.requires_grad_(True)
@@ -553,19 +545,6 @@ class MIRAAgent(base_agent.BaseAgent):
             gt_seq = states_seq[:, 1:]
             loss, metrics = self._compute_wm_loss(pred_seq, gt_seq, s0=states_seq[:, 0])
 
-            # Collect Real = p_WM^{(1)} 1-step physical residuals for free in the same canonical space
-            if record_disc_real and self._reward_mode != "gaussian":
-                with torch.no_grad():
-                    sub = min(512, pred_seq.shape[0])
-                    eps = self._rep.canonical_signed_residual(
-                        pred_seq[:sub, 0].detach(),
-                        gt_seq[:sub, 0],
-                        env=self._env,
-                    )
-                    sane = self._is_sane(eps, 50.0)
-                    if sane.any():
-                        self._disc_real_buf.add(eps[sane])
-
             self._wm_optimizer.zero_grad(set_to_none=True)
             loss.backward()
             grad_norm = torch.nn.utils.clip_grad_norm_(self._model.get_wm_params(), max_norm=1.0)
@@ -584,11 +563,11 @@ class MIRAAgent(base_agent.BaseAgent):
         return {k: v / float(done_batches) for k, v in totals.items()}
 
     # ------------------------------------------------------------------
-    # Stage 2: Even-ICNN discriminator update
+    # Stage 2: Zero-Bias Minimax discriminator update
     # ------------------------------------------------------------------
 
     def _update_disc(self) -> Dict[str, torch.Tensor]:
-        """Fit the learned energy from one-step defects and tracking errors."""
+        """Update the zero-bias monotone 1-Lipschitz minimax discriminator."""
         if self._reward_mode == "gaussian":
             return {}
 
@@ -606,11 +585,7 @@ class MIRAAgent(base_agent.BaseAgent):
             if delta_cur.shape[0] > 0:
                 self._disc_fake_buf.add(delta_cur)
 
-        if (
-            self._disc_real_buf.size < 64
-            or self._disc_fake_buf.size < 64
-            or delta_cur.shape[0] < 32
-        ):
+        if self._disc_fake_buf.size < 64 or delta_cur.shape[0] < 32:
             return {}
 
         disc = self._model._disc
@@ -631,11 +606,10 @@ class MIRAAgent(base_agent.BaseAgent):
         last_metrics: Dict[str, torch.Tensor] = {}
         try:
             for _ in range(n_steps):
-                xr_raw = self._disc_real_buf.sample(batch_size)
                 cur_idx = torch.randint(delta_cur.shape[0], (cur_half,), device=self._device)
                 xf_raw = torch.cat((delta_cur[cur_idx], self._disc_fake_buf.sample(rep_half)), dim=0)
 
-                loss, step_m = disc.compute_bce_loss(xr_raw, xf_raw)
+                loss, step_m = disc.compute_minimax_loss(xf_raw)
                 self._disc_optimizer.zero_grad(set_to_none=True)
                 loss.backward()
                 gn = torch.nn.utils.clip_grad_norm_(disc_params, max_norm=5.0)
@@ -949,13 +923,13 @@ class MIRAAgent(base_agent.BaseAgent):
         info["lr_mult"] = torch.tensor(self._update_lr_schedule(), device=self._device)
 
         if not self._wm_warmed_up and self._traj_buffer.size >= self._wm_horizon:
-            info.update(self._update_wm(self._wm_warmup_batches, record_disc_real=False))
+            info.update(self._update_wm(self._wm_warmup_batches))
             self._wm_warmed_up = True
 
         if self._traj_buffer.size >= self._wm_horizon:
             cycle_totals: Dict[str, torch.Tensor] = {}
             for cycle in range(self._updates_per_iter):
-                wm_info = self._update_wm(self._wm_batches_per_cycle, record_disc_real=True)
+                wm_info = self._update_wm(self._wm_batches_per_cycle)
                 if cycle == 0 and self._reward_mode != "gaussian":
                     info.update(self._update_disc())
                 pol_info = self._update_policy_bptt(self._policy_batches_per_cycle)
