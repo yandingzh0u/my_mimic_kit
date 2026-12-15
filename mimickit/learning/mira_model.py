@@ -5,7 +5,7 @@ Critic to ``[512, 512, 256]`` LayerNorm+GELU with a single scalar value head,
 World Model to ``[2048, 2048, 2048]`` Quadrature-Defect Lie-GenCoord dynamics,
 and Discriminator to ``MonotoneMinimaxDiscriminator`` (Zero-Bias 2-layer Symmetric Schur +
 Monotone Residual + FullSort minimax game, zero GP, zero SVD) operating on 60-D (+4-D box)
-SO(3)-invariant physical errors normalized by 1-frame reference lag.
+SO(3)-invariant physical errors normalized by cumulative historical per-group mean (Eq. 6).
 """
 
 from __future__ import annotations
@@ -94,14 +94,13 @@ class MIRAModel(nn.Module):
             hidden_dims=dyn_hidden,
         )
 
-        # Zero-Bias Symmetric Schur + Monotone Residual + FullSort Minimax Discriminator
+        # Zero-Bias Symmetric Schur + Monotone Residual + FullSort Minimax Discriminator (Cumulative Eq. 6)
         self._pair_metrics = ADDPairErrorMetrics(env)
-        ref_scale = representation.compute_one_frame_ref_lag_scale(env)
         self._disc = MonotoneMinimaxDiscriminator(
             in_dim=representation.canonical_residual_dim,
             err_dim=representation.physical_error_dim,
             n_layers=disc_layers,
-            residual_scale=ref_scale,
+            n_groups=len(representation.physical_error_groups),
             num_nonroot_joints=representation.num_nonroot_joints,
             dof_size=representation.dof_size,
         )

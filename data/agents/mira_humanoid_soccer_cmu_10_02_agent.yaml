@@ -26,7 +26,7 @@ wm_batch_size: 1024
 wm_batches_per_cycle: 14
 wm_warmup_batches: 80
 
-# 60-D 1-Frame Reference-Lag Zero-Bias Symmetric Schur + Monotone Residual + FullSort Minimax Discriminator (Real = 0; zero bias, zero GP, zero SVD)
+# 60-D Cumulative Eq.6 Zero-Bias Symmetric Schur + Monotone Residual + FullSort Minimax Discriminator (Real = 0; zero bias, zero GP, zero SVD)
 disc_lr: 1e-3
 disc_updates_per_iter: 8
 disc_warmup_steps: 120

@@ -1,9 +1,10 @@
 """MIRA Zero-Bias Symmetric Schur + Monotone Residual + FullSort Minimax Discriminator & ADD Metrics.
 
-Exact, zero-patch realization of MIRA Eq. (2)-(4) & Eq. (10) with zero bias, zero GP, and zero SVD:
+Exact, zero-patch realization of MIRA Eq. (2)-(4), Eq. (6) & Eq. (10) with zero bias, zero GP, zero SVD:
   1. Explicit SO(3)-invariant nonnegative physical errors ``e_t in R_+^{60}`` (+4-D box) normalized
-     by policy-independent 1-frame reference lag ``sigma_g = E_t[e^{(g)}(s_hat_{t+1}, s_hat_t)]``:
-       z_t^{(g)} = e_t^{(g)} / (sigma_g * sqrt(G * d_g))
+     by cumulative all-time per-group historical mean (exact Eq. 6):
+       mu_g^(t) = (N_{t-1}/N_t) mu_g^(t-1) + (dN/N_t) mean(e_cur^{(g)}),
+       z_t^{(g)} = e_t^{(g)} / (mu_g^(t) * sqrt(G * d_g))
   2. 2-layer Zero-Bias Symmetric Schur + Monotone Residual + FullSort:
        W_l = diag(P_l 1)^{-1/2} P_l diag(P_l^T 1)^{-1/2},  P_l = V_l^2 >= 0  (==> ||W_l||_2 === 1)
        h_l = Sort(alpha_l h_{l-1} + (1 - alpha_l) W_l h_{l-1})               (ZERO biases b_l)
@@ -213,6 +214,7 @@ class MonotoneMinimaxDiscriminator(nn.Module):
         in_dim: int = 124,
         err_dim: int = 60,
         n_layers: int = 2,
+        n_groups: int = 7,
         residual_scale: Optional[torch.Tensor] = None,
         num_nonroot_joints: int = 14,
         dof_size: int = 28,
@@ -223,6 +225,7 @@ class MonotoneMinimaxDiscriminator(nn.Module):
         self.err_dim = int(err_dim)
         self.feature_dim = self.err_dim
         self.n_layers = int(n_layers)
+        self.n_groups = int(n_groups)
         if self.n_layers < 1:
             raise ValueError(f"n_layers must be >= 1, got {n_layers!r}")
         self.num_nonroot_joints = int(num_nonroot_joints)
@@ -243,6 +246,8 @@ class MonotoneMinimaxDiscriminator(nn.Module):
                 )
 
         self.register_buffer("residual_scale", scale_t)
+        self.register_buffer("eq6_count", torch.zeros((), dtype=torch.long))
+        self.register_buffer("eq6_group_mean", torch.ones(self.n_groups, dtype=torch.float32))
         self.register_buffer("initialized", torch.zeros((), dtype=torch.bool))
 
         self.raw_w = nn.ParameterList([
@@ -253,6 +258,46 @@ class MonotoneMinimaxDiscriminator(nn.Module):
             nn.Parameter(torch.tensor(0.0)) for _ in range(self.n_layers)
         ])
         self.out_w = nn.Parameter(torch.ones(1, self.err_dim) / math.sqrt(float(self.err_dim)))
+
+    @torch.no_grad()
+    def update_scale_from_residuals(
+        self,
+        raw_residual: torch.Tensor,
+        groups: Tuple[Tuple[str, slice], ...],
+    ) -> None:
+        """Exact cumulative all-time per-group historical mean (MIRA Eq. 6, O(1/t) damped)."""
+        if raw_residual.shape[0] == 0:
+            return
+        e_cur = raw_canonical_to_physical_errors(
+            raw_residual.detach(),
+            num_nonroot_joints=self.num_nonroot_joints,
+            dof_size=self.dof_size,
+            eps=self.norm_eps,
+        )
+        n_new = int(e_cur.shape[0])
+        n_old = int(self.eq6_count.item())
+        n_tot = n_old + n_new
+        dev = self.residual_scale.device
+        new_means = torch.tensor(
+            [float(e_cur[:, sl].mean().item()) for _, sl in groups],
+            device=dev,
+            dtype=torch.float32,
+        )
+        if n_old == 0:
+            self.eq6_group_mean.copy_(new_means)
+        else:
+            self.eq6_group_mean.mul_(float(n_old) / float(n_tot)).add_(
+                new_means, alpha=float(n_new) / float(n_tot)
+            )
+        self.eq6_count.fill_(n_tot)
+
+        n_groups = len(groups)
+        sc = torch.ones(self.err_dim, device=dev, dtype=torch.float32)
+        for idx, (_, sl) in enumerate(groups):
+            dg = sl.stop - sl.start
+            mu_g = float(self.eq6_group_mean[idx].clamp_min(1e-4).item())
+            sc[sl] = mu_g * math.sqrt(float(n_groups * dg))
+        self.residual_scale.copy_(sc)
 
     def raw_to_normalized(self, raw_residual: torch.Tensor) -> torch.Tensor:
         if raw_residual.shape[-1] != self.in_dim:

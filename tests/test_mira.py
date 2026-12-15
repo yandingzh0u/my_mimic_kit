@@ -461,14 +461,17 @@ def test_minimax_disc_update_and_quadrature_nrmse_loss():
         agent._exp_buffer.record("disc_valid", torch.ones(4))
         agent._exp_buffer.inc()
 
-    # 1. _update_wm trains dynamics cleanly (zero _disc_real_buf); _update_disc trains Zero-Bias Minimax
+    # 1. _update_wm trains dynamics cleanly (zero _disc_real_buf); _update_disc updates cumulative Eq.6 + Minimax
     assert not hasattr(agent, "_disc_real_buf")
     wm_info = agent._update_wm(4)
     assert "wm_loss" in wm_info
     assert not bool(agent._model._disc.initialized.item())
+    assert int(agent._model._disc.eq6_count.item()) == 0
 
     disc_info = agent._update_disc()
     assert bool(agent._model._disc.initialized.item())
+    assert int(agent._model._disc.eq6_count.item()) > 0
+    assert (agent._model._disc.residual_scale != 1.0).any()
     for key in ("disc_loss", "disc_w1", "disc_ef", "disc_gn", "disc_d0"):
         assert key in disc_info and torch.isfinite(disc_info[key]).all()
     assert disc_info["disc_d0"].item() == pytest.approx(0.5)
@@ -927,16 +930,15 @@ def test_box_carry_object_adapter_matches_carry_geometry_and_canonical_residual(
     assert torch.isfinite(state.grad).all()
 
     # Verify BoxCarry extends 124-D -> 136-D canonical residual & 60-D -> 64-D physical errors cleanly
-    ref_scale = rep.compute_one_frame_ref_lag_scale(env)
     disc_carry = MonotoneMinimaxDiscriminator(
         in_dim=rep.canonical_residual_dim,
         err_dim=rep.physical_error_dim,
         n_layers=2,
-        residual_scale=ref_scale,
+        n_groups=len(rep.physical_error_groups),
         num_nonroot_joints=rep.num_nonroot_joints,
         dof_size=rep.dof_size,
     )
-    assert disc_carry.in_dim == 136 and disc_carry.err_dim == 64
+    assert disc_carry.in_dim == 136 and disc_carry.err_dim == 64 and disc_carry.n_groups == 11
     ref_near = torch.cat((p[0], p[1], p[4], p[5], p[7].flatten(-2), p[6], ref_box[:8]), dim=-1)
     state_g = state.detach().clone().requires_grad_(True)
     res_carry = rep.canonical_signed_residual(state_g, ref_near, env=env)
