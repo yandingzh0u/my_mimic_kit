@@ -105,9 +105,7 @@ class DeepMimicEnv(char_env.CharEnv):
     def get_motion_phase(self, env_ids=None):
         motion_ids = self._motion_ids if env_ids is None else self._motion_ids[env_ids]
         motion_times = self._get_motion_times(env_ids)
-        motion_len = self._motion_lib.get_motion_length(motion_ids)
-        return torch.clamp(
-            motion_times / torch.clamp_min(motion_len, 1e-6), 0.0, 1.0)
+        return self._motion_lib.calc_motion_phase(motion_ids, motion_times)
 
     def record_diagnostics(self):
         if (self._log_tracking_error):
@@ -285,9 +283,7 @@ class DeepMimicEnv(char_env.CharEnv):
         dof_pos = self._motion_lib.joint_rot_to_dof(joint_rot)
         self._ref_dof_pos[env_ids] = dof_pos
 
-        start_phase = torch.clamp(
-            motion_times / torch.clamp_min(
-                self._motion_lib.get_motion_length(motion_ids), 1e-6), 0.0, 1.0)
+        start_phase = self._motion_lib.calc_motion_phase(motion_ids, motion_times)
         self._episode_start_phase[env_ids] = start_phase
         if self._mode == base_env.EnvMode.TRAIN:
             self._diagnostic_reset_count += float(n)
@@ -614,8 +610,7 @@ class DeepMimicEnv(char_env.CharEnv):
         if self._mode == base_env.EnvMode.TRAIN:
             done_mask = self._done_buf != base_env.DoneFlags.NULL.value
             if torch.any(done_mask):
-                term_phase = torch.clamp(
-                    motion_times / torch.clamp_min(motion_len, 1e-6), 0.0, 1.0)
+                term_phase = self._motion_lib.calc_motion_phase(self._motion_ids, motion_times)
                 start_phase = self._episode_start_phase
                 ep_len = self._time_buf
                 root_pos_rel = body_pos - body_pos[..., 0:1, :]

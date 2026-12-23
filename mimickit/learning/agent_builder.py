@@ -27,7 +27,7 @@ def build_agent(agent_file, env, device):
     elif agent_name == "SMP":
         import learning.smp_agent as smp_agent
         agent = smp_agent.SMPAgent(config=agent_config, env=env, device=device)
-    elif agent_name in ("MIRA", "SuperMimic"):
+    elif agent_name == "MIRA":
         import learning.mira_agent as mira_agent
         agent = mira_agent.MIRAAgent(config=agent_config, env=env, device=device)
     else:

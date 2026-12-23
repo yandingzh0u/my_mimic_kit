@@ -27,13 +27,19 @@ def test_mira_agent_is_evaluated_under_mira_method_label(agent_name):
     assert infer_method({"agent_name": agent_name}, {"env_name": "add"}) == "MIRA"
 
 
+def test_live_reward_does_not_require_amp_or_fall_back_to_env_reward():
+    class Agent:
+        def calc_transition_reward(self, info):
+            return info["score"]
+
+    scores = torch.tensor([.01, .02])
+    torch.testing.assert_close(_policy_reward(Agent(), {"score": scores}, torch.zeros(2)), scores)
+
+
 def test_paired_reward_adapter_avoids_signed_input_normalization():
     class Agent:
         _task_reward_weight = 0.0
         _disc_reward_weight = 1.0
-
-        def _calc_disc_rewards(self, value):
-            raise AssertionError("Seven-ERR agent must use its paired-state adapter")
 
         def calc_disc_reward_from_obs(self, policy, reference):
             assert policy.shape[-1] == reference.shape[-1] == 172

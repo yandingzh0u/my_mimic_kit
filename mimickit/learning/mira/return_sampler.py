@@ -49,6 +49,7 @@ class PhaseReturnSampler:
 
         shape = (self.num_envs, self.horizon)
         self._bins_buf = torch.zeros(shape, dtype=torch.long, device=device)
+        self._next_bins_buf = torch.zeros_like(self._bins_buf)
         self._rewards = torch.zeros(shape, device=device)
         self._terminated = torch.zeros(shape, dtype=torch.bool, device=device)
         self._truncated = torch.zeros(shape, dtype=torch.bool, device=device)
@@ -98,12 +99,15 @@ class PhaseReturnSampler:
         rewards: torch.Tensor,
         terminated: torch.Tensor,
         truncated: torch.Tensor,
+        *,
+        next_phase: torch.Tensor,
         v_max: Optional[float] = None,
     ) -> Optional[torch.Tensor]:
         if v_max is not None and v_max > 1e-3:
             self.v_max = float(v_max)
         col = self._step
         self._bins_buf[:, col] = self._phase_to_bin(phase)
+        self._next_bins_buf[:, col] = self._phase_to_bin(next_phase)
         self._rewards[:, col] = rewards
         self._terminated[:, col] = terminated.bool()
         self._truncated[:, col] = truncated.bool()
@@ -116,11 +120,12 @@ class PhaseReturnSampler:
 
     def _update(self) -> None:
         dones = self._terminated | self._truncated
-        next_bins = (self._bins_buf + 1) % self.bin_count
+        # A simulation tick need not cross a bin boundary. The post-step phase
+        # also distinguishes wrapping motions from clips clamped at their end.
         next_val = torch.where(
             self._terminated,
             torch.zeros_like(self._rewards),
-            self.value[next_bins],
+            self.value[self._next_bins_buf],
         )
         returns = torch.empty_like(self._rewards)
         next_ret = next_val[:, -1]

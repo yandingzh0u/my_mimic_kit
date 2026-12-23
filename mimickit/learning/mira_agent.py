@@ -1,9 +1,11 @@
-"""MIRA: Zero-Bias Monotone Minimax Discriminator and differentiable world-model BPTT.
+"""MIRA: Product-Manifold SI Harmonic Tracking + Paired-Prefix HSC Realism Discriminator + Differentiable World-Model BPTT.
 
-Tracking is measured in cumulative Eq. (6) normalized SO(3)-invariant physical errors.
-The zero-bias, zero-GP, zero-SVD Symmetric Schur + Monotone Residual + FullSort discriminator
-plays the exact Eq. 2-4 zero-sum minimax game (Real = 0) and defines the same bit-scale reward
-law for real and imagined transitions.
+Completely eliminates single-point ``Real = 0`` tracking discrimination, ``lambda_GP``, and manual 7-group splits:
+  - ``HarmonicTrackingScale`` decomposes tracking errors on ``T SE(3)_base x T Q_body (x T SE(3)_obj)``
+    with SI physical-unit homogeneous O(1/t)-damped cumulative harmonic scaling (zero handcrafted weights).
+  - ``DynamicsRealismDiscriminator`` (Spectral-Normalized Hypersphere Classifier, exact proper HSC BCE)
+    separates paired-prefix Real PhysX transitions from K-step WM rollouts starting from identical
+    ``(s_0, a_{0..K-1})``, providing Bellman-consistent trajectory-level importance weights in BPTT.
 """
 
 from __future__ import annotations
@@ -20,7 +22,6 @@ from learning.mira import (
     HybridMuonAdam,
     LieGenCoordRepresentation,
     PhaseReturnSampler,
-    ResidualReplayBuffer,
     compute_gae_returns,
     compute_gaussian_tracking_reward,
     compute_gaussian_tracking_reward_from_metrics,
@@ -31,9 +32,7 @@ from learning.mira_model import MIRAModel, MONOTONE_SCHEMA_VERSION
 
 
 class MIRAAgent(base_agent.BaseAgent):
-    """MIRA agent with an Even-ICNN discriminator, BPTT, Muon and ReturnSampler."""
-
-    CHECKPOINT_AGENT_ALIASES = ("SuperMimicAgent",)
+    """MIRA agent: Lie World Model, Product-Manifold SI Tracking, Paired-Prefix HSC, BPTT, Muon, ReturnSampler."""
 
     @property
     def _dynamics(self):
@@ -50,7 +49,7 @@ class MIRAAgent(base_agent.BaseAgent):
     def _load_params(self, config: dict) -> None:
         super()._load_params(config)
 
-        # Reward mode: "mira" (124-D Even-ICNN discriminator) or
+        # Reward mode: "mira" (Product-Manifold SI tracking + Paired-Prefix HSC realism weighting) or
         # "gaussian" (SuperMimic handcrafted Gaussian-kernel baseline on 34-D Bryson WM)
         self._reward_mode = str(config.get("reward_mode", "mira")).lower()
         if self._reward_mode not in ("mira", "gaussian"):
@@ -69,12 +68,11 @@ class MIRAAgent(base_agent.BaseAgent):
         self._wm_batches_per_cycle = int(config.get("wm_batches_per_cycle", 14))
         self._wm_warmup_batches = int(config.get("wm_warmup_batches", 80))
 
-        # The two buffers hold prediction defects (Real = p_WM^1) and actual tracking residuals (Fake = p_pi).
+        # Paired-Prefix HSC dynamics realism discriminator (P_PhysX vs P_WM)
         self._disc_lr = float(config.get("disc_lr", 1e-3))
         self._disc_updates_per_iter = int(config.get("disc_updates_per_iter", 8))
         self._disc_warmup_steps = int(config.get("disc_warmup_steps", 120))
         self._disc_batch_size = int(config.get("disc_batch_size", 1024))
-        self._disc_buffer_size = int(config.get("disc_buffer_size", 200000))
 
         # Bryson nominal weights (used ONLY by SuperMimic gaussian baseline & wm_bryson_ref logging)
         self._bryson_weights = {
@@ -115,9 +113,6 @@ class MIRAAgent(base_agent.BaseAgent):
         self._rs_memory = int(config.get("return_sampler_memory", 256))
 
         self._wm_warmed_up = False
-
-    def _build_normalizers(self) -> None:
-        super()._build_normalizers()
 
     def _build_model(self, config: dict) -> None:
         rep = LieGenCoordRepresentation(
@@ -187,11 +182,6 @@ class MIRAAgent(base_agent.BaseAgent):
             action_dim=action_dim,
             device=dev,
         )
-        self._disc_fake_buf = ResidualReplayBuffer(
-            capacity=self._disc_buffer_size,
-            dim=self._rep.canonical_residual_dim,
-            device=dev,
-        )
         self._prev_env_action = torch.zeros((num_envs, action_dim), device=self._device)
         self._return_sampler = PhaseReturnSampler(
             num_envs=num_envs,
@@ -230,7 +220,6 @@ class MIRAAgent(base_agent.BaseAgent):
         self._exp_buffer.reset()
         self._iter_states: List[torch.Tensor] = []
         self._iter_actions: List[torch.Tensor] = []
-        self._iter_obj_deltas: List[torch.Tensor] = []
         self._iter_bad_env_count = 0
 
     def _decide_action(self, obs, info):
@@ -253,9 +242,7 @@ class MIRAAgent(base_agent.BaseAgent):
 
         self._exp_buffer.record("obs", obs_clean)
         self._exp_buffer.record("action", action_clean)
-        get_phase = getattr(self._env, "get_motion_phase", None)
-        if get_phase is not None:
-            self._exp_buffer.record("diag_phase", get_phase().detach())
+        self._exp_buffer.record("diag_phase", self._env.get_motion_phase())
         if self._need_normalizer_update() and self._pending_finite.any():
             self._obs_norm.record(obs[self._pending_finite])
 
@@ -310,111 +297,56 @@ class MIRAAgent(base_agent.BaseAgent):
             torch.zeros_like(self._pending_action),
             self._pending_action,
         )
-        d_obs = torch.nan_to_num(next_info["disc_obs"], nan=0.0, posinf=0.0, neginf=0.0).clamp(-200.0, 200.0)
-        d_demo = torch.nan_to_num(next_info["disc_obs_demo"], nan=0.0, posinf=0.0, neginf=0.0).clamp(-200.0, 200.0)
-        self._exp_buffer.record("disc_obs", d_obs)
-        self._exp_buffer.record("disc_obs_demo", d_demo)
-        self._exp_buffer.record("disc_valid", (~bad_env).float())
-
-        # For dynamic rigid-body tasks (e.g. CarryEnv), record full post-step residuals directly
-        # so discriminator & BPTT share exact box velocity channels (OV, OW).
-        if self._rep.scene_object.tracks_canonical_body and (~is_done).any():
-            with torch.no_grad():
-                alive = ~is_done
-                st = self._rep.pack_from_env(self._env)[alive]
-                mids = self._env._motion_ids[alive]
-                mt = self._env._get_motion_times()[alive]
-                mlib = getattr(self._env, "_motion_lib", None)
-                if mlib is not None:
-                    r_rp, r_rr, r_rv, r_rw, r_jr, r_dv = mlib.calc_motion_frame(mids, mt)
-                else:
-                    ref = self._env._reference
-                    fr = ref.frame_at(mt)
-                    r_rp, r_rr = ref.root_pos[fr], ref.root_rot[fr]
-                    r_rv, r_rw = ref.root_vel[fr], ref.root_ang_vel[fr]
-                    r_jr, r_dv = ref.joint_rot[fr], ref.dof_vel[fr]
-                r_bp, r_br = self._rep.forward_kinematics(r_rp, r_rr, r_jr)
-                rp, rr, _, _, jr, _ = self._rep.unpack(st)
-                bp, br = self._rep.forward_kinematics(rp, rr, jr)
-                ref_obj = self._rep.scene_object.ref_state_at(mt, self._env)
-                delta = self._rep.canonical_signed_residual_from_fk(
-                    state=st, body_pos=bp, body_rot=br,
-                    ref_root_pos=r_rp, ref_root_rot=r_rr, ref_root_vel=r_rv,
-                    ref_root_avel=r_rw, ref_dof_vel=r_dv,
-                    ref_body_pos=r_bp, ref_body_rot=r_br,
-                    ref_obj_state=ref_obj, env=self._env,
-                )
-                self._iter_obj_deltas.append(delta)
-
-    # ------------------------------------------------------------------
-    # Normalizer Sync, Discriminator Reward Scoring & ReturnSampler Update
-    # ------------------------------------------------------------------
+        # Snapshot before _reset_done_envs replaces the state, including on the
+        # last valid transition. Reuse these exact inputs for replay and sampling.
+        tracking = self._transition_features(next_info)
+        self._exp_buffer.record("tracking", tracking)
+        self._exp_buffer.record("disc_valid", ~bad_env)
+        self._exp_buffer.record("next_phase", self._env.get_motion_phase())
 
     @torch.no_grad()
-    def _pair_error_metrics_chunked(
-        self, policy: torch.Tensor, reference: torch.Tensor, chunk: int = 8192
-    ) -> torch.Tensor:
-        if policy.shape[0] == 0:
-            return policy.new_zeros((0, self._model._pair_metrics.feature_dim))
-        return torch.cat(
-            [self._model.pair_to_error_metrics(p, r) for p, r in zip(policy.split(chunk), reference.split(chunk))],
-            dim=0,
-        )
-
-    @torch.no_grad()
-    def _pair_canonical_residual_chunked(
-        self, policy: torch.Tensor, reference: torch.Tensor, chunk: int = 8192
-    ) -> torch.Tensor:
-        if policy.shape[0] == 0:
-            return policy.new_zeros((0, self._rep.canonical_residual_dim))
-        return torch.cat(
-            [
-                self._rep.disc_obs_pair_to_canonical_residual(p, r, env=self._env)
-                for p, r in zip(policy.split(chunk), reference.split(chunk))
-            ],
-            dim=0,
-        )
-
-    def _score_disc_reward(self, canonical_residuals: torch.Tensor) -> torch.Tensor:
-        """Score physical rollouts with the same energy mapping as imagined ones."""
-        return self._model.eval_reward(canonical_residuals, self._rep.dt)
-
-    @torch.no_grad()
-    def calc_disc_reward_from_obs(self, policy: torch.Tensor, reference: torch.Tensor) -> torch.Tensor:
-        """Evaluate MIRA Even-ICNN (or Gaussian baseline) reward on raw paired ADD observations."""
-        if policy.shape[0] == 0:
-            return policy.new_zeros((0,))
+    def _transition_features(self, info) -> torch.Tensor:
         if self._reward_mode == "gaussian":
-            metrics = self._pair_error_metrics_chunked(policy, reference)
-            return compute_gaussian_tracking_reward_from_metrics(metrics, self._rep.dt)
-        residuals = self._pair_canonical_residual_chunked(policy, reference)
-        return self._score_disc_reward(residuals)
+            return self._model.pair_to_error_metrics(info["disc_obs"], info["disc_obs_demo"])
+
+        # Read the complete physical state once. ADD observations alone cannot
+        # reconstruct all tracking channels (notably a carried box's twist).
+        env, rep = self._env, self._rep
+        time = env._get_motion_times()
+        reference = rep.pack_state(
+            *env._motion_lib.calc_motion_frame(env._motion_ids, time),
+            obj_state=rep.scene_object.ref_state_at(time, env),
+        )
+        return rep.canonical_signed_residual(rep.pack_from_env(env), reference, env=env)
+
+    def _tracking_reward(self, features: torch.Tensor) -> torch.Tensor:
+        if self._reward_mode == "gaussian":
+            return compute_gaussian_tracking_reward_from_metrics(features, self._rep.dt)
+        return self._model.eval_reward(features, self._rep.dt)
 
     @torch.no_grad()
-    def _update_return_sampler(self) -> Dict[str, torch.Tensor]:
-        all_obs = self._exp_buffer.get_data("disc_obs")
-        all_demo = self._exp_buffer.get_data("disc_obs_demo")
+    def calc_transition_reward(self, info) -> torch.Tensor:
+        """Evaluate the just-executed transition before resetting any environments."""
+        return self._tracking_reward(self._transition_features(info))
+
+    # ------------------------------------------------------------------
+    # Normalizer Sync & ReturnSampler Update
+    # ------------------------------------------------------------------
+
+    @torch.no_grad()
+    def _update_return_sampler(self, step_r: torch.Tensor) -> Dict[str, torch.Tensor]:
         all_phase = self._exp_buffer.get_data("diag_phase")
+        next_phase = self._exp_buffer.get_data("next_phase")
         all_done = self._exp_buffer.get_data("done")
-        T_len, E_len = all_phase.shape
-
-        flat_obs = all_obs.reshape(-1, all_obs.shape[-1])
-        flat_demo = all_demo.reshape(-1, all_demo.shape[-1])
-        if self._reward_mode == "gaussian":
-            flat_m = self._pair_error_metrics_chunked(flat_obs, flat_demo)
-            flat_m = torch.nan_to_num(flat_m, nan=10.0, posinf=10.0, neginf=0.0).clamp(0.0, 100.0)
-            step_r = compute_gaussian_tracking_reward_from_metrics(flat_m, self._rep.dt).reshape(T_len, E_len)
-        else:
-            flat_res = self._pair_canonical_residual_chunked(flat_obs, flat_demo)
-            flat_res = torch.nan_to_num(flat_res, nan=50.0, posinf=50.0, neginf=-50.0).clamp(-50.0, 50.0)
-            step_r = self._score_disc_reward(flat_res).reshape(T_len, E_len)
-
+        step_r = step_r.reshape_as(all_phase)
         v_max_curr = self._max_step_reward() / max(1.0 - float(self._discount), 1e-4)
-        for t in range(T_len):
+        for t in range(all_phase.shape[0]):
             d_t = all_done[t]
             term_t = d_t == base_env.DoneFlags.FAIL.value
             trunc_t = (d_t == base_env.DoneFlags.TIME.value) | (d_t == base_env.DoneFlags.SUCC.value)
-            self._return_sampler.record(all_phase[t], step_r[t], term_t, trunc_t, v_max=v_max_curr)
+            self._return_sampler.record(
+                all_phase[t], step_r[t], term_t, trunc_t, next_phase=next_phase[t], v_max=v_max_curr
+            )
 
         return {
             "rs_max_bin_prob": self._return_sampler.probs.max(),
@@ -430,34 +362,22 @@ class MIRAAgent(base_agent.BaseAgent):
                 torch.cat(self._iter_actions, dim=0),
             )
 
-        disc_obs = self._exp_buffer.get_data_flat("disc_obs")
-        disc_obs_demo = self._exp_buffer.get_data_flat("disc_obs_demo")
-        disc_valid = self._exp_buffer.get_data_flat("disc_valid") > 0.5
-        if disc_valid.any():
-            disc_obs_v, disc_obs_demo_v = disc_obs[disc_valid], disc_obs_demo[disc_valid]
-        else:
-            disc_obs_v, disc_obs_demo_v = disc_obs, disc_obs_demo
-
         info: Dict[str, torch.Tensor] = {}
         with torch.no_grad():
-            disc_ready = self._reward_mode == "gaussian" or bool(self._model._disc.initialized.item())
-            if self._reward_mode == "gaussian":
-                metrics = self._pair_error_metrics_chunked(disc_obs_v, disc_obs_demo_v)
-                metrics = metrics[self._is_sane(metrics, 100.0)]
-                step_r = compute_gaussian_tracking_reward_from_metrics(metrics, self._rep.dt)
-            else:
-                residuals = self._pair_canonical_residual_chunked(disc_obs_v, disc_obs_demo_v)
-                residuals = residuals[self._is_sane(residuals, 50.0)]
-                step_r = self._score_disc_reward(residuals)
-            info["disc_reward_mean"] = step_r.mean()
-            info["disc_reward_std"] = step_r.std()
+            features = self._exp_buffer.get_data_flat("tracking")
+            limit = 100.0 if self._reward_mode == "gaussian" else 50.0
+            valid = self._exp_buffer.get_data_flat("disc_valid") & self._is_sane(features, limit)
+            step_r = features.new_zeros(features.shape[0])
+            rewards = self._tracking_reward(features[valid])
+            step_r[valid] = rewards
+            info["disc_reward_mean"] = rewards.mean() if rewards.numel() else step_r.new_zeros(())
+            info["disc_reward_std"] = rewards.std() if rewards.numel() > 1 else step_r.new_zeros(())
             info["bad_physx_frames"] = torch.tensor(float(self._iter_bad_env_count), device=self._device)
-            if self._exp_buffer.has_buffer("diag_phase"):
-                if disc_ready:
-                    info.update(self._update_return_sampler())
-                else:
-                    info["rs_max_bin_prob"] = self._return_sampler.probs.max()
-                    info["rs_min_bin_val"] = self._return_sampler.value.min()
+            if self._reward_mode == "gaussian" or bool(self._model._track_scale.initialized.item()):
+                info.update(self._update_return_sampler(step_r))
+            else:
+                info["rs_max_bin_prob"] = self._return_sampler.probs.max()
+                info["rs_min_bin_val"] = self._return_sampler.value.min()
         return info
 
     def _update_normalizers(self) -> None:
@@ -570,7 +490,7 @@ class MIRAAgent(base_agent.BaseAgent):
             curr = states_seq[:, 0]
             preds: List[torch.Tensor] = []
             for k in range(self._wm_horizon - 1):
-                curr = self._dynamics(curr, actions_seq[:, k])
+                curr = self._dynamics(curr, actions_seq[:, k], use_amp=self._use_mixed_precision)
                 preds.append(curr)
             pred_seq = torch.stack(preds, dim=1)
             gt_seq = states_seq[:, 1:]
@@ -594,35 +514,72 @@ class MIRAAgent(base_agent.BaseAgent):
         return {k: v / float(done_batches) for k, v in totals.items()}
 
     # ------------------------------------------------------------------
-    # Stage 2: Zero-Bias Minimax discriminator update
+    # Stage 2: Product-Manifold SI Tracking Scale + Paired-Prefix HSC Realism Discriminator
     # ------------------------------------------------------------------
 
+    @torch.no_grad()
+    def _update_track_scale(self) -> None:
+        """Update O(1/t)-damped product-manifold SI tracking scale from real PhysX residuals."""
+        if self._reward_mode == "gaussian":
+            return
+        delta_cur = self._exp_buffer.get_data_flat("tracking")
+        valid = self._exp_buffer.get_data_flat("disc_valid")
+        delta_cur = delta_cur[valid & self._is_sane(delta_cur, 50.0)]
+        if delta_cur.shape[0] > 0:
+            self._model._track_scale.update_scale_from_residuals(delta_cur)
+
     def _update_disc(self) -> Dict[str, torch.Tensor]:
-        """Update the zero-bias monotone 1-Lipschitz minimax discriminator."""
+        """Update HSC DynamicsRealismDiscriminator on paired-prefix Real PhysX vs K-step WM rollouts.
+
+        Pairing ``(s_0, a_0..a_{K-1})`` identically across PhysX and WM enforces
+        ``P_PhysX(s_0, a) / P_WM(s_0, a) == 1`` by construction, eliminating action-noise
+        and replay-age shortcuts so the discriminator measures pure dynamics realism.
+        """
         if self._reward_mode == "gaussian":
             return {}
 
-        disc = self._model._disc
-        with torch.no_grad():
-            if self._rep.scene_object.tracks_canonical_body and getattr(self, "_iter_obj_deltas", None):
-                delta_cur = torch.cat(self._iter_obj_deltas, dim=0)
-            else:
-                disc_obs = self._exp_buffer.get_data_flat("disc_obs")
-                disc_obs_demo = self._exp_buffer.get_data_flat("disc_obs_demo")
-                disc_valid = self._exp_buffer.get_data_flat("disc_valid") > 0.5
-                if disc_valid.any():
-                    disc_obs_v, disc_obs_demo_v = disc_obs[disc_valid], disc_obs_demo[disc_valid]
-                else:
-                    disc_obs_v, disc_obs_demo_v = disc_obs, disc_obs_demo
-                delta_cur = self._pair_canonical_residual_chunked(disc_obs_v, disc_obs_demo_v)
-
-            delta_cur = delta_cur[self._is_sane(delta_cur, 50.0)]
-            if delta_cur.shape[0] > 0:
-                self._disc_fake_buf.add(delta_cur)
-                disc.update_scale_from_residuals(delta_cur, self._rep.physical_error_groups)
-
-        if self._disc_fake_buf.size < 64 or delta_cur.shape[0] < 32:
+        self._update_track_scale()
+        K = max(1, self._wm_horizon - 1)
+        if self._traj_buffer.size < K + 1:
             return {}
+
+        disc = self._model._disc
+        seq_batch = max(32, self._disc_batch_size // K)
+
+        @torch.no_grad()
+        def _sample_paired_transitions(n_seqs: int) -> Optional[Tuple[torch.Tensor, torch.Tensor]]:
+            seq = self._traj_buffer.sample_sequences(K + 1, n_seqs)
+            if seq is None:
+                return None
+            states_seq, actions_seq = seq
+            curr = states_seq[:, 0]
+            real_parts: List[torch.Tensor] = []
+            imag_parts: List[torch.Tensor] = []
+            for k in range(K):
+                act_k = actions_seq[:, k]
+                real_parts.append(self._rep.transition_feature(states_seq[:, k], act_k, states_seq[:, k + 1]))
+                nxt = self._dynamics(curr, act_k, use_amp=self._use_mixed_precision)
+                imag_parts.append(self._rep.transition_feature(curr, act_k, nxt))
+                curr = nxt
+            xr = torch.cat(real_parts, dim=0)
+            xw = torch.cat(imag_parts, dim=0)
+            sane = self._is_sane(xr, 200.0) & self._is_sane(xw, 200.0)
+            if sane.sum().item() < 16:
+                return None
+            return xr[sane], xw[sane]
+
+        self._dynamics.eval()
+        with torch.no_grad():
+            init_seq = self._traj_buffer.sample_sequences(2, min(4096, self._disc_batch_size * 4))
+            if init_seq is None:
+                return {}
+            real_feat_init = self._rep.transition_feature(
+                init_seq[0][:, 0], init_seq[1][:, 0], init_seq[0][:, 1]
+            )
+            real_feat_init = real_feat_init[self._is_sane(real_feat_init, 200.0)]
+            if real_feat_init.shape[0] < 16:
+                return {}
+            disc.update_feature_norm(real_feat_init)
 
         disc_params = self._model.get_disc_params()
         disc.train()
@@ -634,17 +591,15 @@ class MIRAAgent(base_agent.BaseAgent):
             if not bool(disc.initialized.item())
             else self._disc_updates_per_iter
         )
-        batch_size = self._disc_batch_size
-        cur_half = batch_size // 2
-        rep_half = batch_size - cur_half
 
         last_metrics: Dict[str, torch.Tensor] = {}
         try:
             for _ in range(n_steps):
-                cur_idx = torch.randint(delta_cur.shape[0], (cur_half,), device=self._device)
-                xf_raw = torch.cat((delta_cur[cur_idx], self._disc_fake_buf.sample(rep_half)), dim=0)
-
-                loss, step_m = disc.compute_minimax_loss(xf_raw)
+                pair = _sample_paired_transitions(seq_batch)
+                if pair is None:
+                    break
+                x_real, x_imag = pair
+                loss, step_m = disc.compute_hsc_loss(x_real, x_imag)
                 self._disc_optimizer.zero_grad(set_to_none=True)
                 loss.backward()
                 gn = torch.nn.utils.clip_grad_norm_(disc_params, max_norm=5.0)
@@ -653,7 +608,8 @@ class MIRAAgent(base_agent.BaseAgent):
                 else:
                     self._disc_optimizer.zero_grad(set_to_none=True)
                 last_metrics = step_m
-            disc.initialized.fill_(True)
+            if last_metrics:
+                disc.initialized.fill_(True)
         finally:
             disc.eval()
             for p in disc_params:
@@ -668,7 +624,7 @@ class MIRAAgent(base_agent.BaseAgent):
     def _max_step_reward(self) -> float:
         if self._reward_mode == "gaussian":
             return float(5.0 * self._rep.dt)
-        return self._model._disc.max_step_reward(self._rep.dt)
+        return self._model._track_scale.max_step_reward(self._rep.dt)
 
     def _compute_imagined_mira_reward(
         self,
@@ -709,8 +665,8 @@ class MIRAAgent(base_agent.BaseAgent):
             ref_obj_state=ref_obj,
             env=self._env,
         )
-        energy = self._model.eval_disc_energy(xi).squeeze(-1)
-        reward = self._model._disc.energy_to_reward(energy, self._rep.dt)
+        energy = self._model._track_scale.forward_energy(xi).squeeze(-1)
+        reward = self._model._track_scale.energy_to_reward(energy, self._rep.dt)
         return reward, energy
 
     def _fit_critic_gae(
@@ -797,6 +753,7 @@ class MIRAAgent(base_agent.BaseAgent):
                 rollout_obs: List[torch.Tensor] = []
                 rollout_rewards: List[torch.Tensor] = []
                 rollout_dones: List[torch.Tensor] = []
+                step_taus: List[torch.Tensor] = []
 
                 for t in range(H):
                     obs_time_t = ref["obs_motion_times"][t]
@@ -813,13 +770,15 @@ class MIRAAgent(base_agent.BaseAgent):
                     )
                     norm_obs_t = self._obs_norm.normalize(obs_t)
 
-                    with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=norm_obs_t.is_cuda):
+                    with torch.amp.autocast(
+                        "cuda", dtype=torch.bfloat16, enabled=self._use_mixed_precision and norm_obs_t.is_cuda
+                    ):
                         norm_a_raw = self._model.eval_actor(norm_obs_t).mode.float()
 
                     norm_a_clamped = norm_a_raw.clamp(-1.0, 1.0)
                     action_t = self._a_norm.unnormalize(norm_a_clamped)
                     phys_action_t = self._rep.map_action(action_t, motion_ids, obs_time_t, self._env)
-                    next_state = self._dynamics(state, phys_action_t)
+                    next_state = self._dynamics(state, phys_action_t, use_amp=self._use_mixed_precision)
                     nrpos, nrrot, _, _, njrot, _ = self._rep.unpack(next_state)
                     next_body_pos, next_body_rot = self._rep.forward_kinematics(nrpos, nrrot, njrot)
 
@@ -848,9 +807,16 @@ class MIRAAgent(base_agent.BaseAgent):
                     )
                     rollout_rewards.append(reward_t.detach())
                     ret = ret + discount_t * survival * reward_t
+                    if self._reward_mode != "gaussian":
+                        with torch.no_grad():
+                            trans_feat_t = self._rep.transition_feature(
+                                state.detach(), phys_action_t.detach(), next_state.detach()
+                            )
+                            tau_t = self._model._disc.compute_trust_scores(trans_feat_t)
+                        step_taus.append(tau_t)
                     if t == 0 and energy_t is not None:
                         disc_energy_val = energy_t.mean().detach()
-                        reward_grad_norm_val = self._model._disc.energy_grad_scale(
+                        reward_grad_norm_val = self._model._track_scale.energy_grad_scale(
                             energy_t.detach(), self._rep.dt
                         ).mean()
 
@@ -894,11 +860,17 @@ class MIRAAgent(base_agent.BaseAgent):
                 alive = survival if self._survival_masking else (1.0 - term_prob_t)
                 ret = ret + (gamma ** H) * alive * last_val
 
-                actor_loss = (
+                traj_loss = (
                     -ret
                     + self._action_bound_weight * bound_acc
                     + self._action_rate_weight * rate_acc
-                ).mean()
+                )
+                if self._reward_mode != "gaussian":
+                    traj_tau = torch.stack(step_taus, dim=0).mean(dim=0)
+                    traj_w = traj_tau / traj_tau.mean().clamp_min(1e-3)
+                    actor_loss = (traj_w * traj_loss).mean()
+                else:
+                    actor_loss = traj_loss.mean()
                 self._actor_optimizer.zero_grad(set_to_none=True)
                 actor_loss.backward()
                 actor_params = self._model.get_actor_params()
@@ -983,7 +955,8 @@ class MIRAAgent(base_agent.BaseAgent):
         state = super()._get_checkpoint_extra_state()
         state["mira_wm"] = {
             "monotone_schema_version": MONOTONE_SCHEMA_VERSION,
-            "canonical_residual_dim": self._model._disc.in_dim,
+            "canonical_residual_dim": self._model._track_scale.in_dim,
+            "transition_feature_dim": self._model._disc.in_dim,
             "wm_warmed_up": self._wm_warmed_up,
             "return_sampler": self._return_sampler.state_dict(),
         }

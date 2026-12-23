@@ -1,11 +1,11 @@
-"""Unified MIRA model: LN+GELU Actor-Critic, 68-D Lie-GenCoord WM, and Zero-Bias Minimax Discriminator.
+"""Unified MIRA model: LN+GELU Actor-Critic, 68-D Lie-GenCoord WM, Harmonic Tracking, and Realism Discriminator.
 
 Actor defaults to ``[2048, 1024, 512, 256]`` LayerNorm+GELU trunk,
 Critic to ``[512, 512, 256]`` LayerNorm+GELU with a single scalar value head,
 World Model to ``[2048, 2048, 2048]`` Quadrature-Defect Lie-GenCoord dynamics,
-and Discriminator to ``MonotoneMinimaxDiscriminator`` (Zero-Bias 2-layer Symmetric Schur +
-Monotone Residual + FullSort minimax game, zero GP, zero SVD) operating on 60-D (+4-D box)
-SO(3)-invariant physical errors normalized by cumulative historical per-group mean (Eq. 6).
+Tracking objective to ``HarmonicTrackingScale`` (product-manifold ``T SE(3) x T Q`` SI-homogeneous cumulative harmonic norm, zero single-point disc),
+and Adversarial Discriminator to ``DynamicsRealismDiscriminator`` (TRUE distribution-to-distribution
+Hypersphere SN-MLP distinguishing real PhysX transitions from imagined WM rollouts).
 """
 
 from __future__ import annotations
@@ -30,11 +30,10 @@ from learning.mira.monotone import (
     METRIC_NAMES,
     MONOTONE_SCHEMA_VERSION,
     ADDPairErrorMetrics,
-    MonotoneMinimaxDiscriminator,
+    DynamicsRealismDiscriminator,
+    HarmonicTrackingScale,
     aggregate_error_metrics,
-    aggregate_physical_groups,
     physical_feature_slices,
-    schur_nonneg,
 )
 from learning.mira.muon import build_ln_gelu_mlp
 from learning.mira.world_model import DynamicsModel
@@ -43,11 +42,12 @@ from learning.mira.world_model import DynamicsModel
 DEFAULT_ACTOR_HIDDEN = (2048, 1024, 512, 256)
 DEFAULT_CRITIC_HIDDEN = (512, 512, 256)
 DEFAULT_DYNAMICS_HIDDEN = (2048, 2048, 2048)
-DEFAULT_DISC_LAYERS = 2
+DEFAULT_DISC_HIDDEN = 256
+DEFAULT_DISC_EMBED = 64
 
 
 class MIRAModel(nn.Module):
-    """Unified MIRA model: Actor, Critic, Lie-GenCoord World Model, and Zero-Bias Minimax Discriminator."""
+    """Unified MIRA model: Actor, Critic, Lie-GenCoord World Model, Harmonic Tracking, and Realism Discriminator."""
 
     def __init__(
         self,
@@ -65,7 +65,8 @@ class MIRAModel(nn.Module):
         actor_hidden = tuple(int(x) for x in config.get("actor_hidden_dims", DEFAULT_ACTOR_HIDDEN))
         critic_hidden = tuple(int(x) for x in config.get("critic_hidden_dims", DEFAULT_CRITIC_HIDDEN))
         dyn_hidden = tuple(int(x) for x in config.get("dynamics_hidden_dims", DEFAULT_DYNAMICS_HIDDEN))
-        disc_layers = int(config.get("disc_layers", DEFAULT_DISC_LAYERS))
+        disc_hidden = int(config.get("disc_hidden", DEFAULT_DISC_HIDDEN))
+        disc_embed = int(config.get("disc_embed_dim", DEFAULT_DISC_EMBED))
 
         # Actor: [2048, 1024, 512, 256] + LayerNorm + GELU -> GaussianDiag head
         self._actor_layers = build_ln_gelu_mlp(obs_dim, actor_hidden)
@@ -94,15 +95,19 @@ class MIRAModel(nn.Module):
             hidden_dims=dyn_hidden,
         )
 
-        # Zero-Bias Symmetric Schur + Monotone Residual + FullSort Minimax Discriminator (Cumulative Eq. 6)
+        # Product-manifold SI-homogeneous cumulative harmonic tracking scale
         self._pair_metrics = ADDPairErrorMetrics(env)
-        self._disc = MonotoneMinimaxDiscriminator(
+        self._track_scale = HarmonicTrackingScale(
             in_dim=representation.canonical_residual_dim,
             err_dim=representation.physical_error_dim,
-            n_layers=disc_layers,
-            n_groups=len(representation.physical_error_groups),
             num_nonroot_joints=representation.num_nonroot_joints,
             dof_size=representation.dof_size,
+        )
+        # True Distribution-to-Distribution Dynamics Realism Discriminator (P_PhysX vs P_WM)
+        self._disc = DynamicsRealismDiscriminator(
+            in_dim=representation.transition_feature_dim(action_dim),
+            hidden=disc_hidden,
+            embed_dim=disc_embed,
         )
 
     def eval_actor(self, norm_obs: torch.Tensor):
@@ -111,18 +116,11 @@ class MIRAModel(nn.Module):
     def eval_critic(self, norm_obs: torch.Tensor) -> torch.Tensor:
         return self._critic_out(self._critic_layers(norm_obs))
 
-    def eval_disc_energy(self, raw_residual: torch.Tensor) -> torch.Tensor:
-        return self._disc.forward_energy(raw_residual)
-
     def eval_reward(self, raw_residual: torch.Tensor, dt: float) -> torch.Tensor:
-        return self._disc.forward_reward(raw_residual, dt)
+        return self._track_scale.forward_reward(raw_residual, dt)
 
     def pair_to_error_metrics(self, policy: torch.Tensor, reference: torch.Tensor) -> torch.Tensor:
         return self._pair_metrics(policy, reference)
-
-    @staticmethod
-    def aggregate_error_metrics(features: torch.Tensor) -> torch.Tensor:
-        return aggregate_error_metrics(features)
 
     def get_actor_params(self) -> List[nn.Parameter]:
         return list(self._actor_layers.parameters()) + list(self._action_dist.parameters())
@@ -145,17 +143,17 @@ __all__ = [
     "CARRY_VELOCITY_GROUPS",
     "DEFAULT_ACTOR_HIDDEN",
     "DEFAULT_CRITIC_HIDDEN",
-    "DEFAULT_DISC_LAYERS",
+    "DEFAULT_DISC_EMBED",
+    "DEFAULT_DISC_HIDDEN",
     "DEFAULT_DYNAMICS_HIDDEN",
+    "DynamicsRealismDiscriminator",
     "EXPECTED_GROUPS",
     "FEATURE_DIM",
     "FEATURE_SLICES",
+    "HarmonicTrackingScale",
     "METRIC_NAMES",
     "MIRAModel",
     "MONOTONE_SCHEMA_VERSION",
-    "MonotoneMinimaxDiscriminator",
     "aggregate_error_metrics",
-    "aggregate_physical_groups",
     "physical_feature_slices",
-    "schur_nonneg",
 ]

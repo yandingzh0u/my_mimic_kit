@@ -310,32 +310,10 @@ class LieGenCoordRepresentation(nn.Module):
             self.human_canonical_dim + self.scene_object.canonical_residual_dim
         )
 
-        # Explicit SO(3)-invariant nonnegative physical error groups (60-D humanoid + optional 4-D box):
-        # [RP(1), BP(J-1), RR(1), BR(J-1), RV(1), AV(1), DV(D), (OP(1), OR(1), OV(1), OW(1))]
-        j_child = self.num_nonroot_joints
-        groups = []
-        p = 0
-        for name, width in (
-            ("RP", 1),
-            ("BP", j_child),
-            ("RR", 1),
-            ("BR", j_child),
-            ("RV", 1),
-            ("AV", 1),
-            ("DV", self.dof_size),
-        ):
-            groups.append((name, slice(p, p + width)))
-            p += width
+        # SO(3)-invariant nonnegative physical error dim (60-D humanoid + optional 4-D box):
         obj_res_dim = self.scene_object.canonical_residual_dim
-        if obj_res_dim == 12:
-            for name in ("OP", "OR", "OV", "OW"):
-                groups.append((name, slice(p, p + 1)))
-                p += 1
-        elif obj_res_dim > 0:
-            groups.append(("OBJ", slice(p, p + obj_res_dim)))
-            p += obj_res_dim
-        self.physical_error_groups: Tuple[Tuple[str, slice], ...] = tuple(groups)
-        self.physical_error_dim: int = p
+        obj_err_dim = 4 if obj_res_dim == 12 else obj_res_dim
+        self.physical_error_dim: int = 4 + 2 * self.num_nonroot_joints + self.dof_size + obj_err_dim
 
     def pack_state(
         self,
@@ -435,6 +413,33 @@ class LieGenCoordRepresentation(nn.Module):
             if obj_rep is not None:
                 parts.append(obj_rep)
         return torch.cat(parts, dim=-1)
+
+    def transition_feature_dim(self, action_dim: int) -> int:
+        """Dimension of SE(3)-invariant 1-step dynamics transition feature ``xi(s_t, a_t, s_{t+1})``."""
+        return 2 * self.rep_state_dim + int(action_dim) + 12 + self.dof_size
+
+    def transition_feature(
+        self,
+        state: torch.Tensor,
+        action: torch.Tensor,
+        next_state: torch.Tensor,
+    ) -> torch.Tensor:
+        """SE(3)-invariant 1-step dynamics transition ``(s_t, a_t, s_{t+1})`` in ``s_t`` root frame."""
+        f0 = self.represent(state)
+        f1 = self.represent(next_state)
+        rp0, rr0, rv0, ra0, _, dv0 = self.unpack(state)
+        rp1, rr1, rv1, ra1, _, dv1 = self.unpack(next_state)
+        q0_inv = torch_util.quat_conjugate(rr0)
+        return torch.cat((
+            f0,
+            action,
+            torch_util.quat_rotate(q0_inv, rp1 - rp0),
+            torch_util.quat_rotate(q0_inv, safe_quat_log_diff(rr1, rr0)),
+            torch_util.quat_rotate(q0_inv, rv1 - rv0),
+            torch_util.quat_rotate(q0_inv, ra1 - ra0),
+            dv1 - dv0,
+            f1 - f0,
+        ), dim=-1)
 
     def apply_prediction(
         self,
@@ -603,46 +608,6 @@ class LieGenCoordRepresentation(nn.Module):
             ref_body_rot=br_b,
             ref_obj_state=obj_b,
             env=env,
-        )
-
-    @torch.no_grad()
-    def disc_obs_pair_to_canonical_residual(
-        self,
-        policy_obs: torch.Tensor,
-        ref_obs: torch.Tensor,
-        env=None,
-    ) -> torch.Tensor:
-        """Recover exact signed canonical residual from paired global ADD observations."""
-        if policy_obs.shape[0] == 0:
-            return policy_obs.new_zeros((0, self.canonical_residual_dim))
-        prefix = policy_obs.shape[:-1]
-        j_end = 9 + self.num_nonroot_joints * 6
-        v_start = j_end + self.num_joints * 3
-        w_start = v_start + 3
-        dv_start = w_start + 3
-        dv_end = dv_start + self.dof_size
-
-        def _unpack_disc_state(obs: torch.Tensor) -> torch.Tensor:
-            rp = obs[..., 0:3]
-            rr = tan_norm_to_quat(obs[..., 3:9])
-            jr = tan_norm_to_quat(obs[..., 9:j_end].reshape(*prefix, self.num_nonroot_joints, 6))
-            rv = obs[..., v_start:w_start]
-            rw = obs[..., w_start:dv_start]
-            dv = obs[..., dv_start:dv_end]
-            obj: Optional[torch.Tensor] = None
-            if self.scene_object.tracks_canonical_body and obs.shape[-1] >= dv_end + 7:
-                bpos = obs[..., dv_end : dv_end + 3]
-                brot = F.normalize(obs[..., dv_end + 3 : dv_end + 7], dim=-1)
-                if getattr(env, "tracks_box_velocity", False) and obs.shape[-1] >= dv_end + 10:
-                    bvel = obs[..., dv_end + 7 : dv_end + 10]
-                else:
-                    bvel = torch.zeros_like(bpos)
-                bavel = torch.zeros_like(bpos)
-                obj = torch.cat((bpos, brot, bvel, bavel), dim=-1)
-            return self.pack_state(rp, rr, rv, rw, jr, dv, obj_state=obj)
-
-        return self.canonical_signed_residual(
-            _unpack_disc_state(policy_obs), _unpack_disc_state(ref_obs), env=env
         )
 
     def compute_actor_obs(

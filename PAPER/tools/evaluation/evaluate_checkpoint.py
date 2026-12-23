@@ -454,7 +454,11 @@ def _measure_batch1_policy_latency(
 def _policy_reward(agent, info, env_reward: torch.Tensor, *, differential: bool = True) -> torch.Tensor:
     """Reconstruct the per-transition policy reward for diagnostics."""
 
-    if not hasattr(agent, "_calc_disc_rewards") or "disc_obs" not in info:
+    # MIRA scores the live post-step state (including object velocities).
+    # It does not expose AMP's _calc_disc_rewards interface.
+    if hasattr(agent, "calc_transition_reward"):
+        return agent.calc_transition_reward(info)
+    if "disc_obs" not in info:
         return env_reward
 
     if hasattr(agent, "calc_disc_reward_from_obs") and "disc_obs_demo" in info:
@@ -463,6 +467,8 @@ def _policy_reward(agent, info, env_reward: torch.Tensor, *, differential: bool 
         task_weight = float(getattr(agent, "_task_reward_weight", 0.0))
         disc_weight = float(getattr(agent, "_disc_reward_weight", 1.0))
         return task_weight * env_reward + disc_weight * disc_reward
+    if not hasattr(agent, "_calc_disc_rewards"):
+        return env_reward
     if differential and "disc_obs_demo" in info:
         disc_input = info["disc_obs_demo"] - info["disc_obs"]
     else:
