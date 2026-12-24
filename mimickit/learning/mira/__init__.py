@@ -1,4 +1,4 @@
-"""Core building blocks for Pure MIRA (Control-as-Inference Manifold Tracking + Paired-Prefix HSC + Lie WM)."""
+"""Core building blocks for MIRA (Product-Manifold SI Metric + 7-Group Phase Adversarial Discriminator + Lie WM)."""
 
 from learning.mira.lie_kinematics import (
     LieGenCoordRepresentation,
@@ -15,8 +15,11 @@ from learning.mira.lie_kinematics import (
 )
 from learning.mira.monotone import (
     MONOTONE_SCHEMA_VERSION,
-    DynamicsRealismDiscriminator,
+    REF_CONTEXT_DIM,
     GeometricManifoldMetric,
+    GroupPhaseAdversarialDiscriminator,
+    ResidualContextReplayBuffer,
+    build_ref_context,
     product_manifold_si_blocks,
     raw_canonical_to_physical_errors,
 )
@@ -45,17 +48,20 @@ __all__ = [
     "BoxCarryObjectAdapter",
     "CircularTrajectoryBuffer",
     "DynamicsModel",
-    "DynamicsRealismDiscriminator",
     "GeometricManifoldMetric",
+    "GroupPhaseAdversarialDiscriminator",
     "HybridMuonAdam",
     "LieGenCoordRepresentation",
     "MONOTONE_SCHEMA_VERSION",
     "MuonOptimizer",
     "NullSceneObjectAdapter",
     "PhaseReturnSampler",
+    "REF_CONTEXT_DIM",
+    "ResidualContextReplayBuffer",
     "RunningNorm",
     "SceneObjectAdapter",
     "build_ln_gelu_mlp",
+    "build_ref_context",
     "build_scene_object_adapter",
     "calc_heading_quat_inv_diff",
     "compute_gae_returns",

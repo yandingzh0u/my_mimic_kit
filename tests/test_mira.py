@@ -1,4 +1,4 @@
-"""Welded MIRA contracts: Product-Manifold SI Tracking, Paired-Prefix HSC, 68-D NRMSE WM, Muon, ReturnSampler, checkpoints."""
+"""Welded MIRA contracts: Product-Manifold SI Metric, 7-Group Phase KL Adversarial Discriminator, 68-D NRMSE WM, Muon, ReturnSampler, checkpoints."""
 
 import copy
 import hashlib
@@ -21,13 +21,15 @@ from learning.mira import (
     BallObjectAdapter,
     BoxCarryObjectAdapter,
     CircularTrajectoryBuffer,
-    DynamicsRealismDiscriminator,
     GeometricManifoldMetric,
+    GroupPhaseAdversarialDiscriminator,
     HybridMuonAdam,
     LieGenCoordRepresentation,
     MuonOptimizer,
     NullSceneObjectAdapter,
     PhaseReturnSampler,
+    REF_CONTEXT_DIM,
+    build_ref_context,
     compute_gaussian_tracking_reward,
     compute_soft_termination,
     env_has_scene_geometry,
@@ -40,6 +42,7 @@ from learning.mira_model import (
     DEFAULT_ACTOR_HIDDEN,
     DEFAULT_CRITIC_HIDDEN,
     DEFAULT_DISC_HIDDEN,
+    DEFAULT_DISC_TAU,
     DEFAULT_DYNAMICS_HIDDEN,
     MIRAModel,
     MONOTONE_SCHEMA_VERSION,
@@ -93,6 +96,7 @@ def small_config():
     cfg["disc_batch_size"] = 32
     cfg["disc_warmup_steps"] = 10
     cfg["disc_updates_per_iter"] = 4
+    cfg["disc_replay_size"] = 512
     return cfg
 
 
@@ -148,7 +152,8 @@ def test_welded_architecture_defaults_and_raynorm_invariants():
     assert tuple(cfg["model"]["actor_hidden_dims"]) == DEFAULT_ACTOR_HIDDEN == (2048, 1024, 512, 256)
     assert tuple(cfg["model"]["critic_hidden_dims"]) == DEFAULT_CRITIC_HIDDEN == (512, 512, 256)
     assert tuple(cfg["model"]["dynamics_hidden_dims"]) == DEFAULT_DYNAMICS_HIDDEN == (2048, 2048, 2048)
-    assert cfg["model"].get("disc_hidden", DEFAULT_DISC_HIDDEN) == DEFAULT_DISC_HIDDEN == 256
+    assert cfg["model"].get("disc_hidden", DEFAULT_DISC_HIDDEN) == DEFAULT_DISC_HIDDEN == 128
+    assert float(cfg["model"].get("disc_tau", DEFAULT_DISC_TAU)) == pytest.approx(0.25)
     assert "disc_gp_weight" not in cfg
     assert "action_bound_weight" not in cfg
     assert "action_rate_weight" not in cfg
@@ -164,12 +169,15 @@ def test_welded_architecture_defaults_and_raynorm_invariants():
     ts = model._track_scale
     disc = model._disc
     assert isinstance(ts, GeometricManifoldMetric)
-    assert isinstance(disc, DynamicsRealismDiscriminator)
-    assert MONOTONE_SCHEMA_VERSION == 35
+    assert isinstance(disc, GroupPhaseAdversarialDiscriminator)
+    assert MONOTONE_SCHEMA_VERSION == 36
     assert ts.in_dim == 124
     assert ts.err_dim == 60
     assert ts.num_blocks == 2
-    assert disc.hidden == 256
+    assert disc.hidden == 128
+    assert disc.num_groups == 7
+    assert disc.num_blocks == 2
+    assert disc.tau == pytest.approx(0.25)
 
     sc = ts.residual_scale
     assert sc.shape == (60,) and torch.isfinite(sc).all() and (sc > 0.0).all()
@@ -274,60 +282,64 @@ def test_welded_architecture_defaults_and_raynorm_invariants():
     assert torch.allclose(s_a_grad.grad, torch.zeros_like(s_a_grad.grad), atol=1e-2)
 
 
-def test_hypersphere_realism_disc_separates_both_smoothed_and_ood():
+def test_group_phase_adversarial_disc_non_collapsing_and_monotone():
     torch.manual_seed(13)
-    # True distribution-to-distribution on a low-dimensional dynamics manifold (8-D phase/action -> 64-D transition):
-    # Real manifold vs drifted WM transitions AND unseen off-manifold OOD hallucinations!
-    d_lat, d_obs = 8, 64
-    W1 = torch.randn(d_lat, d_obs) / math.sqrt(d_lat)
-    W2 = torch.randn(d_lat, d_obs) / math.sqrt(d_lat)
+    ts = GeometricManifoldMetric(in_dim=124, err_dim=60)
+    disc = GroupPhaseAdversarialDiscriminator(ts, ctx_dim=REF_CONTEXT_DIM, hidden=64, tau=0.25)
 
-    def sample_real(n: int) -> torch.Tensor:
-        z = torch.randn(n, d_lat)
-        return torch.sin(z @ W1) + 0.5 * torch.cos(z @ W2)
+    # Zero-init starts identically at unweighted Riemannian prior (r_g === 1, KL === 0)
+    ctx_a = build_ref_context(
+        torch.full((64,), 0.35),
+        torch.tensor([[0.0, 0.0, 0.0, 1.0]]).expand(64, 4),
+        torch.tensor([[0.0, 0.0, 2.5]]).expand(64, 3),
+        torch.tensor([[0.0, -5.0, 0.0]]).expand(64, 3),
+    )
+    ctx_b = build_ref_context(
+        torch.full((64,), 0.80),
+        torch.tensor([[0.0, 0.0, 0.0, 1.0]]).expand(64, 4),
+        torch.tensor([[0.0, 0.0, -2.5]]).expand(64, 3),
+        torch.tensor([[0.0, 0.5, 0.0]]).expand(64, 3),
+    )
+    r_init, kl_init = disc.get_group_ratio_and_kl(ctx_a)
+    torch.testing.assert_close(r_init, torch.ones_like(r_init), atol=1e-6, rtol=0)
+    torch.testing.assert_close(kl_init, torch.zeros_like(kl_init), atol=1e-6, rtol=0)
 
-    disc = DynamicsRealismDiscriminator(in_dim=d_obs, hidden=128, embed_dim=32)
-    disc.update_feature_norm(sample_real(2048))
-    opt = torch.optim.Adam(disc.parameters(), lr=2e-3)
-    for _ in range(250):
-        rx = sample_real(256)
-        fx = rx * 0.8 + 0.35 * torch.randn_like(rx)
-        loss, stats = disc.compute_hsc_loss(rx, fx)
+    # Train on phase-dependent bottleneck errors: phase A has large DV & RV; phase B has large BP & RP
+    opt = torch.optim.Adam(disc.parameters(), lr=3e-3)
+    for _ in range(120):
+        za = torch.randn(64, 60).abs() * 0.12
+        za[:, 30] *= 3.0       # RV large in phase A
+        za[:, 32:60] *= 2.5    # DV large in phase A
+        zb = torch.randn(64, 60).abs() * 0.12
+        zb[:, 0] *= 3.0        # RP large in phase B
+        zb[:, 1:15] *= 2.5     # BP large in phase B
+        loss, stats = disc.compute_loss(torch.cat((za, zb), dim=0), torch.cat((ctx_a, ctx_b), dim=0))
         opt.zero_grad()
         loss.backward()
         opt.step()
-    disc.initialized.fill_(True)
 
     assert torch.isfinite(loss)
-    assert stats["disc_auc"].item() > 0.90
-
+    assert stats["disc_kl"].item() > 0.005  # strictly non-collapsing!
     with torch.no_grad():
-        real_te = sample_real(512)
-        wm_te = real_te * 0.8 + 0.35 * torch.randn_like(real_te)
-        ood_te = real_te + 2.0 * torch.randn_like(real_te)
-        e_r = disc.forward_energy(real_te)
-        e_wm = disc.forward_energy(wm_te)
-        e_ood = disc.forward_energy(ood_te)
-        assert (e_wm > e_r).float().mean().item() > 0.90
-        assert (e_ood > e_r).float().mean().item() > 0.95    # HSC catches unseen off-manifold OOD!
-        # Self-normalized joint Markov trajectory posterior downweights OOD trajectories
-        mixed_e = torch.stack((e_r[:128], e_ood[:128]), dim=1).reshape(4, 64)
-        e_traj = torch.cat((e_r[:128].reshape(4, 32), e_ood[:128].reshape(4, 32)), dim=1)
-        w = disc.compute_trajectory_weights(e_traj)
-        assert w.mean().item() == pytest.approx(1.0, abs=1e-4)
-        assert w[:32].mean().item() > w[32:].mean().item() * 2.0
+        ra, _ = disc.get_group_ratio_and_kl(ctx_a[:1])
+        rb, _ = disc.get_group_ratio_and_kl(ctx_b[:1])
+        # Phase A prioritizes RV (idx 2) & DV (idx 6); Phase B prioritizes RP (idx 0) & BP (idx 4)
+        assert ra[0, 2].item() > ra[0, 0].item() and ra[0, 6].item() > ra[0, 4].item()
+        assert rb[0, 0].item() > rb[0, 2].item() and rb[0, 4].item() > rb[0, 6].item()
+        # Exact block mass preservation sum_{g in b} pi_{b,g} * r_{b,g} == 1.0
+        for bi, g_ids in enumerate(disc.block_group_ids):
+            pi_b = getattr(disc, f"prior_pi_{bi}")
+            assert (ra[0, g_ids] * pi_b).sum().item() == pytest.approx(1.0, abs=1e-5)
+            assert (rb[0, g_ids] * pi_b).sum().item() == pytest.approx(1.0, abs=1e-5)
 
-    # Exact Bayes equilibrium check: when P_WM == P_PhysX, HSC self-calibrates E* -> ln(2) (tau -> 0.5)
-    disc_eq = DynamicsRealismDiscriminator(in_dim=d_obs, hidden=64, embed_dim=16)
-    disc_eq.update_feature_norm(sample_real(1024))
-    opt_eq = torch.optim.Adam(disc_eq.parameters(), lr=3e-3)
-    for _ in range(150):
-        loss_eq, st_eq = disc_eq.compute_hsc_loss(sample_real(256), sample_real(256))
-        opt_eq.zero_grad()
-        loss_eq.backward()
-        opt_eq.step()
-    assert abs(st_eq["disc_e_real"].item() - math.log(2.0)) < 0.15
-    assert abs(st_eq["disc_tau_imag"].item() - 0.5) < 0.10
+    # Exact E(0; s*) === 0 and strict coordinate-wise monotonicity grad_z E >= 0
+    z_zero = torch.zeros(1, 60)
+    assert disc.forward_energy(z_zero, ctx_a[:1]).item() == pytest.approx(0.0, abs=1e-6)
+    z_probe = torch.rand(16, 60).clamp_min(1e-2).requires_grad_(True)
+    e_probe = disc.forward_energy(z_probe, ctx_a[:16])
+    e_probe.sum().backward()
+    assert (z_probe.grad >= 0.0).all() and (z_probe.grad > 0.0).any()
+    assert (disc.forward_energy(0.9 * z_probe.detach(), ctx_a[:16]) < e_probe.detach()).all()
 
 
 def test_minimax_disc_update_and_quadrature_nrmse_loss():
@@ -352,18 +364,21 @@ def test_minimax_disc_update_and_quadrature_nrmse_loss():
             episode_step=torch.full((4,), step),
         )
 
-    # Replay stores a complete, post-step canonical residual for each transition.
+    # Replay stores a complete, post-step canonical residual and reference context for each transition.
     agent._exp_buffer.reset()
     s_ref = torch.cat((r[0], r[1], r[4], r[5], r[7].flatten(-2), r[6]), dim=-1)
     residuals = agent._rep.canonical_signed_residual(s_all, s_ref)
+    ref_ctxs = build_ref_context(
+        torch.linspace(0.0, 1.0, 64), r[1], r[4], r[5]
+    )
     for step in range(16):
         sl = slice(step * 4, (step + 1) * 4)
         agent._exp_buffer.record("tracking", residuals[sl])
+        agent._exp_buffer.record("ref_ctx", ref_ctxs[sl])
         agent._exp_buffer.record("disc_valid", torch.ones(4, dtype=torch.bool))
         agent._exp_buffer.inc()
 
-    # 1. _update_wm trains dynamics cleanly; Paired-Prefix _update_disc trains Realism Disc (zero replay buffer!)
-    assert not hasattr(agent, "_disc_real_buf") and not hasattr(agent, "_disc_imag_buf")
+    # 1. _update_wm trains dynamics cleanly; _update_disc trains 7-group phase KL adversarial disc
     wm_info = agent._update_wm(4)
     assert "wm_loss" in wm_info
     assert not bool(agent._model._disc.initialized.item())
@@ -374,8 +389,8 @@ def test_minimax_disc_update_and_quadrature_nrmse_loss():
 
     disc_info = agent._update_disc()
     assert bool(agent._model._disc.initialized.item())
-    assert agent._model._disc.feat_count.item() > 0.0
-    for key in ("disc_loss", "disc_e_real", "disc_e_imag", "disc_auc", "disc_tau_imag", "disc_sat_frac"):
+    assert agent._disc_replay.size == 64
+    for key in ("disc_loss", "disc_e", "disc_e0", "disc_kl", "disc_rmin", "disc_rmax", "disc_cos_rad"):
         assert key in disc_info and torch.isfinite(disc_info[key]).all()
     assert all(not param.requires_grad for param in agent._model.get_disc_params())
     assert not agent._model._disc.training
@@ -616,16 +631,16 @@ def test_checkpoint_roundtrip_and_strict_guards(tmp_path):
     s_r = torch.cat((r[0], r[1], r[4], r[5], r[7].flatten(-2), r[6]), dim=-1)
     res_pair = agent._rep.canonical_signed_residual(s_p, s_r)
 
-    # Set non-trivial HarmonicTrackingScale & Realism Disc buffers; verify bit-exact roundtrip
+    # Set non-trivial GeometricManifoldMetric & GroupPhaseAdversarialDiscriminator state; verify bit-exact roundtrip
     torch.manual_seed(9)
     ddim = agent._model._track_scale.err_dim
     assert ddim == 60
     scales = torch.exp(torch.randn(ddim) * 0.5)
     agent._model._track_scale.residual_scale.copy_(scales)
     agent._model._track_scale.initialized.fill_(True)
-    agent._model._disc.feat_mean.fill_(0.25)
-    agent._model._disc.feat_var.fill_(1.45)
+    agent._model._disc.net[-1].weight.data.fill_(0.05)
     agent._model._disc.initialized.fill_(True)
+    ctx_pair = build_ref_context(torch.linspace(0.0, 1.0, 32), r[1], r[4], r[5])
 
     sd = agent.state_dict()
     assert not any(k.startswith(("_dynamics.", "_rep.")) for k in sd)
@@ -644,17 +659,17 @@ def test_checkpoint_roundtrip_and_strict_guards(tmp_path):
         rtol=0, atol=0,
     )
     torch.testing.assert_close(
-        restored._model._disc.feat_var,
-        agent._model._disc.feat_var,
+        restored._model._disc.net[-1].weight,
+        agent._model._disc.net[-1].weight,
         rtol=0, atol=0,
     )
     torch.testing.assert_close(
-        agent._model.eval_reward(res_pair, dt=1.0 / 30.0),
-        restored._model.eval_reward(res_pair, dt=1.0 / 30.0),
+        agent._model.eval_reward(res_pair, dt=1.0 / 30.0, ctx=ctx_pair),
+        restored._model.eval_reward(res_pair, dt=1.0 / 30.0, ctx=ctx_pair),
         rtol=0, atol=0,
     )
 
-    # Verify invalid GeometricManifoldMetric / DynamicsRealismDiscriminator buffers fail loudly
+    # Verify invalid GeometricManifoldMetric / GroupPhaseAdversarialDiscriminator buffers fail loudly
     bad_sd = copy.deepcopy(sd)
     bad_sd["_model._track_scale.residual_scale"] = torch.full((ddim,), float("nan"))
     with pytest.raises(RuntimeError, match="Invalid GeometricManifoldMetric buffer"):
@@ -666,8 +681,8 @@ def test_checkpoint_roundtrip_and_strict_guards(tmp_path):
         restored.load_state_dict(bad_sd2, strict=True)
 
     bad_sd3 = copy.deepcopy(sd)
-    bad_sd3["_model._disc.feat_var"] = torch.full_like(sd["_model._disc.feat_var"], -1.0)
-    with pytest.raises(RuntimeError, match="Invalid DynamicsRealismDiscriminator buffer"):
+    bad_sd3["_model._disc.prior_pi_0"] = torch.full_like(sd["_model._disc.prior_pi_0"], -1.0)
+    with pytest.raises(RuntimeError, match="Invalid GroupPhaseAdversarialDiscriminator buffer"):
         restored.load_state_dict(bad_sd3, strict=True)
 
 

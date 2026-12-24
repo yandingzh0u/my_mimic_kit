@@ -395,33 +395,6 @@ class LieGenCoordRepresentation(nn.Module):
                 parts.append(obj_rep)
         return torch.cat(parts, dim=-1)
 
-    def transition_feature_dim(self, action_dim: int) -> int:
-        """Dimension of SE(3)-invariant 1-step dynamics transition feature ``xi(s_t, a_t, s_{t+1})``."""
-        return 2 * self.rep_state_dim + int(action_dim) + 12 + self.dof_size
-
-    def transition_feature(
-        self,
-        state: torch.Tensor,
-        action: torch.Tensor,
-        next_state: torch.Tensor,
-    ) -> torch.Tensor:
-        """SE(3)-invariant 1-step dynamics transition ``(s_t, a_t, s_{t+1})`` in ``s_t`` root frame."""
-        f0 = self.represent(state)
-        f1 = self.represent(next_state)
-        rp0, rr0, rv0, ra0, _, dv0 = self.unpack(state)
-        rp1, rr1, rv1, ra1, _, dv1 = self.unpack(next_state)
-        q0_inv = torch_util.quat_conjugate(rr0)
-        return torch.cat((
-            f0,
-            action,
-            torch_util.quat_rotate(q0_inv, rp1 - rp0),
-            torch_util.quat_rotate(q0_inv, safe_quat_log_diff(rr1, rr0)),
-            torch_util.quat_rotate(q0_inv, rv1 - rv0),
-            torch_util.quat_rotate(q0_inv, ra1 - ra0),
-            dv1 - dv0,
-            f1 - f0,
-        ), dim=-1)
-
     def apply_prediction(
         self,
         state: torch.Tensor,
