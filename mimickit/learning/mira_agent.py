@@ -1,11 +1,12 @@
-"""MIRA: Product-Manifold SI Harmonic Tracking + Paired-Prefix HSC Realism Discriminator + Differentiable World-Model BPTT.
+"""MIRA: Control-as-Inference Manifold Tracking + Paired-Prefix HSC Physics Realism + Differentiable Lie-WM BPTT.
 
-Completely eliminates single-point ``Real = 0`` tracking discrimination, ``lambda_GP``, and manual 7-group splits:
-  - ``HarmonicTrackingScale`` decomposes tracking errors on ``T SE(3)_base x T Q_body (x T SE(3)_obj)``
-    with SI physical-unit homogeneous O(1/t)-damped cumulative harmonic scaling (zero handcrafted weights).
-  - ``DynamicsRealismDiscriminator`` (Spectral-Normalized Hypersphere Classifier, exact proper HSC BCE)
-    separates paired-prefix Real PhysX transitions from K-step WM rollouts starting from identical
-    ``(s_0, a_{0..K-1})``, providing Bellman-consistent trajectory-level importance weights in BPTT.
+Unified parameter-free formulation with zero reward weights, zero ``lambda_GP``, and zero action-penalty tuning:
+  - ``GeometricManifoldMetric`` measures unweighted product Riemannian distance ``d_M`` on
+    ``SE(3)_base x Q_body (x SE(3)_obj)`` with bi-invariant Lie-group ``(R_+, *)`` Fréchet geometric
+    scales and exponential optimality reward ``r_t = dt * exp(-d_M)``.
+  - ``DynamicsRealismDiscriminator`` (Paired-Prefix HSC) learns ``p_psi(O_t^{phys} = 1 | xi_t) = exp(-E_psi(xi_t))``
+    and weights each imagined BPTT trajectory by its self-normalized joint Markov posterior
+    ``w_psi(tau_b) = B * softmax_b(-mean_t E_psi(xi_{t,b}))`` on squashed actions ``a = tanh(u)``.
 """
 
 from __future__ import annotations
@@ -24,7 +25,6 @@ from learning.mira import (
     PhaseReturnSampler,
     compute_gae_returns,
     compute_gaussian_tracking_reward,
-    compute_gaussian_tracking_reward_from_metrics,
     compute_soft_termination,
     prefetch_reference_horizon,
 )
@@ -74,15 +74,17 @@ class MIRAAgent(base_agent.BaseAgent):
         self._disc_warmup_steps = int(config.get("disc_warmup_steps", 120))
         self._disc_batch_size = int(config.get("disc_batch_size", 1024))
 
-        # Bryson nominal weights (used ONLY by SuperMimic gaussian baseline & wm_bryson_ref logging)
-        self._bryson_weights = {
-            "root_pos": 1.0 / (float(config.get("nominal_error_root_pos", 0.01)) ** 2),
-            "root_ori": 1.0 / (float(config.get("nominal_error_root_ori", 0.02)) ** 2),
-            "joint_ori": 1.0 / (float(config.get("nominal_error_joint_ori", 0.1)) ** 2),
-            "root_vel": 1.0 / (float(config.get("nominal_error_root_vel", 0.25)) ** 2),
-            "root_avel": 1.0 / (float(config.get("nominal_error_root_avel", 0.75)) ** 2),
-            "dof_vel": 1.0 / (float(config.get("nominal_error_dof_vel", 1.5)) ** 2),
-        }
+        # Bryson nominal weights (used ONLY by SuperMimic reward_mode == "gaussian")
+        self._bryson_weights: Dict[str, float] = {}
+        if self._reward_mode == "gaussian":
+            self._bryson_weights = {
+                "root_pos": 1.0 / (float(config.get("nominal_error_root_pos", 0.01)) ** 2),
+                "root_ori": 1.0 / (float(config.get("nominal_error_root_ori", 0.02)) ** 2),
+                "joint_ori": 1.0 / (float(config.get("nominal_error_joint_ori", 0.1)) ** 2),
+                "root_vel": 1.0 / (float(config.get("nominal_error_root_vel", 0.25)) ** 2),
+                "root_avel": 1.0 / (float(config.get("nominal_error_root_avel", 0.75)) ** 2),
+                "dof_vel": 1.0 / (float(config.get("nominal_error_dof_vel", 1.5)) ** 2),
+            }
 
         # Differentiable BPTT actor-critic parameters (Muon + cosine LR)
         self._policy_lr = float(config.get("policy_lr", 2e-4))
@@ -99,8 +101,8 @@ class MIRAAgent(base_agent.BaseAgent):
         self._termination_softness = float(config.get("termination_softness", 0.05))
         self._grad_clip_norm = float(config.get("grad_clip_norm", 1.0))
         self._grad_clip_value = float(config.get("grad_clip_value", 0.1))
-        self._action_bound_weight = float(config.get("action_bound_weight", 1.0))
-        self._action_rate_weight = float(config.get("action_rate_weight", 0.01))
+        self._action_bound_weight = float(config.get("action_bound_weight", 0.0))
+        self._action_rate_weight = float(config.get("action_rate_weight", 0.0))
         self._collect_action_noise = float(config.get("collect_action_noise", 0.02))
         self._critic_epochs = int(config.get("critic_epochs", 5))
         self._critic_minibatches = int(config.get("critic_minibatches", 4))
@@ -127,10 +129,10 @@ class MIRAAgent(base_agent.BaseAgent):
             env=self._env,
             representation=rep,
         )
-        # Register Bryson's-rule weights for any coupled dynamic scene objects (ball / box)
-        for name, nom_err in self._rep.scene_object.default_nominal_errors().items():
-            key = f"nominal_error_{name}"
-            self._bryson_weights[name] = 1.0 / (float(config.get(key, nom_err)) ** 2)
+        if self._reward_mode == "gaussian":
+            for name, nom_err in self._rep.scene_object.default_nominal_errors().items():
+                key = f"nominal_error_{name}"
+                self._bryson_weights[name] = 1.0 / (float(config.get(key, nom_err)) ** 2)
 
     def _build_optimizer(self, config: dict) -> None:
         self._actor_optimizer = HybridMuonAdam(
@@ -226,6 +228,8 @@ class MIRAAgent(base_agent.BaseAgent):
         obs_safe = torch.nan_to_num(obs, nan=0.0, posinf=0.0, neginf=0.0)
         norm_obs = self._obs_norm.normalize(obs_safe)
         norm_a = self._model.eval_actor(norm_obs).mode
+        if self._reward_mode != "gaussian":
+            norm_a = torch.tanh(norm_a)
         if self._mode == base_agent.AgentMode.TRAIN and self._collect_action_noise > 0.0:
             norm_a = norm_a + self._collect_action_noise * torch.randn_like(norm_a)
         norm_a = torch.nan_to_num(norm_a, nan=0.0, posinf=1.0, neginf=-1.0).clamp(-1.0, 1.0).detach()
@@ -249,12 +253,11 @@ class MIRAAgent(base_agent.BaseAgent):
         self._pending_state = state_clean
         self._pending_action = action_clean
         self._pending_motion_id = self._env._motion_ids.detach().clone()
-        self._pending_motion_time = self._env._get_motion_times().detach().clone()
         self._pending_motion_offset = self._env._motion_time_offsets.detach().clone()
         self._pending_episode_step = self._env._timestep_buf.detach().clone()
         with torch.no_grad():
             phys_action = self._rep.map_action(
-                action_clean, self._pending_motion_id, self._pending_motion_time, self._env
+                action_clean, self._pending_motion_id, self._env._get_motion_times(), self._env
             )
         self._pending_phys_action = phys_action
         if self._pending_finite.any():
@@ -272,13 +275,14 @@ class MIRAAgent(base_agent.BaseAgent):
 
     def _record_data_post_step(self, next_obs, reward, done, next_info) -> None:
         next_finite = self._is_sane(next_obs, 200.0)
-        disc_sane = self._is_sane(next_info["disc_obs"], 200.0)
-        bad_env = ~(self._pending_finite & next_finite & disc_sane)
+        tracking = self._transition_features(next_info)
+        bad_env = ~(self._pending_finite & next_finite & self._is_sane(tracking, 200.0))
         if bad_env.any():
             self._iter_bad_env_count += int(bad_env.sum().item())
             done[bad_env] = base_env.DoneFlags.FAIL.value
             next_obs = torch.nan_to_num(next_obs, nan=0.0, posinf=0.0, neginf=0.0).clamp(-200.0, 200.0)
             reward = torch.nan_to_num(reward, nan=0.0, posinf=0.0, neginf=0.0)
+            tracking = torch.nan_to_num(tracking, nan=0.0, posinf=0.0, neginf=0.0)
 
         super()._record_data_post_step(next_obs, reward, done, next_info)
         is_done = (done != base_env.DoneFlags.NULL.value) | bad_env
@@ -288,7 +292,6 @@ class MIRAAgent(base_agent.BaseAgent):
             prev_action=self._prev_env_action,
             done=is_done,
             motion_id=self._pending_motion_id,
-            motion_time=self._pending_motion_time,
             motion_offset=self._pending_motion_offset,
             episode_step=self._pending_episode_step,
         )
@@ -297,31 +300,37 @@ class MIRAAgent(base_agent.BaseAgent):
             torch.zeros_like(self._pending_action),
             self._pending_action,
         )
-        # Snapshot before _reset_done_envs replaces the state, including on the
-        # last valid transition. Reuse these exact inputs for replay and sampling.
-        tracking = self._transition_features(next_info)
         self._exp_buffer.record("tracking", tracking)
         self._exp_buffer.record("disc_valid", ~bad_env)
         self._exp_buffer.record("next_phase", self._env.get_motion_phase())
 
     @torch.no_grad()
     def _transition_features(self, info) -> torch.Tensor:
-        if self._reward_mode == "gaussian":
-            return self._model.pair_to_error_metrics(info["disc_obs"], info["disc_obs_demo"])
-
-        # Read the complete physical state once. ADD observations alone cannot
-        # reconstruct all tracking channels (notably a carried box's twist).
         env, rep = self._env, self._rep
         time = env._get_motion_times()
+        state = rep.pack_from_env(env)
+        ref_rp, ref_rr, ref_rv, ref_rw, ref_jr, ref_dv = env._motion_lib.calc_motion_frame(
+            env._motion_ids, time
+        )
+        if self._reward_mode == "gaussian":
+            rp, rr, _, _, jr, _ = rep.unpack(state)
+            bp, br = rep.forward_kinematics(rp, rr, jr)
+            ref_bp, ref_br = rep.forward_kinematics(ref_rp, ref_rr, ref_jr)
+            return compute_gaussian_tracking_reward(
+                rep=rep, state=state, body_pos=bp, body_rot=br,
+                ref_root_pos=ref_rp, ref_root_rot=ref_rr, ref_root_vel=ref_rv,
+                ref_root_avel=ref_rw, ref_dof_vel=ref_dv, ref_body_pos=ref_bp,
+                ref_body_rot=ref_br, dt=rep.dt,
+            ).unsqueeze(-1)
         reference = rep.pack_state(
-            *env._motion_lib.calc_motion_frame(env._motion_ids, time),
+            ref_rp, ref_rr, ref_rv, ref_rw, ref_jr, ref_dv,
             obj_state=rep.scene_object.ref_state_at(time, env),
         )
-        return rep.canonical_signed_residual(rep.pack_from_env(env), reference, env=env)
+        return rep.canonical_signed_residual(state, reference, env=env)
 
     def _tracking_reward(self, features: torch.Tensor) -> torch.Tensor:
         if self._reward_mode == "gaussian":
-            return compute_gaussian_tracking_reward_from_metrics(features, self._rep.dt)
+            return features.squeeze(-1)
         return self._model.eval_reward(features, self._rep.dt)
 
     @torch.no_grad()
@@ -404,8 +413,8 @@ class MIRAAgent(base_agent.BaseAgent):
         gt_states: torch.Tensor,
         s0: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
-        pred_blocks = self._rep.bryson_loss_blocks(pred_states)
-        gt_blocks = self._rep.bryson_loss_blocks(gt_states)
+        pred_blocks = self._rep.state_loss_blocks(pred_states)
+        gt_blocks = self._rep.state_loss_blocks(gt_states)
 
         if self._reward_mode == "gaussian":
             total_weighted = pred_states.new_zeros(())
@@ -420,59 +429,40 @@ class MIRAAgent(base_agent.BaseAgent):
                 metrics[f"wm_rmse_{name}"] = torch.sqrt(mse.detach() + 1e-12)
             return total_weighted / total_width, metrics
 
-        # Zero-Bryson Inertial-Normalized Relative Dynamics NRMSE on the minimal
-        # robot state tangent manifold T_s Q:
-        #   L_WM(phi) = (1 / sum_k d_k) * sum_k d_k * RMSE(x_hat_k, x_k) / RMSE(x_inert_k, x_k).
+        # Zero-Bryson Ballistic-Normalized Relative Dynamics NRMSE on T_s Q:
+        #   L_WM(phi) = (1 / sum_k d_k) * sum_k d_k * RMSE(x_hat_k, x_k) / RMSE(x_ballistic_k, x_k).
         if s0 is None:
             s0 = gt_states[:, 0]
-        inert_states = self._compute_inertial_rollout(s0, pred_states.shape[1])
-        inert_blocks = self._rep.bryson_loss_blocks(inert_states)
-
+        inert_blocks = self._rep.state_loss_blocks(
+            self._compute_inertial_rollout(s0, pred_states.shape[1])
+        )
         dof_dim = float(pred_blocks["dof_vel"].shape[-1])
         manifold_dims = {
-            "root_pos": 3.0,
-            "root_ori": 3.0,
-            "joint_ori": dof_dim,
-            "root_vel": 3.0,
-            "root_avel": 3.0,
-            "dof_vel": dof_dim,
+            "root_pos": 3.0, "root_ori": 3.0, "joint_ori": dof_dim,
+            "root_vel": 3.0, "root_avel": 3.0, "dof_vel": dof_dim,
         }
         obj_floor_key = {
-            "obj_pos": "root_pos",
-            "obj_ori": "root_ori",
-            "obj_vel": "root_vel",
-            "obj_avel": "root_avel",
+            "obj_pos": "root_pos", "obj_ori": "root_ori",
+            "obj_vel": "root_vel", "obj_avel": "root_avel",
         }
         inert_rms = {
-            name: torch.sqrt(
-                (inert_blocks[name] - gt_blocks[name]).square().mean().detach() + 1e-6
-            )
-            for name in self._bryson_weights
+            name: torch.sqrt((inert_blocks[name] - gt_blocks[name]).square().mean().detach() + 1e-6)
+            for name in pred_blocks
         }
         weighted_nrmse = pred_states.new_zeros(())
         total_dof = 0.0
         metrics = {}
-        bryson_weighted = pred_states.new_zeros(())
-        total_width = 0.0
-        for name, weight in self._bryson_weights.items():
+        for name in pred_blocks:
             sq = (pred_blocks[name] - gt_blocks[name]).square()
             mse = sq.mean()
-            rmse = torch.sqrt(mse + 1e-8)
             rmse_in = inert_rms[name]
             floor_name = obj_floor_key.get(name)
             if floor_name is not None and floor_name in inert_rms:
                 rmse_in = torch.maximum(rmse_in, inert_rms[floor_name])
             d_k = manifold_dims.get(name, 3.0 if "ori" in name else float(sq.shape[-1]))
-            weighted_nrmse = weighted_nrmse + d_k * (rmse / rmse_in)
+            weighted_nrmse = weighted_nrmse + d_k * (torch.sqrt(mse + 1e-8) / rmse_in)
             total_dof += d_k
-            with torch.no_grad():
-                width = float(sq.shape[-1])
-                bryson_weighted = bryson_weighted + mse.detach() * weight * width
-                total_width += width
-                metrics[f"wm_rmse_{name}"] = torch.sqrt(mse.detach() + 1e-12)
-
-        with torch.no_grad():
-            metrics["wm_bryson_ref"] = bryson_weighted / max(total_width, 1.0)
+            metrics[f"wm_rmse_{name}"] = torch.sqrt(mse.detach() + 1e-12)
         return weighted_nrmse / max(total_dof, 1.0), metrics
 
     def _update_wm(self, num_batches: int) -> Dict[str, torch.Tensor]:
@@ -747,13 +737,12 @@ class MIRAAgent(base_agent.BaseAgent):
                 bound_acc = torch.zeros(state.shape[0], device=self._device)
                 rate_acc = torch.zeros(state.shape[0], device=self._device)
                 survival = torch.ones(state.shape[0], device=self._device)
-                reward_grad_norm_val = torch.zeros((), device=self._device)
                 disc_energy_val = torch.zeros((), device=self._device)
 
                 rollout_obs: List[torch.Tensor] = []
                 rollout_rewards: List[torch.Tensor] = []
                 rollout_dones: List[torch.Tensor] = []
-                step_taus: List[torch.Tensor] = []
+                step_disc_energies: List[torch.Tensor] = []
 
                 for t in range(H):
                     obs_time_t = ref["obs_motion_times"][t]
@@ -775,8 +764,8 @@ class MIRAAgent(base_agent.BaseAgent):
                     ):
                         norm_a_raw = self._model.eval_actor(norm_obs_t).mode.float()
 
-                    norm_a_clamped = norm_a_raw.clamp(-1.0, 1.0)
-                    action_t = self._a_norm.unnormalize(norm_a_clamped)
+                    norm_a = torch.tanh(norm_a_raw) if self._reward_mode != "gaussian" else norm_a_raw.clamp(-1.0, 1.0)
+                    action_t = self._a_norm.unnormalize(norm_a)
                     phys_action_t = self._rep.map_action(action_t, motion_ids, obs_time_t, self._env)
                     next_state = self._dynamics(state, phys_action_t, use_amp=self._use_mixed_precision)
                     nrpos, nrrot, _, _, njrot, _ = self._rep.unpack(next_state)
@@ -812,13 +801,9 @@ class MIRAAgent(base_agent.BaseAgent):
                             trans_feat_t = self._rep.transition_feature(
                                 state.detach(), phys_action_t.detach(), next_state.detach()
                             )
-                            tau_t = self._model._disc.compute_trust_scores(trans_feat_t)
-                        step_taus.append(tau_t)
+                            step_disc_energies.append(self._model._disc.forward_energy(trans_feat_t))
                     if t == 0 and energy_t is not None:
                         disc_energy_val = energy_t.mean().detach()
-                        reward_grad_norm_val = self._model._track_scale.energy_grad_scale(
-                            energy_t.detach(), self._rep.dt
-                        ).mean()
 
                     if self._action_bound_weight > 0.0:
                         viol = (
@@ -828,13 +813,13 @@ class MIRAAgent(base_agent.BaseAgent):
                         bound_acc = bound_acc + discount_t * survival * (self._rep.dt * viol)
 
                     if self._action_rate_weight > 0.0:
-                        rate_t = (norm_a_clamped - prev_norm_a).square().sum(dim=-1)
+                        rate_t = (norm_a - prev_norm_a).square().sum(dim=-1)
                         rate_acc = rate_acc + discount_t * survival * (self._rep.dt * rate_t)
 
                     if self._survival_masking:
                         survival = survival * (1.0 - term_prob_t)
 
-                    state, body_pos, prev_norm_a = next_state, next_body_pos, norm_a_clamped
+                    state, body_pos, prev_norm_a = next_state, next_body_pos, norm_a
 
                 rew_stack = torch.stack(rollout_rewards, dim=0)
 
@@ -866,8 +851,9 @@ class MIRAAgent(base_agent.BaseAgent):
                     + self._action_rate_weight * rate_acc
                 )
                 if self._reward_mode != "gaussian":
-                    traj_tau = torch.stack(step_taus, dim=0).mean(dim=0)
-                    traj_w = traj_tau / traj_tau.mean().clamp_min(1e-3)
+                    traj_w = self._model._disc.compute_trajectory_weights(
+                        torch.stack(step_disc_energies, dim=0)
+                    )
                     actor_loss = (traj_w * traj_loss).mean()
                 else:
                     actor_loss = traj_loss.mean()
@@ -895,11 +881,11 @@ class MIRAAgent(base_agent.BaseAgent):
                     "bptt_step_reward": rew_stack.mean().detach(),
                     "bptt_survival_end": survival.mean().detach(),
                     "bptt_actor_grad_norm": actor_grad_norm.detach(),
-                    "bptt_bound_loss": bound_acc.mean().detach(),
-                    "bptt_reward_input_grad_norm": reward_grad_norm_val,
                     "disc_energy_mean": disc_energy_val,
                     "critic_loss": critic_loss,
                 }
+                if self._action_bound_weight > 0.0:
+                    step_info["bptt_bound_loss"] = bound_acc.mean().detach()
                 for k, v in step_info.items():
                     totals[k] = totals[k] + v if k in totals else v
         finally:

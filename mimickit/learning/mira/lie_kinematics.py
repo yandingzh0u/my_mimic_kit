@@ -10,11 +10,6 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 import anim.kin_char_model as kin_char_model
-from learning.mira.scene_objects import (
-    SceneObjectAdapter,
-    build_scene_object_adapter,
-    env_has_scene_geometry,
-)
 import util.torch_util as torch_util
 
 
@@ -85,22 +80,6 @@ def safe_quat_log_diff(
     return safe_quat_log(torch_util.quat_mul(torch_util.quat_conjugate(qb), qa), eps=eps)
 
 
-def quat_to_rotmat(q: torch.Tensor) -> torch.Tensor:
-    """Differentiable C^infty xyzw unit quaternion -> ``(..., 3, 3)`` rotation matrix.
-
-    Exact quadratic polynomial in quaternion components: smooth everywhere with zero
-    pi-singularity and exact antipodal double-cover invariance ``R(-q) == R(q)``.
-    """
-    x, y, z, w = q.unbind(-1)
-    xx, yy, zz = x * x, y * y, z * z
-    xy, xz, yz = x * y, x * z, y * z
-    wx, wy, wz = w * x, w * y, w * z
-    r0 = torch.stack((1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy)), dim=-1)
-    r1 = torch.stack((2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)), dim=-1)
-    r2 = torch.stack((2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy)), dim=-1)
-    return torch.stack((r0, r1, r2), dim=-2)
-
-
 def rotmat_to_quat(matrix: torch.Tensor) -> torch.Tensor:
     """Differentiable Shepperd conversion ``(..., 3, 3)`` rotation matrix -> unit xyzw quat."""
     m00, m01, m02 = matrix[..., 0, :].unbind(-1)
@@ -122,11 +101,6 @@ def rotmat_to_quat(matrix: torch.Tensor) -> torch.Tensor:
     indices = selected[..., None, None].expand(selected.shape + (1, 4))
     wxyz = F.normalize(candidates.gather(-2, indices).squeeze(-2), dim=-1)
     return torch.cat((wxyz[..., 1:], wxyz[..., :1]), -1)
-
-
-def tan_norm_to_quat(tan_norm: torch.Tensor) -> torch.Tensor:
-    """Decode a 6D ``(tan, norm)`` rotation to unit xyzw quaternion without pi-singularity."""
-    return rotmat_to_quat(torch_util.tan_norm_to_matrix(tan_norm))
 
 
 def quat_to_tan_norm_diff(q: torch.Tensor) -> torch.Tensor:
@@ -157,6 +131,13 @@ def calc_heading_quat_inv_diff(q: torch.Tensor) -> torch.Tensor:
 # ---------------------------------------------------------------------------
 # Lie-GenCoord Kinematic State Representation (+ Optional Dynamic Scene Object)
 # ---------------------------------------------------------------------------
+
+from learning.mira.scene_objects import (  # noqa: E402
+    SceneObjectAdapter,
+    build_scene_object_adapter,
+    env_has_scene_geometry,
+)
+
 
 class LieGenCoordRepresentation(nn.Module):
     """Gimbal-free Lie-group representation for humanoid + coupled rigid-body objects.
@@ -716,8 +697,8 @@ class LieGenCoordRepresentation(nn.Module):
 
         return torch.cat(obs_parts, dim=-1)
 
-    def bryson_loss_blocks(self, state: torch.Tensor) -> Dict[str, torch.Tensor]:
-        """Channel blocks for Bryson's-rule multi-step world-model supervision."""
+    def state_loss_blocks(self, state: torch.Tensor) -> Dict[str, torch.Tensor]:
+        """Channel blocks for multi-step world-model dynamics supervision."""
         root_pos, root_rot, root_vel, root_avel, joint_rot, dof_vel = self.unpack(state)
         blocks = {
             "root_pos": root_pos,
@@ -729,5 +710,5 @@ class LieGenCoordRepresentation(nn.Module):
         }
         obj_state = self.unpack_object(state)
         if obj_state is not None:
-            blocks.update(self.scene_object.bryson_loss_blocks(obj_state))
+            blocks.update(self.scene_object.state_loss_blocks(obj_state))
         return blocks

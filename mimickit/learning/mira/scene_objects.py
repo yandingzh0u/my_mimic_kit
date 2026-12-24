@@ -15,6 +15,14 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from learning.mira.lie_kinematics import (
+    calc_heading_quat_inv_diff,
+    quat_to_tan_norm_diff,
+    rotmat_to_quat,
+    safe_exp_map_to_quat,
+    safe_quat_log,
+    safe_quat_log_diff,
+)
 import util.torch_util as torch_util
 
 
@@ -30,60 +38,8 @@ def env_has_scene_geometry(env) -> bool:
     return False
 
 
-def _safe_norm(
-    x: torch.Tensor, dim: int = -1, keepdim: bool = False, eps: float = 1e-8
-) -> torch.Tensor:
-    return torch.sqrt(torch.sum(x * x, dim=dim, keepdim=keepdim) + eps)
-
-
-def _safe_abs(x: torch.Tensor, eps: float = 1e-8) -> torch.Tensor:
-    return torch.sqrt(x * x + eps)
-
-
-def _safe_exp_map_to_quat(rot_vec: torch.Tensor, eps: float = 1e-12) -> torch.Tensor:
-    theta = torch.sqrt(torch.sum(rot_vec * rot_vec, dim=-1, keepdim=True) + eps)
-    scale = 0.5 * torch.sinc(theta / (2.0 * torch.pi))
-    return F.normalize(torch.cat((rot_vec * scale, torch.cos(0.5 * theta)), dim=-1), dim=-1)
-
-
-def _quat_to_tan_norm(q: torch.Tensor) -> torch.Tensor:
-    x, y, z, w = q.unbind(-1)
-    return torch.stack((
-        1.0 - 2.0 * (y * y + z * z),
-        2.0 * (x * y + z * w),
-        2.0 * (x * z - y * w),
-        2.0 * (x * z + y * w),
-        2.0 * (y * z - x * w),
-        1.0 - 2.0 * (x * x + y * y),
-    ), dim=-1)
-
-
-def _quat_to_rotmat(q: torch.Tensor) -> torch.Tensor:
-    """Differentiable xyzw unit quaternion -> ``(..., 3, 3)`` rotation matrix."""
-    x, y, z, w = q.unbind(-1)
-    xx, yy, zz = x * x, y * y, z * z
-    xy, xz, yz = x * y, x * z, y * z
-    wx, wy, wz = w * x, w * y, w * z
-    r0 = torch.stack((1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy)), dim=-1)
-    r1 = torch.stack((2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)), dim=-1)
-    r2 = torch.stack((2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy)), dim=-1)
-    return torch.stack((r0, r1, r2), dim=-2)
-
-
 def _rotation_obs(matrix: torch.Tensor) -> torch.Tensor:
     return torch.cat((matrix[..., :, 0], matrix[..., :, 2]), dim=-1)
-
-
-def _safe_heading_quat_inv(q: torch.Tensor) -> torch.Tensor:
-    x, y, z, w = q.unbind(-1)
-    fx = 1.0 - 2.0 * (y * y + z * z)
-    fy = 2.0 * (x * y + z * w)
-    degenerate = (fx * fx + fy * fy) < 1e-10
-    fx_safe = torch.where(degenerate, torch.ones_like(fx), fx)
-    fy_safe = torch.where(degenerate, torch.zeros_like(fy), fy)
-    half = -0.5 * torch.atan2(fy_safe, fx_safe)
-    zeros = torch.zeros_like(half)
-    return torch.stack((zeros, zeros, torch.sin(half), torch.cos(half)), dim=-1)
 
 
 class SceneObjectAdapter(nn.Module):
@@ -129,7 +85,7 @@ class SceneObjectAdapter(nn.Module):
     ) -> Optional[torch.Tensor]:
         return None
 
-    def bryson_loss_blocks(self, obj_state: torch.Tensor) -> Dict[str, torch.Tensor]:
+    def state_loss_blocks(self, obj_state: torch.Tensor) -> Dict[str, torch.Tensor]:
         return {}
 
     def map_action(
@@ -209,7 +165,7 @@ class BallObjectAdapter(SceneObjectAdapter):
         next_pos = ball_pos + v_eff * dt
         return torch.cat((next_pos, next_vel), dim=-1)
 
-    def bryson_loss_blocks(self, obj_state: torch.Tensor) -> Dict[str, torch.Tensor]:
+    def state_loss_blocks(self, obj_state: torch.Tensor) -> Dict[str, torch.Tensor]:
         return {"obj_pos": obj_state[..., :3], "obj_vel": obj_state[..., 3:6]}
 
     def map_action(
@@ -243,7 +199,7 @@ class BallObjectAdapter(SceneObjectAdapter):
         env,
     ) -> torch.Tensor:
         ball_pos, ball_vel = obj_state[..., :3], obj_state[..., 3:6]
-        heading = _safe_heading_quat_inv(root_rot)
+        heading = calc_heading_quat_inv_diff(root_rot)
         return torch.cat((
             torch_util.quat_rotate(heading, ball_pos - root_pos),
             torch_util.quat_rotate(heading, ball_vel),
@@ -289,8 +245,6 @@ class BoxCarryObjectAdapter(SceneObjectAdapter):
 
         Layout: ``[dp_box_ref (3), dtheta_box (3), dv_box_ref (3), dw_box_ref (3)]``.
         """
-        from learning.mira.lie_kinematics import rotmat_to_quat, safe_quat_log, safe_quat_log_diff
-
         pa, qa, va, wa = obj_a[..., 0:3], obj_a[..., 3:7], obj_a[..., 7:10], obj_a[..., 10:13]
         pb, qb, vb, wb = obj_b[..., 0:3], obj_b[..., 3:7], obj_b[..., 7:10], obj_b[..., 10:13]
         q_inv = torch_util.quat_conjugate(ref_root_rot)
@@ -334,7 +288,7 @@ class BoxCarryObjectAdapter(SceneObjectAdapter):
         root_inv = torch_util.quat_conjugate(root_rot)
         return torch.cat((
             torch_util.quat_rotate(root_inv, pos - root_pos),
-            _quat_to_tan_norm(torch_util.quat_mul(root_inv, rot)),
+            quat_to_tan_norm_diff(torch_util.quat_mul(root_inv, rot)),
             torch_util.quat_rotate(root_inv, vel),
             torch_util.quat_rotate(root_inv, avel),
         ), dim=-1)
@@ -366,14 +320,14 @@ class BoxCarryObjectAdapter(SceneObjectAdapter):
             w_eff = (w_eff + torch_util.quat_rotate(root_rot, pred[..., 9:12])).clamp(-40.0, 40.0)
         next_pos = pos + v_eff * dt
         next_rot = F.normalize(
-            torch_util.quat_mul(_safe_exp_map_to_quat(w_eff * dt), rot), dim=-1
+            torch_util.quat_mul(safe_exp_map_to_quat(w_eff * dt), rot), dim=-1
         )
         return torch.cat((next_pos, next_rot, next_vel, next_avel), dim=-1)
 
-    def bryson_loss_blocks(self, obj_state: torch.Tensor) -> Dict[str, torch.Tensor]:
+    def state_loss_blocks(self, obj_state: torch.Tensor) -> Dict[str, torch.Tensor]:
         return {
             "obj_pos": obj_state[..., 0:3],
-            "obj_ori": _quat_to_tan_norm(obj_state[..., 3:7]),
+            "obj_ori": quat_to_tan_norm_diff(obj_state[..., 3:7]),
             "obj_vel": obj_state[..., 7:10],
             "obj_avel": obj_state[..., 10:13],
         }
@@ -410,7 +364,7 @@ class BoxCarryObjectAdapter(SceneObjectAdapter):
             obj_state[..., 7:10],
             obj_state[..., 10:13],
         )
-        heading = _safe_heading_quat_inv(root_rot)
+        heading = calc_heading_quat_inv_diff(root_rot)
         hands = body_pos[..., self.hand_ids, :]
         frame = env._reference.frame_at(motion_time)
         target = env._reference.box[frame]

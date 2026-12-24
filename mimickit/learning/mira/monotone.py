@@ -1,20 +1,19 @@
-"""MIRA Decoupled Route B: Product-Manifold SI Harmonic Tracking + Paired-Prefix HSC Realism Discriminator.
+"""MIRA: Unified Control-as-Inference Manifold Tracking + Paired-Prefix HSC Physics Realism.
 
-Completely removes single-point ``Real = 0`` tracking discrimination, ``lambda_GP``, and manual 7-group splits:
-  1. ``HarmonicTrackingScale`` (zero handcrafted weights, zero manual grouping, zero neural tracking disc):
-     Decomposes rigid-body errors on the Lagrangian product manifold
-     ``M = SE(3)_base x Q_body (x SE(3)_obj)`` into mechanical subsystems ``b in B``,
-     applying SI physical-unit homogeneous O(1/t)-damped cumulative harmonic scaling
-     (``m``, ``rad``, ``m/s``, ``rad/s``) inside each subsystem with unweighted product-manifold metric
-     ``E_track^2 = (1/|B|) * sum_{b in B} (1/|b|) * sum_{i in b} (e_i / mu_{b, u(i)}^{(t)})^2``
-     -> bounded reward ``r_track = dt * softplus(-E_track) / ln(2)``.
-  2. ``DynamicsRealismDiscriminator`` (TRUE distribution-to-distribution: Paired-Prefix P_PhysX vs P_WM):
-     Spectral-Normalized Hypersphere Classifier (Ruff et al.) ``E_w(xi) = ||h_w(xi)||_2^2 >= 0``
-     with exact proper Binary Cross-Entropy for ``tau_w(xi) = P(PhysX | xi) = exp(-E_w(xi))``:
-       L_D = E_{x^+ ~ P_PhysX}[E_w(x^+)] + E_{x^- ~ P_WM}[-log(1 - exp(-E_w(x^-)))]
-     Trained on paired-prefix PhysX vs multi-step WM rollouts from identical ``(s_0, a_{0..K-1})``
-     so action-noise/covariate shift cancels identically, self-calibrating to ``E* = ln 2`` as
-     ``P_WM -> P_PhysX`` while rejecting compounding drift and OOD hallucinations in BPTT.
+Completely eliminates handcrafted reward weights, ``softplus/ln(2)``, ``lambda_GP``,
+single-point ``Real = 0`` tracking discrimination, and action-penalty regularization:
+  1. ``GeometricManifoldMetric`` (Control-as-Inference tracking optimality on ``M = SE(3)_base x Q_body``):
+     Normalizes each SI physical unit inside each mechanical subsystem by the unique scaling- and
+     inversion-invariant Fréchet geometric centroid on the multiplicative Lie group ``(R_+, *)``:
+       ``sigma_{b,u}^{(t)} = exp((1/t) * sum_{k=1}^t log mu_{b,u}^{(k)})``
+     inducing unweighted product Riemannian distance ``d_M(s, s*)`` and exponential optimality
+     probability ``p(O_t^{track} = 1 | delta_t) = exp(-d_M(delta_t))`` (``r_t = dt * exp(-d_M)``).
+  2. ``DynamicsRealismDiscriminator`` (Paired-Prefix Hypersphere Classifier: ``P_PhysX`` vs ``P_WM``):
+     Spectral-Normalized Hypersphere Classifier ``E_psi(xi) = ||h_psi(xi)||_2^2 >= 0`` defining
+     the identical exponential optimality law ``p_psi(O_t^{phys} = 1 | xi_t) = exp(-E_psi(xi_t))``
+     under exact proper Binary Cross-Entropy on paired-prefix PhysX vs K-step WM rollouts from
+     identical ``(s_0, a_{0..K-1})``, yielding the self-normalized joint Markov trajectory posterior
+     ``w_psi(tau_b) = B * softmax_b(-mean_t E_psi(xi_{t,b}))`` for Bellman-consistent BPTT.
 """
 
 from __future__ import annotations
@@ -24,77 +23,10 @@ from typing import Dict, Optional, Tuple
 
 import torch
 from torch import nn
-import torch.nn.functional as F
 from torch.nn.utils.parametrizations import spectral_norm
 
-from learning.mira.lie_kinematics import tan_norm_to_quat
-from util.carry_geometry import CarryGeometry
-import util.torch_util as torch_util
 
-
-MONOTONE_SCHEMA_VERSION = 34
-METRIC_NAMES = (
-    "root_pos", "root_rot", "body_pos", "body_rot",
-    "dof_vel", "root_vel", "root_ang_vel",
-)
-FEATURE_DIM = 64
-FEATURE_SLICES = {
-    "root_pos": slice(0, 1),
-    "root_rot": slice(1, 2),
-    "body_pos": slice(2, 16),
-    "body_rot": slice(16, 30),
-    "dof_vel": slice(30, 58),
-    "root_vel": slice(58, 61),
-    "root_ang_vel": slice(61, 64),
-}
-EXPECTED_GROUPS = (
-    ("root_pos", tuple(range(0, 3))),
-    ("root_rot", tuple(range(3, 9))),
-    ("body_pos", tuple(range(93, 138))),
-    ("body_rot", tuple(range(9, 93))),
-    ("root_vel", tuple(range(138, 141))),
-    ("root_ang_vel", tuple(range(141, 144))),
-    ("dof_vel", tuple(range(144, 172))),
-)
-CARRY_FEATURE_SLICES = dict(
-    FEATURE_SLICES,
-    box_pos=slice(64, 65),
-    box_rot=slice(65, 66),
-    left_grip=slice(66, 67),
-    right_grip=slice(67, 68),
-)
-CARRY_GROUPS = EXPECTED_GROUPS + (
-    ("box_pos", (172, 173, 174)),
-    ("box_rot", (175, 176, 177, 178)),
-)
-CARRY_VELOCITY_FEATURE_SLICES = dict(CARRY_FEATURE_SLICES, box_vel=slice(68, 69))
-CARRY_VELOCITY_GROUPS = CARRY_GROUPS + (("box_vel", (179, 180, 181)),)
-
-
-def physical_feature_slices(env) -> dict[str, slice]:
-    if not getattr(env, "tracks_box", False):
-        return FEATURE_SLICES
-    if getattr(env, "tracks_box_velocity", False):
-        return CARRY_VELOCITY_FEATURE_SLICES
-    return CARRY_FEATURE_SLICES
-
-
-def aggregate_error_metrics(features: torch.Tensor) -> torch.Tensor:
-    """Reconstruct the seven standard tracking metrics from 64-D geodesic features."""
-    if features.shape[-1] != FEATURE_DIM:
-        raise ValueError(f"Physical error aggregation expects {FEATURE_DIM} features")
-    return torch.stack((
-        features[..., 0],
-        features[..., 1],
-        features[..., 2:16].sum(-1) / 15,
-        (features[..., 1] + features[..., 16:30].sum(-1)) / 15,
-        features[..., 30:58].mean(-1),
-        features[..., 58:61].mean(-1),
-        features[..., 61:64].mean(-1),
-    ), -1)
-
-
-_physical_rotation_quat = tan_norm_to_quat
+MONOTONE_SCHEMA_VERSION = 35
 
 
 def raw_canonical_to_physical_errors(
@@ -143,7 +75,7 @@ def product_manifold_si_blocks(
 
     Each mechanical subsystem ``b`` contributes equally to the unweighted product Riemannian metric,
     and within each subsystem channels sharing an SI physical unit (``m``, ``rad``, ``m/s``, ``rad/s``)
-    share one O(1/t)-damped cumulative harmonic scale.
+    share one bi-invariant Lie-group ``(R_+, *)`` Fréchet geometric centroid scale.
     """
     j = int(num_nonroot_joints)
     d = int(dof_size)
@@ -151,26 +83,22 @@ def product_manifold_si_blocks(
     if err_dim < base_dim:
         raise ValueError(f"err_dim={err_dim} < base humanoid physical error dim {base_dim}")
 
-    # Subsystem 1: Floating Base T SE(3) — 4 distinct SI units (RP[m], RR[rad], RV[m/s], AV[rad/s])
-    rp_idx = (0,)
-    rr_idx = (1 + j,)
-    rv_idx = (2 + 2 * j,)
-    av_idx = (3 + 2 * j,)
-    base_block = (
-        "base_se3",
-        (("m", rp_idx), ("rad", rr_idx), ("m/s", rv_idx), ("rad/s", av_idx)),
-    )
-
-    # Subsystem 2: Articulated Body T Q — 3 distinct SI units (BP[m], BR[rad], DV[rad/s])
-    bp_idx = tuple(range(1, 1 + j))
-    br_idx = tuple(range(2 + j, 2 + 2 * j))
-    dv_idx = tuple(range(4 + 2 * j, base_dim))
-    body_block = (
-        "body_q",
-        (("m", bp_idx), ("rad", br_idx), ("rad/s", dv_idx)),
-    )
-
-    blocks = [base_block, body_block]
+    blocks = [
+        # Subsystem 1: Floating Base T SE(3) — 4 SI units (RP[m], RR[rad], RV[m/s], AV[rad/s])
+        (
+            "base_se3",
+            (("m", (0,)), ("rad", (1 + j,)), ("m/s", (2 + 2 * j,)), ("rad/s", (3 + 2 * j,))),
+        ),
+        # Subsystem 2: Articulated Body T Q — 3 SI units (BP[m], BR[rad], DV[rad/s])
+        (
+            "body_q",
+            (
+                ("m", tuple(range(1, 1 + j))),
+                ("rad", tuple(range(2 + j, 2 + 2 * j))),
+                ("rad/s", tuple(range(4 + 2 * j, base_dim))),
+            ),
+        ),
+    ]
     rem = int(err_dim) - base_dim
     if rem == 4:
         # Subsystem 3: Dynamic Rigid Scene Object T SE(3)_obj (OP[m], OR[rad], OV[m/s], OW[rad/s])
@@ -188,13 +116,14 @@ def product_manifold_si_blocks(
     return tuple(blocks)
 
 
-class HarmonicTrackingScale(nn.Module):
-    """Product-manifold SI-homogeneous cumulative harmonic tracking objective (zero single-point disc, zero weights).
+class GeometricManifoldMetric(nn.Module):
+    """Parameter-free Control-as-Inference tracking optimality on ``M = SE(3)_base x Q_body (x SE(3)_obj)``.
 
-    Decomposes ``e in R_+^D`` on ``T SE(3)_base x T Q_body (x T SE(3)_obj)`` and normalizes each
-    SI-unit channel set by its O(1/t)-damped cumulative harmonic mean ``mu_{b,u}^{(t)}`` with
-    product-manifold scale ``s_i^{(t)} = mu_{b,u}^{(t)} * sqrt(|B| * |b|)`` ->
-    ``E_track = sqrt(||e / s^{(t)}||_2^2 + eps^2) - eps`` -> bounded reward ``dt * softplus(-E) / ln(2)``.
+    Estimates each SI-unit scale via the bi-invariant Fréchet geometric centroid on ``(R_+, *)``:
+      ``sigma_{b,u}^{(t)} = exp((1/t) * sum_{k=1}^t log mu_{b,u}^{(k)})``
+    with product Riemannian scale ``s_i^{(t)} = sigma_{b,u}^{(t)} * sqrt(|B| * |b|)``, smooth
+    distance ``d_M = sqrt(||e / s^{(t)}||_2^2 + eps^2) - eps``, and exponential optimality
+    probability ``r_t = dt * exp(-d_M) in (0, dt]`` (non-vanishing precision gradient at ``d_M = 0``).
     """
 
     def __init__(
@@ -209,7 +138,6 @@ class HarmonicTrackingScale(nn.Module):
         super().__init__()
         self.in_dim = int(in_dim)
         self.err_dim = int(err_dim)
-        self.feature_dim = self.err_dim
         self.num_nonroot_joints = int(num_nonroot_joints)
         self.dof_size = int(dof_size)
         self.norm_eps = float(norm_eps)
@@ -238,13 +166,13 @@ class HarmonicTrackingScale(nn.Module):
                 )
 
         self.register_buffer("residual_scale", scale_t)
-        self.register_buffer("harm_count", torch.zeros((), dtype=torch.long))
-        self.register_buffer("harm_inv_mean", torch.ones(self.num_si_units, dtype=torch.float32))
+        self.register_buffer("scale_count", torch.zeros((), dtype=torch.long))
+        self.register_buffer("log_mean", torch.zeros(self.num_si_units, dtype=torch.float32))
         self.register_buffer("initialized", torch.tensor(residual_scale is not None, dtype=torch.bool))
 
     @torch.no_grad()
     def update_scale_from_residuals(self, raw_residual: torch.Tensor) -> None:
-        """Exact product-manifold SI-unit O(1/t)-damped cumulative harmonic precision."""
+        """Exact sample-weighted Lie-group ``(R_+, *)`` Fréchet geometric centroid per SI unit."""
         if raw_residual.shape[0] == 0:
             return
         if raw_residual.shape[-1] != self.in_dim:
@@ -258,23 +186,23 @@ class HarmonicTrackingScale(nn.Module):
             eps=self.norm_eps,
         )
         n_new = int(e.shape[0])
-        n_old = int(self.harm_count.item())
+        n_old = int(self.scale_count.item())
         n_tot = n_old + n_new
-        new_inv = torch.empty(self.num_si_units, device=self.harm_inv_mean.device, dtype=torch.float32)
+        new_log = torch.empty(self.num_si_units, device=self.log_mean.device, dtype=torch.float32)
         for u_idx, (_, idxs) in enumerate(self._unit_specs):
-            new_inv[u_idx] = 1.0 / e[:, idxs].mean().clamp_min(1e-4)
+            new_log[u_idx] = torch.log(e[:, idxs].mean().clamp_min(1e-4))
         if n_old == 0:
-            self.harm_inv_mean.copy_(new_inv)
+            self.log_mean.copy_(new_log)
         else:
-            self.harm_inv_mean.mul_(float(n_old) / float(n_tot)).add_(
-                new_inv, alpha=float(n_new) / float(n_tot)
+            self.log_mean.mul_(float(n_old) / float(n_tot)).add_(
+                new_log, alpha=float(n_new) / float(n_tot)
             )
-        self.harm_count.fill_(n_tot)
+        self.scale_count.fill_(n_tot)
 
-        mu_u = 1.0 / self.harm_inv_mean.clamp_min(1e-6)
+        sigma_u = torch.exp(self.log_mean).clamp_min(1e-4)
         sc = torch.ones(self.err_dim, device=self.residual_scale.device, dtype=torch.float32)
         for u_idx, (factor, idxs) in enumerate(self._unit_specs):
-            sc[list(idxs)] = mu_u[u_idx] * factor
+            sc[list(idxs)] = sigma_u[u_idx] * factor
         self.residual_scale.copy_(sc)
         self.initialized.fill_(True)
 
@@ -292,18 +220,14 @@ class HarmonicTrackingScale(nn.Module):
         return e / self.residual_scale.to(device=e.device, dtype=e.dtype)
 
     def forward_energy(self, raw_residual: torch.Tensor) -> torch.Tensor:
-        """Smooth dimensionless tracking norm ``E(z) = sqrt(||z||_2^2 + eps^2) - eps`` of shape ``(..., 1)``."""
+        """Smooth dimensionless manifold distance ``d_M = sqrt(||z||_2^2 + eps^2) - eps`` of shape ``(..., 1)``."""
         z = self.raw_to_normalized(raw_residual)
         eps = self.norm_eps
-        val = torch.sqrt(z.square().sum(dim=-1, keepdim=True) + eps * eps) - eps
-        return val
+        return torch.sqrt(z.square().sum(dim=-1, keepdim=True) + eps * eps) - eps
 
     def energy_to_reward(self, e_val: torch.Tensor, dt: float) -> torch.Tensor:
-        """Bounded tracking reward ``dt * softplus(-E) / ln(2) in (0, dt]``."""
-        return float(dt) * F.softplus(-e_val) / math.log(2.0)
-
-    def energy_grad_scale(self, e_val: torch.Tensor, dt: float) -> torch.Tensor:
-        return float(dt) * torch.sigmoid(-e_val) / math.log(2.0)
+        """Control-as-Inference tracking optimality reward ``dt * exp(-d_M) in (0, dt]``."""
+        return float(dt) * torch.exp(-e_val.clamp_min(0.0))
 
     def forward_reward(self, raw_residual: torch.Tensor, dt: float) -> torch.Tensor:
         return self.energy_to_reward(self.forward_energy(raw_residual).squeeze(-1), dt)
@@ -316,7 +240,7 @@ class HarmonicTrackingScale(nn.Module):
     ):
         saved = state_dict.get(prefix + "residual_scale")
         if saved is not None and (not torch.isfinite(saved).all() or (saved <= 0).any()):
-            error_msgs.append(f"Invalid HarmonicTrackingScale buffer: {prefix}residual_scale")
+            error_msgs.append(f"Invalid GeometricManifoldMetric buffer: {prefix}residual_scale")
         super()._load_from_state_dict(
             state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
         )
@@ -325,13 +249,11 @@ class HarmonicTrackingScale(nn.Module):
 class DynamicsRealismDiscriminator(nn.Module):
     """True Distribution-to-Distribution Dynamics Realism Discriminator (P_PhysX vs P_WM).
 
-    Spectral-Normalized Hypersphere Classifier (Ruff et al., HSC) mapping SE(3)-invariant
-    transition features to nonnegative squared embedding energy ``E_w(xi) = ||h_w(xi)||_2^2 >= 0``
-    and exact posterior realism probability ``tau_w(xi) = exp(-E_w(xi)) in (0, 1]`` trained with
-    exact proper Binary Cross-Entropy (zero single-point delta_0, zero lambda_GP, zero margin m):
-      L_HSC = E_{x^+ ~ P_PhysX}[E_w(x^+)] + E_{x^- ~ P_WM}[-log(1 - exp(-E_w(x^-)))]
-    Self-calibrates to Bayes equilibrium ``E* = ln 2`` when ``P_WM = P_PhysX`` while rejecting both
-    12-step WM compounding drift and unseen OOD action hallucinations.
+    Spectral-Normalized Hypersphere Classifier mapping SE(3)-invariant transition features
+    to nonnegative squared embedding energy ``E_psi(xi) = ||h_psi(xi)||_2^2 >= 0`` and exact
+    posterior realism probability ``p_psi(O^{phys}=1 | xi) = exp(-E_psi(xi)) in (0, 1]`` under
+    exact proper Binary Cross-Entropy (zero single-point delta_0, zero lambda_GP, zero margin):
+      ``L_HSC = E_{P_PhysX}[E_psi] + E_{P_WM}[-log(1 - exp(-E_psi))]``
     """
 
     def __init__(
@@ -376,11 +298,8 @@ class DynamicsRealismDiscriminator(nn.Module):
             return
         tot = old_n + n
         delta = b_mean - self.feat_mean
-        new_mean = self.feat_mean + delta * (n / tot)
-        m_a = self.feat_var * old_n
-        m_b = b_var * n
-        new_var = (m_a + m_b + delta.square() * (old_n * n / tot)) / tot
-        self.feat_mean.copy_(new_mean)
+        self.feat_mean.add_(delta * (n / tot))
+        new_var = (self.feat_var * old_n + b_var * n + delta.square() * (old_n * n / tot)) / tot
         self.feat_var.copy_(new_var.clamp_min(1e-6))
         self.feat_count.fill_(tot)
 
@@ -390,21 +309,20 @@ class DynamicsRealismDiscriminator(nn.Module):
         return ((feat.float() - mean) / std).clamp(-10.0, 10.0)
 
     def forward_energy(self, feat: torch.Tensor) -> torch.Tensor:
-        """Nonnegative HSC hypersphere energy ``E_w(xi) = ||h_w(norm(xi))||_2^2 >= 0``."""
-        x = self.normalize_feature(feat)
-        h = self.net(x)
-        return h.square().sum(dim=-1)
+        """Nonnegative HSC hypersphere energy ``E_psi(xi) = ||h_psi(norm(xi))||_2^2 >= 0``."""
+        return self.net(self.normalize_feature(feat)).square().sum(dim=-1)
 
     def forward(self, feat: torch.Tensor) -> torch.Tensor:
         return self.forward_energy(feat)
 
     @torch.no_grad()
-    def compute_trust_scores(self, imag_feat: torch.Tensor) -> torch.Tensor:
-        """Detached posterior realism probability ``tau(xi) = exp(-E_w(xi)) in (0, 1]``."""
+    def compute_trajectory_weights(self, step_energies: torch.Tensor) -> torch.Tensor:
+        """Self-normalized joint Markov trajectory realism posterior ``B * softmax_b(-mean_t E_t)``."""
+        B = step_energies.shape[-1]
         if not bool(self.initialized.item()):
-            return torch.ones(imag_feat.shape[:-1], device=imag_feat.device, dtype=torch.float32)
-        e = self.forward_energy(imag_feat)
-        return torch.exp(-e.clamp_max(20.0))
+            return torch.ones(B, device=step_energies.device, dtype=torch.float32)
+        mean_energy = step_energies.float().mean(dim=0).clamp_max(20.0)
+        return float(B) * torch.softmax(-mean_energy, dim=0)
 
     def compute_hsc_loss(
         self,
@@ -414,9 +332,7 @@ class DynamicsRealismDiscriminator(nn.Module):
         """Exact proper HSC Binary Cross-Entropy separating P_PhysX (low E) from P_WM (high E)."""
         er = self.forward_energy(real_feat.detach())
         ef = self.forward_energy(imag_feat.detach())
-        loss_real = er.mean()
-        loss_imag = (-torch.log(-torch.expm1(-ef.clamp_min(1e-4)))).mean()
-        loss = loss_real + loss_imag
+        loss = er.mean() + (-torch.log(-torch.expm1(-ef.clamp_min(1e-4)))).mean()
 
         with torch.no_grad():
             tau_real = torch.exp(-er.clamp_max(20.0))
@@ -438,107 +354,6 @@ class DynamicsRealismDiscriminator(nn.Module):
         saved = state_dict.get(prefix + "feat_var")
         if saved is not None and (not torch.isfinite(saved).all() or (saved < 0).any()):
             error_msgs.append(f"Invalid DynamicsRealismDiscriminator buffer: {prefix}feat_var")
-        super()._load_from_state_dict(
-            state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
-        )
-
-
-class ADDPairErrorMetrics(nn.Module):
-    """Recover non-negative physical error channels from paired ADD observations."""
-
-    def __init__(self, env):
-        super().__init__()
-        self.tracks_box = getattr(env, "tracks_box", False)
-        self.feature_slices = physical_feature_slices(env)
-        self.tracks_box_velocity = "box_vel" in self.feature_slices
-        self.grip_release_aware = self.tracks_box and getattr(env, "grip_release_aware", False)
-        if self.tracks_box_velocity:
-            expected_groups = CARRY_VELOCITY_GROUPS
-        else:
-            expected_groups = CARRY_GROUPS if self.tracks_box else EXPECTED_GROUPS
-        if self.grip_release_aware:
-            first = expected_groups[-1][1][-1] + 1
-            expected_groups += (("active_grips", (first, first + 1)),)
-        self.obs_dim = sum(len(indices) for _, indices in expected_groups)
-        self.feature_dim = max(part.stop for part in self.feature_slices.values())
-        self.metric_names = tuple(self.feature_slices)
-        groups = tuple((name, tuple(indices)) for name, indices in env.get_disc_error_groups())
-        if (
-            tuple(env.get_disc_obs_space().shape) != (self.obs_dim,)
-            or groups != expected_groups
-            or not getattr(env, "_global_obs", False)
-            or env.get_num_disc_obs_steps() != 1
-        ):
-            raise ValueError(
-                f"MIRA requires global, one-frame, {self.obs_dim}D paired ADD observations"
-            )
-        char = env._kin_char_model
-        if char.get_num_joints() != 15 or char.get_dof_size() != 28:
-            raise ValueError("MIRA requires the 15-body/28-DOF humanoid")
-        parents = tuple(int(char.get_parent_id(j)) for j in range(1, 15))
-        if any(parent < 0 or parent >= j for j, parent in enumerate(parents, 1)):
-            raise ValueError("Character rotations require a topologically ordered parent tree")
-        self._parents = parents
-        self.register_buffer("parent_ids", torch.tensor(parents, dtype=torch.long))
-        self.register_buffer("local_rotations", char._local_rotation.detach().clone())
-        if self.tracks_box:
-            self._carry_geometry = CarryGeometry(env._box_size)
-            names = char.get_body_names()
-            self._hand_indices = [names.index(name) for name in ("left_hand", "right_hand")]
-
-    def _body_rotations(self, obs: torch.Tensor) -> torch.Tensor:
-        root = _physical_rotation_quat(obs[..., 3:9])
-        joints = _physical_rotation_quat(obs[..., 9:93].reshape(-1, 14, 6))
-        rotations = [root]
-        for joint, parent in enumerate(self._parents, 1):
-            local = self.local_rotations[joint].expand_as(joints[:, joint - 1])
-            child = torch_util.quat_mul(local, joints[:, joint - 1])
-            rotations.append(torch_util.quat_mul(rotations[parent], child))
-        return torch.stack(rotations, dim=-2)
-
-    def forward(self, policy: torch.Tensor, reference: torch.Tensor) -> torch.Tensor:
-        if policy.ndim != 2 or policy.shape[-1] != self.obs_dim or reference.shape != policy.shape:
-            raise ValueError(
-                f"Expected matching [N,{self.obs_dim}] policy and reference observations"
-            )
-        if policy.shape[0] == 0:
-            return policy.new_zeros((0, self.feature_dim))
-        delta = reference - policy
-        rotations = self._body_rotations(torch.cat((policy, reference), 0))
-        policy_rot, reference_rot = rotations.split(policy.shape[0], 0)
-        angles = torch_util.quat_diff_angle(policy_rot, reference_rot).abs()
-        human = torch.cat((
-            delta[:, :3].norm(dim=-1, keepdim=True),
-            angles[:, :1],
-            delta[:, 93:138].reshape(-1, 15, 3)[:, 1:].norm(dim=-1),
-            angles[:, 1:],
-            delta[:, 144:172].abs(),
-            delta[:, 138:141].abs(),
-            delta[:, 141:144].abs(),
-        ), -1)
-        if not self.tracks_box:
-            return human
-        policy_hands = policy[:, 93:138].reshape(-1, 15, 3)[:, self._hand_indices] + policy[:, None, :3]
-        reference_hands = (
-            reference[:, 93:138].reshape(-1, 15, 3)[:, self._hand_indices] + reference[:, None, :3]
-        )
-        carry = self._carry_geometry(
-            policy[:, 172:179], reference[:, 172:179], policy_hands, reference_hands
-        )
-        if self.grip_release_aware:
-            carry = torch.cat((carry[:, :2], carry[:, 2:].masked_fill(reference[:, -2:] == 0, 0)), -1)
-        if self.tracks_box_velocity:
-            box_velocity_error = delta[:, 179:182].norm(dim=-1, keepdim=True)
-            return torch.cat((human, carry, box_velocity_error), -1)
-        return torch.cat((human, carry), -1)
-
-    def _load_from_state_dict(
-        self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
-    ):
-        for name in ("parent_ids", "local_rotations"):
-            saved = state_dict.get(prefix + name)
-            if saved is not None and not torch.equal(saved.cpu(), getattr(self, name).cpu()):
-                error_msgs.append("Monotone physical-error character schema differs: " + prefix + name)
         super()._load_from_state_dict(
             state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
         )

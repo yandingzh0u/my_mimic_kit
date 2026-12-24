@@ -32,7 +32,7 @@ disc_updates_per_iter: 8
 disc_warmup_steps: 120
 disc_batch_size: 1024
 
-# Differentiable BPTT actor-critic (single scalar Critic + exact negative fake BCE reward in bits)
+# Differentiable BPTT actor-critic on squashed action manifold tanh(u) (zero bound/rate penalties)
 policy_lr: 2e-4
 critic_lr: 2e-4
 lr_min_ratio: 0.15
@@ -46,8 +46,6 @@ survival_masking: true
 termination_softness: 0.05
 grad_clip_norm: 1.0
 grad_clip_value: 0.1
-action_bound_weight: 1.0
-action_rate_weight: 0.01
 collect_action_noise: 0.02
 critic_epochs: 5
 critic_minibatches: 4

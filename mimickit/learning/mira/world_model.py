@@ -121,8 +121,7 @@ class CircularTrajectoryBuffer:
         self.prev_actions = torch.zeros((num_envs, capacity, action_dim), device=device, dtype=torch.float32)
         self.dones = torch.ones((num_envs, capacity), device=device, dtype=torch.bool)
         self.motion_ids = torch.zeros((num_envs, capacity), device=device, dtype=torch.long)
-        self.motion_times = torch.zeros((num_envs, capacity), device=device, dtype=torch.float32)
-        self.motion_offsets = torch.zeros_like(self.motion_times)
+        self.motion_offsets = torch.zeros((num_envs, capacity), device=device, dtype=torch.float32)
         self.episode_steps = torch.zeros((num_envs, capacity), device=device, dtype=torch.int32)
 
     @torch.no_grad()
@@ -133,7 +132,6 @@ class CircularTrajectoryBuffer:
         prev_action: torch.Tensor,
         done: torch.Tensor,
         motion_id: torch.Tensor,
-        motion_time: torch.Tensor,
         motion_offset: torch.Tensor,
         episode_step: torch.Tensor,
     ) -> None:
@@ -143,7 +141,6 @@ class CircularTrajectoryBuffer:
         self.prev_actions[:, idx].copy_(prev_action)
         self.dones[:, idx].copy_(done.bool())
         self.motion_ids[:, idx].copy_(motion_id)
-        self.motion_times[:, idx].copy_(motion_time)
         self.motion_offsets[:, idx].copy_(motion_offset)
         self.episode_steps[:, idx].copy_(episode_step)
         self.ptr = (idx + 1) % self.capacity
@@ -180,9 +177,9 @@ class CircularTrajectoryBuffer:
 
     @torch.no_grad()
     def sample_sequences(
-        self, seq_len: int, batch_size: int, return_times: bool = False
-    ):
-        """Sample done-free ``(states, actions[, motion_times])`` windows of shape ``(B, seq_len, ...)``."""
+        self, seq_len: int, batch_size: int
+    ) -> Optional[Tuple[torch.Tensor, torch.Tensor]]:
+        """Sample done-free ``(states, actions)`` windows of shape ``(B, seq_len, ...)``."""
         valid = self._valid_sequence_mask(seq_len)
         valid_indices = valid.reshape(-1).nonzero(as_tuple=False).squeeze(-1)
         if valid_indices.numel() == 0:
@@ -194,12 +191,6 @@ class CircularTrajectoryBuffer:
         offsets = torch.arange(seq_len, device=self.device).unsqueeze(0)
         time_idx = (start_t.unsqueeze(1) + offsets) % self.capacity
         env_grid = env_idx.unsqueeze(1).expand(-1, seq_len)
-        if return_times:
-            return (
-                self.states[env_grid, time_idx],
-                self.actions[env_grid, time_idx],
-                self.motion_times[env_grid, time_idx],
-            )
         return self.states[env_grid, time_idx], self.actions[env_grid, time_idx]
 
     @torch.no_grad()
@@ -368,31 +359,6 @@ def compute_gaussian_tracking_reward(
     root_vel_sq = torch.sum((root_vel - ref_root_vel).square(), dim=-1)
     root_avel_sq = torch.sum((root_avel - ref_root_avel).square(), dim=-1)
     dof_vel_sq = (dof_vel - ref_dof_vel).square().mean(dim=-1)
-
-    r = (
-        0.5 * torch.exp(-root_pos_sq / (0.3 ** 2))
-        + 0.5 * torch.exp(-root_rot_sq / (0.4 ** 2))
-        + 1.0 * torch.exp(-body_pos_sq / (0.3 ** 2))
-        + 1.0 * torch.exp(-body_rot_sq / (0.4 ** 2))
-        + 0.5 * torch.exp(-root_vel_sq / (1.0 ** 2))
-        + 0.5 * torch.exp(-root_avel_sq / (3.14 ** 2))
-        + 1.0 * torch.exp(-dof_vel_sq / (3.14 ** 2))
-    )
-    return float(dt) * r
-
-
-def compute_gaussian_tracking_reward_from_metrics(
-    metrics: torch.Tensor,
-    dt: float,
-) -> torch.Tensor:
-    """Exact SuperMimic Gaussian tracking reward evaluated from 64-D error metrics."""
-    root_pos_sq = metrics[..., 0].square()
-    root_rot_sq = metrics[..., 1].square()
-    body_pos_sq = metrics[..., 2:16].square().sum(dim=-1) / 15.0
-    body_rot_sq = (root_rot_sq + metrics[..., 16:30].square().sum(dim=-1)) / 15.0
-    dof_vel_sq = metrics[..., 30:58].square().mean(dim=-1)
-    root_vel_sq = metrics[..., 58:61].square().sum(dim=-1)
-    root_avel_sq = metrics[..., 61:64].square().sum(dim=-1)
 
     r = (
         0.5 * torch.exp(-root_pos_sq / (0.3 ** 2))
