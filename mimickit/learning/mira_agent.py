@@ -4,7 +4,8 @@ Single-point (``Real = 0``) adversarial tracking framework that eliminates all 1
 reward weights, GP/logit regularization coefficients, and action-penalty tuning:
   - ``GeometricManifoldMetric`` normalizes each SI physical unit inside ``base_se3 x body_q (x obj_se3)``
     for exact subsystem parity (50/50 base/body, 1/3 each with movable object);
-  - ``PositiveOrthantADDDiscriminator`` trains ``D(z) = b - |w2| . log(1 + |W1| z)`` with
+  - ``PositiveOrthantADDDiscriminator`` trains a 3-layer monotone concave network
+    ``h_{l+1} = log(1 + |W_l| h_l)``, ``D(z) = b - |w_out| . h_L`` with
     ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(z), 0)) + 0.5 * (mean((grad D(0))^2) + mean((grad D(z))^2))``
     under ``SGD(momentum=0.9)`` and uses ``r_t = dt * softplus(D(z)) / softplus(D(0)) in (0, dt]``.
 """
@@ -900,7 +901,7 @@ class MIRAAgent(base_agent.BaseAgent):
         state["mira_wm"] = {
             "monotone_schema_version": MONOTONE_SCHEMA_VERSION,
             "canonical_residual_dim": self._model._track_scale.in_dim,
-            "disc_hidden_dim": self._model._disc.hidden_dim,
+            "disc_hidden_dims": list(self._model._disc.hidden_dims),
             "wm_warmed_up": self._wm_warmed_up,
             "return_sampler": self._return_sampler.state_dict(),
         }

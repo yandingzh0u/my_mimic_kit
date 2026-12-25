@@ -39,7 +39,7 @@ from learning.mira_agent import MIRAAgent
 from learning.mira_model import (
     DEFAULT_ACTOR_HIDDEN,
     DEFAULT_CRITIC_HIDDEN,
-    DEFAULT_DISC_HIDDEN_DIM,
+    DEFAULT_DISC_HIDDEN,
     DEFAULT_DYNAMICS_HIDDEN,
     MIRAModel,
     MONOTONE_SCHEMA_VERSION,
@@ -87,7 +87,7 @@ def small_config():
     cfg["model"]["actor_hidden_dims"] = [64, 64, 32]
     cfg["model"]["critic_hidden_dims"] = [64, 32]
     cfg["model"]["dynamics_hidden_dims"] = [64, 64, 64]
-    cfg["model"]["disc_hidden_dim"] = 64
+    cfg["model"]["disc_hidden_dims"] = [64, 32, 16]
     cfg["traj_buffer_size"] = 32
     cfg["wm_horizon"] = 4
     cfg["wm_batch_size"] = 16
@@ -151,9 +151,9 @@ def test_welded_architecture_defaults_and_raynorm_invariants():
     assert tuple(cfg["model"]["actor_hidden_dims"]) == DEFAULT_ACTOR_HIDDEN == (2048, 1024, 512, 256)
     assert tuple(cfg["model"]["critic_hidden_dims"]) == DEFAULT_CRITIC_HIDDEN == (512, 512, 256)
     assert tuple(cfg["model"]["dynamics_hidden_dims"]) == DEFAULT_DYNAMICS_HIDDEN == (2048, 2048, 2048)
-    assert int(cfg["model"].get("disc_hidden_dim", DEFAULT_DISC_HIDDEN_DIM)) == DEFAULT_DISC_HIDDEN_DIM == 1024
+    assert tuple(cfg["model"].get("disc_hidden_dims", DEFAULT_DISC_HIDDEN)) == DEFAULT_DISC_HIDDEN == (1024, 512, 256)
     assert "disc_activation" not in cfg["model"]
-    assert "disc_hidden_dims" not in cfg["model"]
+    assert "disc_hidden_dim" not in cfg["model"]
     assert "disc_gp_weight" not in cfg["model"]
     assert "disc_logit_reg" not in cfg["model"]
     assert "disc_weight_decay" not in cfg
@@ -173,12 +173,16 @@ def test_welded_architecture_defaults_and_raynorm_invariants():
     disc = model._disc
     assert isinstance(ts, GeometricManifoldMetric)
     assert isinstance(disc, PositiveOrthantADDDiscriminator)
-    assert MONOTONE_SCHEMA_VERSION == 39
+    assert MONOTONE_SCHEMA_VERSION == 40
     assert ts.in_dim == 124
     assert ts.err_dim == 60
     assert ts.num_blocks == 2
     assert disc.err_dim == 60
-    assert disc.hidden_dim == 1024
+    assert disc.hidden_dims == (1024, 512, 256)
+    assert len(disc.weights) == 3
+    # Mean-preserving 1/fan_in init keeps 3-layer nonnegative activations O(1) instead of blowing up
+    init_logit = disc.forward_logit(torch.full((4, 60), 0.1))
+    assert torch.isfinite(init_logit).all() and -5.0 < init_logit.mean().item() < 0.0
     for forbidden in ("gp_weight", "logit_reg", "d0_ema", "spread_ema", "rms_mult"):
         assert not hasattr(disc, forbidden)
 
@@ -287,7 +291,7 @@ def test_welded_architecture_defaults_and_raynorm_invariants():
 
 def test_positive_orthant_add_disc_separates_zero_and_caps_reward():
     torch.manual_seed(13)
-    disc = PositiveOrthantADDDiscriminator(err_dim=60, hidden_dim=128)
+    disc = PositiveOrthantADDDiscriminator(err_dim=60, hidden_dims=(128, 64, 32))
     opt = torch.optim.SGD(disc.parameters(), lr=2e-2, momentum=0.9)
 
     for _ in range(80):
@@ -304,7 +308,7 @@ def test_positive_orthant_add_disc_separates_zero_and_caps_reward():
     )
     assert stats["disc_d0"].item() > stats["disc_dn"].item() + 0.5
     assert stats["disc_cos_rad"].item() > 0.7
-    # Theorem: monotone concave D(z) = b - |w2|.log(1+|W1|z) has strictly 0% wrong-sign gradients
+    # Theorem: deep monotone concave h_{l+1}=log(1+|W_l|h_l), D=b-|w_out|.h_L has 0% wrong-sign gradients
     assert stats["disc_nm"].item() == pytest.approx(0.0, abs=1e-7)
 
     dt = 1.0 / 30.0
@@ -625,7 +629,7 @@ def test_checkpoint_roundtrip_and_strict_guards(tmp_path):
     scales = torch.exp(torch.randn(ddim) * 0.5)
     agent._model._track_scale.residual_scale.copy_(scales)
     agent._model._track_scale.initialized.fill_(True)
-    agent._model._disc.w2.data.fill_(0.05)
+    agent._model._disc.w_out.data.fill_(0.05)
     agent._model._disc.b.data.fill_(0.8)
     agent._model._disc.initialized.fill_(True)
 
@@ -646,8 +650,8 @@ def test_checkpoint_roundtrip_and_strict_guards(tmp_path):
         rtol=0, atol=0,
     )
     torch.testing.assert_close(
-        restored._model._disc.w2,
-        agent._model._disc.w2,
+        restored._model._disc.w_out,
+        agent._model._disc.w_out,
         rtol=0, atol=0,
     )
     torch.testing.assert_close(

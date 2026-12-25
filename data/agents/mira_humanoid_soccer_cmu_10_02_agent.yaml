@@ -7,7 +7,7 @@ model:
   action_std: 0.05
   critic_hidden_dims: [512, 512, 256]
   dynamics_hidden_dims: [2048, 2048, 2048]
-  disc_hidden_dim: 1024
+  disc_hidden_dims: [1024, 512, 256]
 
 discount: 0.98
 td_lambda: 0.95
@@ -27,7 +27,7 @@ wm_batch_size: 1024
 wm_batches_per_cycle: 14
 wm_warmup_batches: 80
 
-# Zero-patch monotone concave ADD: D(z) = b - |w2|.log(1+|W1|z), r = dt * softplus(D(z))/softplus(D(0))
+# Zero-patch 3-layer monotone concave ADD: h_{l+1}=log(1+|W_l|h_l), D(z)=b-|w_out|.h_3, r=dt*softplus(D)/softplus(D0)
 disc_lr: 1e-2
 disc_updates_per_iter: 32
 disc_warmup_steps: 64

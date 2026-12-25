@@ -5,8 +5,8 @@ Critic to ``[512, 512, 256]`` LayerNorm+GELU with a single scalar value head,
 World Model to ``[2048, 2048, 2048]`` 68-D dynamics,
 Tracking scale to ``GeometricManifoldMetric`` (subsystem-balanced SI physical error normalization),
 and Single-Point Adversarial Discriminator to ``PositiveOrthantADDDiscriminator``
-(monotone concave ``D(z) = b - |w2| . log(1 + |W1| z)`` with BCE + mean-squared Both-GP and
-official ADD ``softplus(D(z)) / softplus(D(0))`` reward).
+(3-layer monotone concave ``[1024, 512, 256]`` with ``1/fan_in`` nonnegative init, BCE + mean-squared
+Both-GP, and official ADD ``softplus(D(z)) / softplus(D(0))`` reward).
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from learning.mira.world_model import DynamicsModel
 DEFAULT_ACTOR_HIDDEN = (2048, 1024, 512, 256)
 DEFAULT_CRITIC_HIDDEN = (512, 512, 256)
 DEFAULT_DYNAMICS_HIDDEN = (2048, 2048, 2048)
-DEFAULT_DISC_HIDDEN_DIM = 1024
+DEFAULT_DISC_HIDDEN = (1024, 512, 256)
 
 
 class MIRAModel(nn.Module):
@@ -54,7 +54,7 @@ class MIRAModel(nn.Module):
         actor_hidden = tuple(int(x) for x in config.get("actor_hidden_dims", DEFAULT_ACTOR_HIDDEN))
         critic_hidden = tuple(int(x) for x in config.get("critic_hidden_dims", DEFAULT_CRITIC_HIDDEN))
         dyn_hidden = tuple(int(x) for x in config.get("dynamics_hidden_dims", DEFAULT_DYNAMICS_HIDDEN))
-        disc_hidden = int(config.get("disc_hidden_dim", DEFAULT_DISC_HIDDEN_DIM))
+        disc_hidden = tuple(int(x) for x in config.get("disc_hidden_dims", DEFAULT_DISC_HIDDEN))
 
         # Actor: [2048, 1024, 512, 256] + LayerNorm + GELU -> GaussianDiag head
         self._actor_layers = build_ln_gelu_mlp(obs_dim, actor_hidden)
@@ -90,7 +90,7 @@ class MIRAModel(nn.Module):
         # Zero-patch monotone concave single-point ADD discriminator on nonnegative physical errors
         self._disc = PositiveOrthantADDDiscriminator(
             err_dim=self._track_scale.err_dim,
-            hidden_dim=disc_hidden,
+            hidden_dims=disc_hidden,
         )
 
     def eval_actor(self, norm_obs: torch.Tensor):
@@ -125,7 +125,7 @@ class MIRAModel(nn.Module):
 __all__ = [
     "DEFAULT_ACTOR_HIDDEN",
     "DEFAULT_CRITIC_HIDDEN",
-    "DEFAULT_DISC_HIDDEN_DIM",
+    "DEFAULT_DISC_HIDDEN",
     "DEFAULT_DYNAMICS_HIDDEN",
     "GeometricManifoldMetric",
     "MIRAModel",

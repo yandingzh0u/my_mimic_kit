@@ -1,0 +1,22 @@
+=== FULL 4096-ENV 400-ITER BACKFLIP: D1 3-LAYER CONCAVE ADD (1024->512->256->1, 717,057 params) ===
+  [Ref SuperMimic      400it] Comp=1.00 | PP=44.17mm DV=0.9457 | BP=40.77 RP=50.98 BR=7.57 RR=1.81
+  [Ref Z1_ZeroPatch    400it] Comp=1.00 | PP=39.46mm DV=0.8822 | BP=36.44 RP=45.35 BR=8.53 RR=1.50
+  [Ref C2_1L_ConcaveSP 400it] Comp=1.00 | PP=36.99mm DV=0.7818 | BP=33.44 RP=53.17 BR=8.09 RR=1.16
+  [Ref No-Disc         400it] Comp=1.00 | PP=35.27mm DV=0.7129 | BP=32.57 RP=40.46 BR=7.84 RR=1.24
+  [D1_3L_NoSkip] it=  0 (  16.9s): len=21.0 | PP=205.79mm (h10=266.5, n50=205.8) DV=2.8377 | BP=195.52 RP=153.9 BR=53.69 RR=25.40 da=0.023 | D0=+0.52 DnR=-1.05 DnI=-1.33 exp= 0.0% gn=1.151 cosR=+0.681 R2=0.845 bG= 7.0% nm= 0.0% H/E=0.43 | out=100%
+  [D1_3L_NoSkip] it= 19 ( 141.5s): len=27.0 | PP=104.46mm (h10=187.5, n50=104.5) DV=1.3176 | BP=97.74 RP=100.9 BR=21.00 RR=10.65 da=0.085 | D0=+1.05 DnR=-1.16 DnI=-1.61 exp= 0.0% gn=1.729 cosR=+0.791 R2=0.939 bG=24.8% nm= 0.0% H/E=0.15 | out=100%
+  [D1_3L_NoSkip] it= 39 ( 273.4s): len=29.2 | PP=149.32mm (h10=294.1, n50=149.3) DV=1.7882 | BP=138.19 RP=166.8 BR=27.90 RR=23.18 da=0.116 | D0=+1.14 DnR=-1.26 DnI=-1.45 exp= 0.0% gn=1.868 cosR=+0.817 R2=0.922 bG=41.7% nm= 0.0% H/E=0.13 | out=100%
+  [D1_3L_NoSkip] it= 59 ( 406.5s): len=59.3 | PP=159.95mm (h10=184.1, n50=155.1) DV=1.5638 | BP=143.94 RP=240.1 BR=27.71 RR=20.84 da=0.103 | D0=+1.04 DnR=-1.21 DnI=-1.08 exp= 0.0% gn=2.070 cosR=+0.815 R2=0.923 bG=44.8% nm= 0.0% H/E=0.13 | out=100%
+  [D1_3L_NoSkip] it= 79 ( 539.9s): len=60.0 | PP= 57.70mm (h10=121.2, n50= 45.0) DV=1.2237 | BP=51.12 RP= 98.8 BR=13.32 RR=5.11 da=0.111 | D0=+0.96 DnR=-1.08 DnI=-0.90 exp= 0.0% gn=2.046 cosR=+0.813 R2=0.921 bG=47.4% nm= 0.0% H/E=0.15 | out=100%
+  [D1_3L_NoSkip] it=119 ( 804.9s): len=60.0 | PP= 56.32mm (h10=114.2, n50= 44.7) DV=1.0018 | BP=47.46 RP=132.9 BR=12.15 RR=4.39 da=0.111 | D0=+0.89 DnR=-1.06 DnI=-0.88 exp= 0.0% gn=2.145 cosR=+0.810 R2=0.931 bG=46.7% nm= 0.0% H/E=0.15 | out=100%
+  [D1_3L_NoSkip] it=159 (1069.3s): len=60.0 | PP= 43.71mm (h10= 92.8, n50= 33.9) DV=0.8386 | BP=38.54 RP= 77.6 BR= 9.29 RR=2.38 da=0.113 | D0=+0.79 DnR=-0.93 DnI=-0.71 exp= 0.0% gn=2.195 cosR=+0.804 R2=0.941 bG=46.7% nm= 0.0% H/E=0.17 | out=100%
+  [D1_3L_NoSkip] it=199 (1332.6s): len=60.0 | PP= 36.83mm (h10= 83.3, n50= 27.5) DV=0.7605 | BP=33.48 RP= 50.3 BR= 8.18 RR=1.65 da=0.115 | D0=+0.76 DnR=-0.83 DnI=-0.63 exp= 0.0% gn=2.178 cosR=+0.790 R2=0.937 bG=46.3% nm= 0.0% H/E=0.19 | out=100%
+  [Saved checkpoint @ it=199] -> /home/y/.gemini/antigravity/brain/ac325401-93ca-4189-8206-7b221fed96cb/scratch/d1_3layer_concave_add_backflip_400_4096_seed0/model.pt
+  [D1_3L_NoSkip] it=239 (1596.5s): len=60.0 | PP= 36.71mm (h10= 88.1, n50= 26.4) DV=0.7205 | BP=33.09 RP= 54.3 BR= 8.02 RR=1.53 da=0.119 | D0=+0.75 DnR=-0.84 DnI=-0.60 exp= 0.0% gn=2.218 cosR=+0.789 R2=0.937 bG=45.8% nm= 0.0% H/E=0.19 | out=100%
+  [D1_3L_NoSkip] it=279 (1858.6s): len=60.0 | PP= 35.54mm (h10= 89.6, n50= 24.7) DV=0.7013 | BP=32.01 RP= 53.0 BR= 7.92 RR=1.19 da=0.122 | D0=+0.75 DnR=-0.87 DnI=-0.67 exp= 0.0% gn=2.185 cosR=+0.780 R2=0.942 bG=46.8% nm= 0.0% H/E=0.18 | out=100%
+  [Saved checkpoint @ it=299] -> /home/y/.gemini/antigravity/brain/ac325401-93ca-4189-8206-7b221fed96cb/scratch/d1_3layer_concave_add_backflip_400_4096_seed0/model.pt
+  [D1_3L_NoSkip] it=319 (2123.5s): len=60.0 | PP= 35.23mm (h10= 88.5, n50= 24.6) DV=0.7008 | BP=31.84 RP= 50.9 BR= 7.84 RR=1.21 da=0.122 | D0=+0.75 DnR=-0.85 DnI=-0.70 exp= 0.0% gn=2.175 cosR=+0.778 R2=0.946 bG=47.1% nm= 0.0% H/E=0.18 | out=100%
+  [D1_3L_NoSkip] it=359 (2388.1s): len=60.0 | PP= 35.33mm (h10= 87.6, n50= 24.9) DV=0.6986 | BP=32.09 RP= 48.6 BR= 7.79 RR=1.16 da=0.125 | D0=+0.77 DnR=-0.89 DnI=-0.68 exp= 0.0% gn=2.199 cosR=+0.779 R2=0.954 bG=45.8% nm= 0.0% H/E=0.16 | out=100%
+  [D1_3L_NoSkip] it=399 (2654.0s): len=60.0 | PP= 34.52mm (h10= 88.7, n50= 23.7) DV=0.7118 | BP=31.20 RP= 49.7 BR= 7.60 RR=0.99 da=0.127 | D0=+0.79 DnR=-0.97 DnI=-0.71 exp= 0.0% gn=2.230 cosR=+0.775 R2=0.947 bG=45.2% nm= 0.0% H/E=0.13 | out=100%
+  [Saved checkpoint @ it=399] -> /home/y/.gemini/antigravity/brain/ac325401-93ca-4189-8206-7b221fed96cb/scratch/d1_3layer_concave_add_backflip_400_4096_seed0/model.pt
+{"completion_rate": 1.0, "method": "MIRA", "motion": "backflip", "summary": "/home/y/.gemini/antigravity/brain/ac325401-93ca-4189-8206-7b221fed96cb/scratch/d1_3layer_concave_add_backflip_400_4096_seed0/eval_phase0/summary.json"}

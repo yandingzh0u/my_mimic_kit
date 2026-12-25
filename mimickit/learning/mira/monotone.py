@@ -4,9 +4,10 @@ Zero-patch single-point (``Real = 0``) adversarial tracking on nonnegative physi
   1. ``GeometricManifoldMetric`` converts canonical tracking residuals into nonnegative physical error
      magnitudes ``e >= 0`` (60-D humanoid, 64-D with dynamic box) and normalizes each SI unit inside
      ``base_se3 x body_q (x obj_se3)`` for exact subsystem parity, yielding ``z = e / s >= 0``.
-  2. ``PositiveOrthantADDDiscriminator`` defines a strictly monotone concave log-odds discriminator:
-       ``D(z) = b - |w2| . log(1 + |W1| z)``
-     guaranteeing ``D(z) <= D(0) = b`` (0% BPTT exploitation) and ``dD/dz_i <= 0`` everywhere
+  2. ``PositiveOrthantADDDiscriminator`` defines a deep strictly monotone concave discriminator:
+       ``h_0 = clamp(z, min=0)``, ``h_{l+1} = log(1 + |W_l| h_l)``, ``D(z) = b - |w_out| . h_L``
+     with nonnegative mean-preserving ``1 / fan_in`` initialization on hidden-to-hidden and output
+     layers, guaranteeing ``D(z) <= D(0) = b`` (0% BPTT exploitation) and ``dD/dz_i <= 0`` everywhere
      (0% wrong-sign BPTT gradients), trained with zero-patch single-point ADD BCE + mean-squared Both-GP:
        ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(z), 0)) + 0.5 * (mean((grad D(0))^2) + mean((grad D(z))^2))``
      and the official ADD reward ``-log(1 - sigmoid(D)) = softplus(D)`` anchored at ``D(0) = b``:
@@ -16,14 +17,14 @@ Zero-patch single-point (``Real = 0``) adversarial tracking on nonnegative physi
 from __future__ import annotations
 
 import math
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional, Sequence, Tuple
 
 import torch
 from torch import nn
 import torch.nn.functional as F
 
 
-MONOTONE_SCHEMA_VERSION = 39
+MONOTONE_SCHEMA_VERSION = 40
 
 
 def raw_canonical_to_physical_errors(
@@ -285,29 +286,38 @@ class ResidualReplayBuffer:
 
 
 class PositiveOrthantADDDiscriminator(nn.Module):
-    """Zero-patch monotone concave single-point ADD discriminator: ``D(z) = b - |w2| . log(1 + |W1| z)``.
+    """Zero-patch deep monotone concave single-point ADD discriminator.
 
+    Forward:
+      ``h_0 = clamp(z, min=0)``, ``h_{l+1} = log(1 + |W_l| h_l)``, ``D(z) = b - |w_out| . h_L``.
     Objective:
       ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(z), 0)) + 0.5 * (mean((grad D(0))^2) + mean((grad D(z))^2))``
     Reward (official ADD ``-log(1 - sigmoid(D)) = softplus(D)`` anchored at ``D(0) = b``):
       ``r_t = dt * softplus(D(z)) / softplus(D(0)) in (0, dt]``
     """
 
-    def __init__(self, err_dim: int = 60, hidden_dim: int = 1024):
+    def __init__(self, err_dim: int = 60, hidden_dims: Sequence[int] = (1024, 512, 256)):
         super().__init__()
         self.err_dim = int(err_dim)
-        self.hidden_dim = int(hidden_dim)
-        if self.hidden_dim < 1:
-            raise ValueError(f"disc_hidden_dim must be >= 1, got {hidden_dim!r}")
+        self.hidden_dims = tuple(int(h) for h in hidden_dims)
+        if not self.hidden_dims or any(h < 1 for h in self.hidden_dims):
+            raise ValueError(f"disc_hidden_dims must be non-empty positive ints, got {hidden_dims!r}")
 
-        self.w1 = nn.Parameter(torch.randn(self.hidden_dim, self.err_dim) / math.sqrt(self.err_dim))
-        self.w2 = nn.Parameter(torch.randn(1, self.hidden_dim) / math.sqrt(self.hidden_dim))
+        self.weights = nn.ParameterList()
+        prev = self.err_dim
+        for li, h in enumerate(self.hidden_dims):
+            scale = (1.0 / float(prev)) if li > 0 else (1.0 / math.sqrt(float(prev)))
+            self.weights.append(nn.Parameter(torch.randn(h, prev) * scale))
+            prev = h
+        self.w_out = nn.Parameter(torch.randn(1, prev) / float(prev))
         self.b = nn.Parameter(torch.zeros(1))
         self.register_buffer("initialized", torch.zeros((), dtype=torch.bool))
 
     def forward_logit(self, z_prior: torch.Tensor) -> torch.Tensor:
-        h = torch.log1p(F.linear(z_prior.clamp_min(0.0), self.w1.abs()))
-        return (self.b - F.linear(h, self.w2.abs())).squeeze(-1)
+        h = z_prior.clamp_min(0.0)
+        for W in self.weights:
+            h = torch.log1p(F.linear(h, W.abs()))
+        return (self.b - F.linear(h, self.w_out.abs())).squeeze(-1)
 
     def forward(self, z_prior: torch.Tensor) -> torch.Tensor:
         return self.forward_logit(z_prior)
