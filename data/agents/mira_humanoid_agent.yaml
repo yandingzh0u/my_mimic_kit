@@ -7,8 +7,7 @@ model:
   action_std: 0.05
   critic_hidden_dims: [512, 512, 256]
   dynamics_hidden_dims: [2048, 2048, 2048]
-  disc_hidden_dims: [1024, 512]
-  disc_activation: "relu"
+  disc_hidden_dim: 1024
 
 discount: 0.96
 td_lambda: 0.95
@@ -28,7 +27,7 @@ wm_batch_size: 1024
 wm_batches_per_cycle: 14
 wm_warmup_batches: 80
 
-# Zero-patch native ADD discriminator: L = BCE + mean(grad^2), r = dt * sigmoid(D(z))
+# Zero-patch monotone concave ADD: D(z) = b - |w2|.log(1+|W1|z), r = dt * softplus(D(z))/softplus(D(0))
 disc_lr: 1e-2
 disc_updates_per_iter: 32
 disc_warmup_steps: 64

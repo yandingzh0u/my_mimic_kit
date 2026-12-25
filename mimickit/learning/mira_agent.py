@@ -1,12 +1,12 @@
-"""MIRA: Subsystem-Balanced SI Physical Normalization + Zero-Patch Native ADD Discriminator + 68-D WM BPTT.
+"""MIRA: Subsystem-Balanced SI Physical Normalization + Monotone Concave ADD Discriminator + 68-D WM BPTT.
 
 Single-point (``Real = 0``) adversarial tracking framework that eliminates all 14 handcrafted Gaussian
 reward weights, GP/logit regularization coefficients, and action-penalty tuning:
   - ``GeometricManifoldMetric`` normalizes each SI physical unit inside ``base_se3 x body_q (x obj_se3)``
     for exact subsystem parity (50/50 base/body, 1/3 each with movable object);
-  - ``PositiveOrthantADDDiscriminator`` trains a standard unconstrained 1024-512-1 ReLU MLP with
+  - ``PositiveOrthantADDDiscriminator`` trains ``D(z) = b - |w2| . log(1 + |W1| z)`` with
     ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(z), 0)) + 0.5 * (mean((grad D(0))^2) + mean((grad D(z))^2))``
-    under ``SGD(momentum=0.9)`` and uses ``r_t = dt * sigmoid(D(z)) in (0, dt)`` on squashed ``tanh(u)``.
+    under ``SGD(momentum=0.9)`` and uses ``r_t = dt * softplus(D(z)) / softplus(D(0)) in (0, dt]``.
 """
 
 from __future__ import annotations
@@ -900,8 +900,7 @@ class MIRAAgent(base_agent.BaseAgent):
         state["mira_wm"] = {
             "monotone_schema_version": MONOTONE_SCHEMA_VERSION,
             "canonical_residual_dim": self._model._track_scale.in_dim,
-            "disc_hidden_dims": list(self._model._disc.hidden_dims),
-            "disc_activation": self._model._disc.activation,
+            "disc_hidden_dim": self._model._disc.hidden_dim,
             "wm_warmed_up": self._wm_warmed_up,
             "return_sampler": self._return_sampler.state_dict(),
         }

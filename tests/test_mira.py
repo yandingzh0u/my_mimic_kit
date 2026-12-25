@@ -39,8 +39,7 @@ from learning.mira_agent import MIRAAgent
 from learning.mira_model import (
     DEFAULT_ACTOR_HIDDEN,
     DEFAULT_CRITIC_HIDDEN,
-    DEFAULT_DISC_ACTIVATION,
-    DEFAULT_DISC_HIDDEN_DIMS,
+    DEFAULT_DISC_HIDDEN_DIM,
     DEFAULT_DYNAMICS_HIDDEN,
     MIRAModel,
     MONOTONE_SCHEMA_VERSION,
@@ -88,7 +87,7 @@ def small_config():
     cfg["model"]["actor_hidden_dims"] = [64, 64, 32]
     cfg["model"]["critic_hidden_dims"] = [64, 32]
     cfg["model"]["dynamics_hidden_dims"] = [64, 64, 64]
-    cfg["model"]["disc_hidden_dims"] = [64, 32]
+    cfg["model"]["disc_hidden_dim"] = 64
     cfg["traj_buffer_size"] = 32
     cfg["wm_horizon"] = 4
     cfg["wm_batch_size"] = 16
@@ -152,8 +151,9 @@ def test_welded_architecture_defaults_and_raynorm_invariants():
     assert tuple(cfg["model"]["actor_hidden_dims"]) == DEFAULT_ACTOR_HIDDEN == (2048, 1024, 512, 256)
     assert tuple(cfg["model"]["critic_hidden_dims"]) == DEFAULT_CRITIC_HIDDEN == (512, 512, 256)
     assert tuple(cfg["model"]["dynamics_hidden_dims"]) == DEFAULT_DYNAMICS_HIDDEN == (2048, 2048, 2048)
-    assert tuple(cfg["model"].get("disc_hidden_dims", DEFAULT_DISC_HIDDEN_DIMS)) == DEFAULT_DISC_HIDDEN_DIMS == (1024, 512)
-    assert cfg["model"].get("disc_activation", DEFAULT_DISC_ACTIVATION) == "relu"
+    assert int(cfg["model"].get("disc_hidden_dim", DEFAULT_DISC_HIDDEN_DIM)) == DEFAULT_DISC_HIDDEN_DIM == 1024
+    assert "disc_activation" not in cfg["model"]
+    assert "disc_hidden_dims" not in cfg["model"]
     assert "disc_gp_weight" not in cfg["model"]
     assert "disc_logit_reg" not in cfg["model"]
     assert "disc_weight_decay" not in cfg
@@ -173,12 +173,12 @@ def test_welded_architecture_defaults_and_raynorm_invariants():
     disc = model._disc
     assert isinstance(ts, GeometricManifoldMetric)
     assert isinstance(disc, PositiveOrthantADDDiscriminator)
-    assert MONOTONE_SCHEMA_VERSION == 38
+    assert MONOTONE_SCHEMA_VERSION == 39
     assert ts.in_dim == 124
     assert ts.err_dim == 60
     assert ts.num_blocks == 2
     assert disc.err_dim == 60
-    assert disc.hidden_dims == (1024, 512)
+    assert disc.hidden_dim == 1024
     for forbidden in ("gp_weight", "logit_reg", "d0_ema", "spread_ema", "rms_mult"):
         assert not hasattr(disc, forbidden)
 
@@ -287,9 +287,7 @@ def test_welded_architecture_defaults_and_raynorm_invariants():
 
 def test_positive_orthant_add_disc_separates_zero_and_caps_reward():
     torch.manual_seed(13)
-    disc = PositiveOrthantADDDiscriminator(
-        err_dim=60, hidden_dims=(128, 64), activation="relu"
-    )
+    disc = PositiveOrthantADDDiscriminator(err_dim=60, hidden_dim=128)
     opt = torch.optim.SGD(disc.parameters(), lr=2e-2, momentum=0.9)
 
     for _ in range(80):
@@ -306,27 +304,32 @@ def test_positive_orthant_add_disc_separates_zero_and_caps_reward():
     )
     assert stats["disc_d0"].item() > stats["disc_dn"].item() + 0.5
     assert stats["disc_cos_rad"].item() > 0.7
-    assert stats["disc_nm"].item() < 0.25
+    # Theorem: monotone concave D(z) = b - |w2|.log(1+|W1|z) has strictly 0% wrong-sign gradients
+    assert stats["disc_nm"].item() == pytest.approx(0.0, abs=1e-7)
 
     dt = 1.0 / 30.0
     z_zero = torch.zeros(1, 60)
     z_small = torch.full((8, 60), 0.08)
     z_large = torch.full((8, 60), 0.30)
+    z_huge = torch.full((8, 60), 10.0)
     r_zero = disc.forward_reward(z_zero, dt=dt)
     r_small = disc.forward_reward(z_small, dt=dt)
     r_large = disc.forward_reward(z_large, dt=dt)
+    r_huge = disc.forward_reward(z_huge, dt=dt)
+    sp0 = torch.nn.functional.softplus(disc.b).detach()
     torch.testing.assert_close(
-        r_small, dt * torch.sigmoid(disc.forward_logit(z_small)), rtol=1e-6, atol=1e-6
+        r_small, dt * torch.nn.functional.softplus(disc.forward_logit(z_small)) / sp0, rtol=1e-6, atol=1e-6
     )
-    assert disc.max_step_reward(dt) == pytest.approx(r_zero.item(), rel=1e-6, abs=1e-6)
-    assert (r_zero > r_small).all() and (r_small > r_large).all() and (r_large > 0.0).all()
-    # Reward is strictly capped at dt even for artificially huge logits (blocks BPTT hacking)
-    r_hack = disc.logit_to_reward(torch.tensor([100.0]), dt=dt)
-    assert r_hack.item() <= dt + 1e-7 and r_hack.item() > 0.99 * dt
-    # Non-vanishing gradient on hard inputs
+    assert r_zero.item() == pytest.approx(dt, rel=1e-6, abs=1e-6)
+    assert disc.max_step_reward(dt) == pytest.approx(dt, rel=1e-6, abs=1e-6)
+    assert (r_zero > r_small).all() and (r_small > r_large).all() and (r_large > r_huge).all() and (r_huge > 0.0).all()
+    # Non-vanishing, strictly non-positive BPTT gradient on hard errors (||z_large|| ~ 2.3) and extreme outliers
     z_probe = z_large.clone().requires_grad_(True)
     disc.forward_reward(z_probe, dt=dt).sum().backward()
-    assert torch.isfinite(z_probe.grad).all() and z_probe.grad.norm().item() > 1e-4
+    assert torch.isfinite(z_probe.grad).all() and (z_probe.grad <= 0.0).all() and z_probe.grad.norm().item() > 1e-4
+    z_ext = z_huge.clone().requires_grad_(True)
+    disc.forward_reward(z_ext, dt=dt).sum().backward()
+    assert torch.isfinite(z_ext.grad).all() and (z_ext.grad <= 0.0).all()
 
 
 def test_minimax_disc_update_and_quadrature_nrmse_loss():
@@ -622,7 +625,8 @@ def test_checkpoint_roundtrip_and_strict_guards(tmp_path):
     scales = torch.exp(torch.randn(ddim) * 0.5)
     agent._model._track_scale.residual_scale.copy_(scales)
     agent._model._track_scale.initialized.fill_(True)
-    agent._model._disc.net[-1].weight.data.fill_(0.05)
+    agent._model._disc.w2.data.fill_(0.05)
+    agent._model._disc.b.data.fill_(0.8)
     agent._model._disc.initialized.fill_(True)
 
     sd = agent.state_dict()
@@ -642,8 +646,13 @@ def test_checkpoint_roundtrip_and_strict_guards(tmp_path):
         rtol=0, atol=0,
     )
     torch.testing.assert_close(
-        restored._model._disc.net[-1].weight,
-        agent._model._disc.net[-1].weight,
+        restored._model._disc.w2,
+        agent._model._disc.w2,
+        rtol=0, atol=0,
+    )
+    torch.testing.assert_close(
+        restored._model._disc.b,
+        agent._model._disc.b,
         rtol=0, atol=0,
     )
     torch.testing.assert_close(

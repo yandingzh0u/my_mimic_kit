@@ -1,11 +1,12 @@
-"""Unified MIRA model: LN+GELU Actor-Critic, 68-D World Model, SI Physical Metric, and Zero-Patch ADD Discriminator.
+"""Unified MIRA model: LN+GELU Actor-Critic, 68-D World Model, SI Physical Metric, and Concave ADD Discriminator.
 
 Actor defaults to ``[2048, 1024, 512, 256]`` LayerNorm+GELU trunk,
 Critic to ``[512, 512, 256]`` LayerNorm+GELU with a single scalar value head,
 World Model to ``[2048, 2048, 2048]`` 68-D dynamics,
 Tracking scale to ``GeometricManifoldMetric`` (subsystem-balanced SI physical error normalization),
-and Single-Point Adversarial Discriminator to ``PositiveOrthantADDDiscriminator`` (standard PyTorch
-1024-512-1 ReLU MLP trained with BCE + unit mean-squared Both-GP and ``r = dt * sigmoid(D(z))``).
+and Single-Point Adversarial Discriminator to ``PositiveOrthantADDDiscriminator``
+(monotone concave ``D(z) = b - |w2| . log(1 + |W1| z)`` with BCE + mean-squared Both-GP and
+official ADD ``softplus(D(z)) / softplus(D(0))`` reward).
 """
 
 from __future__ import annotations
@@ -31,8 +32,7 @@ from learning.mira.world_model import DynamicsModel
 DEFAULT_ACTOR_HIDDEN = (2048, 1024, 512, 256)
 DEFAULT_CRITIC_HIDDEN = (512, 512, 256)
 DEFAULT_DYNAMICS_HIDDEN = (2048, 2048, 2048)
-DEFAULT_DISC_HIDDEN_DIMS = (1024, 512)
-DEFAULT_DISC_ACTIVATION = "relu"
+DEFAULT_DISC_HIDDEN_DIM = 1024
 
 
 class MIRAModel(nn.Module):
@@ -54,8 +54,7 @@ class MIRAModel(nn.Module):
         actor_hidden = tuple(int(x) for x in config.get("actor_hidden_dims", DEFAULT_ACTOR_HIDDEN))
         critic_hidden = tuple(int(x) for x in config.get("critic_hidden_dims", DEFAULT_CRITIC_HIDDEN))
         dyn_hidden = tuple(int(x) for x in config.get("dynamics_hidden_dims", DEFAULT_DYNAMICS_HIDDEN))
-        disc_hidden = tuple(int(x) for x in config.get("disc_hidden_dims", DEFAULT_DISC_HIDDEN_DIMS))
-        disc_act = str(config.get("disc_activation", DEFAULT_DISC_ACTIVATION))
+        disc_hidden = int(config.get("disc_hidden_dim", DEFAULT_DISC_HIDDEN_DIM))
 
         # Actor: [2048, 1024, 512, 256] + LayerNorm + GELU -> GaussianDiag head
         self._actor_layers = build_ln_gelu_mlp(obs_dim, actor_hidden)
@@ -88,11 +87,10 @@ class MIRAModel(nn.Module):
             num_nonroot_joints=representation.num_nonroot_joints,
             dof_size=representation.dof_size,
         )
-        # Zero-patch native unconstrained ADD discriminator on unit-energy positive-orthant errors
+        # Zero-patch monotone concave single-point ADD discriminator on nonnegative physical errors
         self._disc = PositiveOrthantADDDiscriminator(
             err_dim=self._track_scale.err_dim,
-            hidden_dims=disc_hidden,
-            activation=disc_act,
+            hidden_dim=disc_hidden,
         )
 
     def eval_actor(self, norm_obs: torch.Tensor):
@@ -127,8 +125,7 @@ class MIRAModel(nn.Module):
 __all__ = [
     "DEFAULT_ACTOR_HIDDEN",
     "DEFAULT_CRITIC_HIDDEN",
-    "DEFAULT_DISC_ACTIVATION",
-    "DEFAULT_DISC_HIDDEN_DIMS",
+    "DEFAULT_DISC_HIDDEN_DIM",
     "DEFAULT_DYNAMICS_HIDDEN",
     "GeometricManifoldMetric",
     "MIRAModel",

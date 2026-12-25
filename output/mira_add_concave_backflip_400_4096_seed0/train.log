@@ -1,0 +1,21 @@
+=== FULL 4096-ENV 400-ITER BACKFLIP: C2 CONCAVE MONOTONE ADD + OFFICIAL SOFTPLUS ===
+  [Ref SuperMimic      400it] Comp=1.00 | PP=44.17mm DV=0.9457 | BP=40.77 RP=50.98 BR=7.57 RR=1.81
+  [Ref Z1_ZeroPatch    400it] Comp=1.00 | PP=39.46mm DV=0.8822 | BP=36.44 RP=45.35 BR=8.53 RR=1.50
+  [Ref No-Disc         400it] Comp=1.00 | PP=35.27mm DV=0.7129 | BP=32.57 RP=40.46 BR=7.84 RR=1.24
+  [C2_ConcaveSP] it=  0 (  17.0s): len=21.0 | PP=210.19mm (h10=272.7, n50=210.2) DV=2.8598 | BP=199.60 RP=158.9 BR=54.10 RR=25.98 da=0.023 | D0=+0.76 DnR=-1.34 DnI=-1.82 exp= 0.0% gn=1.792 cosR=+0.714 R2=0.862 bG= 9.9% nm= 0.0% H/E=0.37
+  [C2_ConcaveSP] it= 19 ( 141.2s): len=27.0 | PP= 90.35mm (h10=178.7, n50= 90.4) DV=1.2801 | BP=82.61 RP=116.1 BR=17.93 RR=11.51 da=0.082 | D0=+1.11 DnR=-1.24 DnI=-1.79 exp= 0.0% gn=1.941 cosR=+0.797 R2=0.932 bG=28.3% nm= 0.0% H/E=0.13
+  [C2_ConcaveSP] it= 39 ( 273.0s): len=49.6 | PP=149.99mm (h10=219.8, n50=132.9) DV=1.6023 | BP=129.45 RP=308.0 BR=28.32 RR=17.08 da=0.093 | D0=+1.14 DnR=-1.30 DnI=-1.49 exp= 0.0% gn=1.980 cosR=+0.818 R2=0.934 bG=39.5% nm= 0.0% H/E=0.11
+  [C2_ConcaveSP] it= 59 ( 406.2s): len=36.1 | PP=101.76mm (h10=187.0, n50= 84.7) DV=1.7068 | BP=89.85 RP=178.6 BR=22.26 RR=11.85 da=0.109 | D0=+1.06 DnR=-1.21 DnI=-1.18 exp= 0.0% gn=2.090 cosR=+0.823 R2=0.939 bG=44.1% nm= 0.0% H/E=0.13
+  [C2_ConcaveSP] it= 79 ( 542.0s): len=60.0 | PP= 84.49mm (h10=122.6, n50= 76.9) DV=1.4125 | BP=67.56 RP=254.0 BR=15.87 RR=6.46 da=0.115 | D0=+1.03 DnR=-1.21 DnI=-1.04 exp= 0.0% gn=2.113 cosR=+0.819 R2=0.931 bG=45.7% nm= 0.0% H/E=0.13
+  [C2_ConcaveSP] it=119 ( 811.1s): len=60.0 | PP= 57.60mm (h10=112.4, n50= 46.6) DV=1.0482 | BP=48.32 RP=139.3 BR=12.87 RR=3.09 da=0.110 | D0=+0.89 DnR=-1.05 DnI=-0.81 exp= 0.0% gn=2.186 cosR=+0.814 R2=0.932 bG=45.1% nm= 0.0% H/E=0.16
+  [C2_ConcaveSP] it=159 (1078.8s): len=60.0 | PP= 44.27mm (h10= 96.9, n50= 33.7) DV=0.9148 | BP=38.72 RP= 83.2 BR= 9.76 RR=2.00 da=0.113 | D0=+0.83 DnR=-0.99 DnI=-0.74 exp= 0.0% gn=2.203 cosR=+0.805 R2=0.930 bG=43.9% nm= 0.0% H/E=0.18
+  [C2_ConcaveSP] it=199 (1346.2s): len=60.0 | PP= 41.12mm (h10= 92.9, n50= 30.8) DV=0.8301 | BP=35.92 RP= 78.0 BR= 9.38 RR=1.56 da=0.120 | D0=+0.79 DnR=-0.91 DnI=-0.70 exp= 0.0% gn=2.214 cosR=+0.788 R2=0.946 bG=42.6% nm= 0.0% H/E=0.17
+  [Saved checkpoint @ it=199] -> /home/y/.gemini/antigravity/brain/ac325401-93ca-4189-8206-7b221fed96cb/scratch/c2_concave_softplus_add_backflip_400_4096_seed0/model.pt
+  [C2_ConcaveSP] it=239 (1608.9s): len=60.0 | PP= 38.32mm (h10= 96.0, n50= 26.8) DV=0.7917 | BP=34.30 RP= 60.3 BR= 8.76 RR=1.43 da=0.118 | D0=+0.77 DnR=-0.87 DnI=-0.69 exp= 0.0% gn=2.227 cosR=+0.784 R2=0.947 bG=41.8% nm= 0.0% H/E=0.17
+  [C2_ConcaveSP] it=279 (1869.5s): len=60.0 | PP= 40.56mm (h10= 95.9, n50= 29.5) DV=0.7909 | BP=35.76 RP= 72.1 BR= 8.92 RR=1.30 da=0.125 | D0=+0.76 DnR=-0.86 DnI=-0.61 exp= 0.0% gn=2.231 cosR=+0.777 R2=0.950 bG=41.4% nm= 0.0% H/E=0.17
+  [Saved checkpoint @ it=299] -> /home/y/.gemini/antigravity/brain/ac325401-93ca-4189-8206-7b221fed96cb/scratch/c2_concave_softplus_add_backflip_400_4096_seed0/model.pt
+  [C2_ConcaveSP] it=319 (2129.7s): len=60.0 | PP= 36.59mm (h10= 93.6, n50= 25.2) DV=0.7407 | BP=33.27 RP= 49.7 BR= 8.45 RR=1.11 da=0.128 | D0=+0.77 DnR=-0.87 DnI=-0.65 exp= 0.0% gn=2.236 cosR=+0.772 R2=0.951 bG=41.2% nm= 0.0% H/E=0.17
+  [C2_ConcaveSP] it=359 (2393.9s): len=60.0 | PP= 36.07mm (h10= 92.0, n50= 24.9) DV=0.7440 | BP=32.67 RP= 51.0 BR= 8.29 RR=1.08 da=0.133 | D0=+0.79 DnR=-0.94 DnI=-0.65 exp= 0.0% gn=2.238 cosR=+0.771 R2=0.952 bG=41.9% nm= 0.0% H/E=0.15
+  [C2_ConcaveSP] it=399 (2657.1s): len=60.0 | PP= 36.99mm (h10= 94.4, n50= 25.5) DV=0.7828 | BP=33.45 RP= 53.1 BR= 8.09 RR=1.16 da=0.130 | D0=+0.80 DnR=-0.93 DnI=-0.72 exp= 0.0% gn=2.251 cosR=+0.774 R2=0.957 bG=42.5% nm= 0.0% H/E=0.15
+  [Saved checkpoint @ it=399] -> /home/y/.gemini/antigravity/brain/ac325401-93ca-4189-8206-7b221fed96cb/scratch/c2_concave_softplus_add_backflip_400_4096_seed0/model.pt
+{"completion_rate": 1.0, "method": "MIRA", "motion": "backflip", "summary": "/home/y/.gemini/antigravity/brain/ac325401-93ca-4189-8206-7b221fed96cb/scratch/c2_concave_softplus_add_backflip_400_4096_seed0/eval_phase0/summary.json"}

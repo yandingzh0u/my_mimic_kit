@@ -1,31 +1,29 @@
-"""MIRA: Subsystem-Balanced SI Physical Normalization + Zero-Patch Native ADD Discriminator.
+"""MIRA: Subsystem-Balanced SI Physical Normalization + Monotone Concave ADD Discriminator.
 
-Integrates the native unconstrained Official ADD neural discriminator cleanly with differentiable
-world-model BPTT using zero reward/regularization magic constants:
-  1. ``GeometricManifoldMetric`` converts SE(3)-invariant signed canonical residuals into nonnegative
-     physical error magnitudes ``e >= 0`` (60-D humanoid, 64-D with dynamic box) and normalizes each
-     SI unit inside ``base_se3 x body_q (x obj_se3)`` for exact 50/50 (or 1/3) subsystem parity,
-     yielding unit-energy inputs ``z = e / s >= 0`` with ``E[||z||_2^2] ~ 1``.
-  2. ``PositiveOrthantADDDiscriminator`` feeds ``z`` directly into a standard PyTorch MLP
-     (``1024 -> 512 -> 1`` ReLU, default init) trained with single-point ``Real = 0`` BCE and
-     unit-weighted mean-squared Both-GP (coefficient = 1, omitted; zero logit_reg, zero weight_decay):
+Zero-patch single-point (``Real = 0``) adversarial tracking on nonnegative physical errors ``z >= 0``:
+  1. ``GeometricManifoldMetric`` converts canonical tracking residuals into nonnegative physical error
+     magnitudes ``e >= 0`` (60-D humanoid, 64-D with dynamic box) and normalizes each SI unit inside
+     ``base_se3 x body_q (x obj_se3)`` for exact subsystem parity, yielding ``z = e / s >= 0``.
+  2. ``PositiveOrthantADDDiscriminator`` defines a strictly monotone concave log-odds discriminator:
+       ``D(z) = b - |w2| . log(1 + |W1| z)``
+     guaranteeing ``D(z) <= D(0) = b`` (0% BPTT exploitation) and ``dD/dz_i <= 0`` everywhere
+     (0% wrong-sign BPTT gradients), trained with zero-patch single-point ADD BCE + mean-squared Both-GP:
        ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(z), 0)) + 0.5 * (mean((grad D(0))^2) + mean((grad D(z))^2))``
-     and uses the discriminator's predicted real probability directly as the tracking reward:
-       ``r_t = dt * sigmoid(D(z)) in (0, dt)``
-     (zero EMA buffers, zero spread clamps, zero softplus/8 constants, zero BPTT exploitation).
+     and the official ADD reward ``-log(1 - sigmoid(D)) = softplus(D)`` anchored at ``D(0) = b``:
+       ``r_t = dt * softplus(D(z)) / softplus(D(0)) in (0, dt]``.
 """
 
 from __future__ import annotations
 
 import math
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Optional, Tuple
 
 import torch
 from torch import nn
 import torch.nn.functional as F
 
 
-MONOTONE_SCHEMA_VERSION = 38
+MONOTONE_SCHEMA_VERSION = 39
 
 
 def raw_canonical_to_physical_errors(
@@ -287,61 +285,43 @@ class ResidualReplayBuffer:
 
 
 class PositiveOrthantADDDiscriminator(nn.Module):
-    """Zero-patch native single-point ADD discriminator on unit-energy positive-orthant physical errors.
+    """Zero-patch monotone concave single-point ADD discriminator: ``D(z) = b - |w2| . log(1 + |W1| z)``.
 
-    Objective (zero GP/regularization scalar coefficients):
+    Objective:
       ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(z), 0)) + 0.5 * (mean((grad D(0))^2) + mean((grad D(z))^2))``
-    Reward (discriminator's predicted real probability):
-      ``r_t = dt * sigmoid(D(z)) in (0, dt)``
+    Reward (official ADD ``-log(1 - sigmoid(D)) = softplus(D)`` anchored at ``D(0) = b``):
+      ``r_t = dt * softplus(D(z)) / softplus(D(0)) in (0, dt]``
     """
 
-    def __init__(
-        self,
-        err_dim: int = 60,
-        hidden_dims: Sequence[int] = (1024, 512),
-        activation: str = "relu",
-    ):
+    def __init__(self, err_dim: int = 60, hidden_dim: int = 1024):
         super().__init__()
         self.err_dim = int(err_dim)
-        self.hidden_dims = tuple(int(h) for h in hidden_dims)
-        self.activation = str(activation).lower()
+        self.hidden_dim = int(hidden_dim)
+        if self.hidden_dim < 1:
+            raise ValueError(f"disc_hidden_dim must be >= 1, got {hidden_dim!r}")
 
-        if not self.hidden_dims or any(h < 1 for h in self.hidden_dims):
-            raise ValueError(f"hidden_dims must be non-empty positive ints, got {hidden_dims!r}")
-        if self.activation not in ("relu", "silu"):
-            raise ValueError(f"Unsupported disc_activation: {activation!r}")
-
-        act_cls = nn.ReLU if self.activation == "relu" else nn.SiLU
-        layers: List[nn.Module] = []
-        prev = self.err_dim
-        for h in self.hidden_dims:
-            layers.append(nn.Linear(prev, h))
-            layers.append(act_cls())
-            prev = h
-        layers.append(nn.Linear(prev, 1))
-        self.net = nn.Sequential(*layers)
+        self.w1 = nn.Parameter(torch.randn(self.hidden_dim, self.err_dim) / math.sqrt(self.err_dim))
+        self.w2 = nn.Parameter(torch.randn(1, self.hidden_dim) / math.sqrt(self.hidden_dim))
+        self.b = nn.Parameter(torch.zeros(1))
         self.register_buffer("initialized", torch.zeros((), dtype=torch.bool))
 
     def forward_logit(self, z_prior: torch.Tensor) -> torch.Tensor:
-        return self.net(z_prior).squeeze(-1)
+        h = torch.log1p(F.linear(z_prior.clamp_min(0.0), self.w1.abs()))
+        return (self.b - F.linear(h, self.w2.abs())).squeeze(-1)
 
     def forward(self, z_prior: torch.Tensor) -> torch.Tensor:
         return self.forward_logit(z_prior)
 
     def logit_to_reward(self, logits: torch.Tensor, dt: float) -> torch.Tensor:
-        """Predicted real-probability tracking reward ``dt * sigmoid(D(z)) in (0, dt)``."""
-        return float(dt) * torch.sigmoid(logits)
+        """Official ADD reward ``-log(1 - sigmoid(D)) = softplus(D)`` anchored at ``D(0) = b``."""
+        sp0 = F.softplus(self.b).detach().clamp_min(1e-4)
+        return float(dt) * (F.softplus(logits) / sp0)
 
     def forward_reward(self, z_prior: torch.Tensor, dt: float) -> torch.Tensor:
         return self.logit_to_reward(self.forward_logit(z_prior), dt)
 
-    @torch.no_grad()
     def max_step_reward(self, dt: float) -> float:
-        if not bool(self.initialized.item()):
-            return float(dt)
-        dev = next(self.parameters()).device
-        z0 = torch.zeros((1, self.err_dim), device=dev, dtype=torch.float32)
-        return float(dt) * torch.sigmoid(self.forward_logit(z0)).item()
+        return float(dt)
 
     def compute_loss(
         self,
