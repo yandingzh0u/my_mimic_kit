@@ -1,16 +1,16 @@
-"""Unified MIRA model: LN+GELU Actor-Critic, 68-D Lie-GenCoord WM, Manifold Metric, and 7-Group Phase Adversarial Discriminator.
+"""Unified MIRA model: LN+GELU Actor-Critic, 68-D World Model, SI Physical Metric, and Native Pos60 ADD Discriminator.
 
 Actor defaults to ``[2048, 1024, 512, 256]`` LayerNorm+GELU trunk,
 Critic to ``[512, 512, 256]`` LayerNorm+GELU with a single scalar value head,
-World Model to ``[2048, 2048, 2048]`` Quadrature-Defect Lie-GenCoord dynamics,
-Tracking scale to ``GeometricManifoldMetric`` (product-manifold ``SE(3) x Q`` Fréchet geometric scale),
-and Single-Point Adversarial Discriminator to ``GroupPhaseAdversarialDiscriminator`` (non-collapsing
-block-wise KL phase-conditional Riemannian metric over the 7 physical SI groups).
+World Model to ``[2048, 2048, 2048]`` 68-D dynamics,
+Tracking scale to ``GeometricManifoldMetric`` (subsystem-balanced SI physical error normalization),
+and Single-Point Adversarial Discriminator to ``PositiveOrthantADDDiscriminator`` (native 1024-512-1
+unconstrained ADD MLP with Both-GP=2.0, logit_reg=0.01, and capped non-vanishing gap-exp reward).
 """
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List
 
 import gymnasium.spaces as spaces
 import numpy as np
@@ -21,9 +21,8 @@ import learning.distribution_gaussian_diag as distribution_gaussian_diag
 from learning.mira.lie_kinematics import LieGenCoordRepresentation
 from learning.mira.monotone import (
     MONOTONE_SCHEMA_VERSION,
-    REF_CONTEXT_DIM,
     GeometricManifoldMetric,
-    GroupPhaseAdversarialDiscriminator,
+    PositiveOrthantADDDiscriminator,
 )
 from learning.mira.muon import build_ln_gelu_mlp
 from learning.mira.world_model import DynamicsModel
@@ -32,12 +31,15 @@ from learning.mira.world_model import DynamicsModel
 DEFAULT_ACTOR_HIDDEN = (2048, 1024, 512, 256)
 DEFAULT_CRITIC_HIDDEN = (512, 512, 256)
 DEFAULT_DYNAMICS_HIDDEN = (2048, 2048, 2048)
-DEFAULT_DISC_HIDDEN = 128
-DEFAULT_DISC_TAU = 0.25
+DEFAULT_DISC_HIDDEN_DIMS = (1024, 512)
+DEFAULT_DISC_ACTIVATION = "relu"
+DEFAULT_DISC_GP_WEIGHT = 2.0
+DEFAULT_DISC_LOGIT_REG = 0.01
+DEFAULT_DISC_LOGIT_INIT = 0.05
 
 
 class MIRAModel(nn.Module):
-    """Unified MIRA model: Actor, Critic, Lie-GenCoord World Model, Manifold Scale, and 7-Group Adversarial Discriminator."""
+    """Unified MIRA model: Actor, Critic, World Model, SI Physical Scale, and Native Pos60 ADD Discriminator."""
 
     def __init__(
         self,
@@ -55,8 +57,11 @@ class MIRAModel(nn.Module):
         actor_hidden = tuple(int(x) for x in config.get("actor_hidden_dims", DEFAULT_ACTOR_HIDDEN))
         critic_hidden = tuple(int(x) for x in config.get("critic_hidden_dims", DEFAULT_CRITIC_HIDDEN))
         dyn_hidden = tuple(int(x) for x in config.get("dynamics_hidden_dims", DEFAULT_DYNAMICS_HIDDEN))
-        disc_hidden = int(config.get("disc_hidden", DEFAULT_DISC_HIDDEN))
-        disc_tau = float(config.get("disc_tau", DEFAULT_DISC_TAU))
+        disc_hidden = tuple(int(x) for x in config.get("disc_hidden_dims", DEFAULT_DISC_HIDDEN_DIMS))
+        disc_act = str(config.get("disc_activation", DEFAULT_DISC_ACTIVATION))
+        disc_gp = float(config.get("disc_gp_weight", DEFAULT_DISC_GP_WEIGHT))
+        disc_lreg = float(config.get("disc_logit_reg", DEFAULT_DISC_LOGIT_REG))
+        disc_linit = float(config.get("disc_logit_init_scale", DEFAULT_DISC_LOGIT_INIT))
 
         # Actor: [2048, 1024, 512, 256] + LayerNorm + GELU -> GaussianDiag head
         self._actor_layers = build_ln_gelu_mlp(obs_dim, actor_hidden)
@@ -73,7 +78,7 @@ class MIRAModel(nn.Module):
         self._critic_out = nn.Linear(critic_hidden[-1], 1)
         nn.init.zeros_(self._critic_out.bias)
 
-        # Differentiable Quadrature-Defect Lie-GenCoord World Model
+        # Differentiable World Model
         if representation is None:
             representation = LieGenCoordRepresentation(env=env)
         self.dynamics = DynamicsModel(
@@ -82,19 +87,21 @@ class MIRAModel(nn.Module):
             hidden_dims=dyn_hidden,
         )
 
-        # Product-manifold SI tracking scale
+        # Subsystem-balanced SI physical error normalization
         self._track_scale = GeometricManifoldMetric(
             in_dim=representation.canonical_residual_dim,
             err_dim=representation.physical_error_dim,
             num_nonroot_joints=representation.num_nonroot_joints,
             dof_size=representation.dof_size,
         )
-        # Non-collapsing 7-group phase-conditional KL adversarial tracking discriminator
-        self._disc = GroupPhaseAdversarialDiscriminator(
-            track_scale=self._track_scale,
-            ctx_dim=REF_CONTEXT_DIM,
-            hidden=disc_hidden,
-            tau=disc_tau,
+        # Native unconstrained Official ADD discriminator on positive-orthant physical errors
+        self._disc = PositiveOrthantADDDiscriminator(
+            err_dim=self._track_scale.err_dim,
+            hidden_dims=disc_hidden,
+            activation=disc_act,
+            logit_init_scale=disc_linit,
+            gp_weight=disc_gp,
+            logit_reg=disc_lreg,
         )
 
     def eval_actor(self, norm_obs: torch.Tensor):
@@ -107,12 +114,11 @@ class MIRAModel(nn.Module):
         self,
         raw_residual: torch.Tensor,
         dt: float,
-        ctx: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
-        if ctx is None:
+        if not bool(self._disc.initialized.item()):
             return self._track_scale.forward_reward(raw_residual, dt)
         z_prior = self._track_scale.raw_to_normalized(raw_residual)
-        return self._disc.forward_reward(z_prior, ctx, dt)
+        return self._disc.forward_reward(z_prior, dt)
 
     def get_actor_params(self) -> List[nn.Parameter]:
         return list(self._actor_layers.parameters()) + list(self._action_dist.parameters())
@@ -130,12 +136,14 @@ class MIRAModel(nn.Module):
 __all__ = [
     "DEFAULT_ACTOR_HIDDEN",
     "DEFAULT_CRITIC_HIDDEN",
-    "DEFAULT_DISC_HIDDEN",
-    "DEFAULT_DISC_TAU",
+    "DEFAULT_DISC_ACTIVATION",
+    "DEFAULT_DISC_GP_WEIGHT",
+    "DEFAULT_DISC_HIDDEN_DIMS",
+    "DEFAULT_DISC_LOGIT_INIT",
+    "DEFAULT_DISC_LOGIT_REG",
     "DEFAULT_DYNAMICS_HIDDEN",
     "GeometricManifoldMetric",
-    "GroupPhaseAdversarialDiscriminator",
     "MIRAModel",
     "MONOTONE_SCHEMA_VERSION",
-    "REF_CONTEXT_DIM",
+    "PositiveOrthantADDDiscriminator",
 ]

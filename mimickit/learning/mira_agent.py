@@ -1,12 +1,14 @@
-"""MIRA: Product-Manifold SI Metric + Non-Collapsing 7-Group Phase KL Adversarial Discriminator + Lie-WM BPTT.
+"""MIRA: Subsystem-Balanced SI Physical Normalization + Native Positive-Orthant ADD Discriminator + 68-D WM BPTT.
 
 Single-point (``Real = 0``) adversarial tracking framework that eliminates all 14 handcrafted Gaussian
-reward weights, ``lambda_GP``, and action-penalty tuning while provably avoiding 1-Lipschitz collapse:
-  - ``GeometricManifoldMetric`` normalizes each SI physical unit inside ``SE(3)_base x Q_body (x SE(3)_obj)``
-    by its bi-invariant Lie-group ``(R_+, *)`` Fréchet geometric centroid scale.
-  - ``GroupPhaseAdversarialDiscriminator`` adapts per-group metric weights ``r_{psi,g}(s*)`` across motion
-    phases under block-wise simplex + KL regularization (1 dimensionless ``tau``) and yields strictly monotone,
-    non-vanishing exponential tracking rewards ``r_t = dt * exp(-E_psi(z_t; s*_t))`` on squashed ``tanh(u)``.
+reward weights and action-penalty tuning while integrating the native Official ADD neural discriminator
+cleanly with 12-step differentiable world-model BPTT:
+  - ``GeometricManifoldMetric`` normalizes each SI physical unit inside ``base_se3 x body_q (x obj_se3)``
+    for exact subsystem parity (50/50 base/body, 1/3 each with movable object);
+  - ``PositiveOrthantADDDiscriminator`` trains a native unconstrained 1024-512-1 ADD MLP with
+    ``Both-GP=2.0``, ``logit_reg=0.01``, and ``SGD(momentum=0.9, wd=1e-4)`` on RMS-matched positive-orthant
+    physical errors ``z_add = sqrt(d) * z_prior >= 0``, mapping logits via capped non-vanishing gap-exp
+    rewards ``r_t = dt * exp(-softplus(8*u)/8) in (0, dt]`` on squashed actions ``tanh(u)``.
 """
 
 from __future__ import annotations
@@ -23,9 +25,7 @@ from learning.mira import (
     HybridMuonAdam,
     LieGenCoordRepresentation,
     PhaseReturnSampler,
-    REF_CONTEXT_DIM,
-    ResidualContextReplayBuffer,
-    build_ref_context,
+    ResidualReplayBuffer,
     compute_gae_returns,
     compute_gaussian_tracking_reward,
     compute_soft_termination,
@@ -35,7 +35,7 @@ from learning.mira_model import MIRAModel, MONOTONE_SCHEMA_VERSION
 
 
 class MIRAAgent(base_agent.BaseAgent):
-    """MIRA agent: Lie World Model, Product-Manifold SI Scale, 7-Group Phase Adversarial Discriminator, BPTT, Muon."""
+    """MIRA agent: 68-D World Model, SI Physical Scale, Native Pos60 ADD Discriminator, BPTT, Muon."""
 
     @property
     def _dynamics(self):
@@ -71,12 +71,14 @@ class MIRAAgent(base_agent.BaseAgent):
         self._wm_batches_per_cycle = int(config.get("wm_batches_per_cycle", 14))
         self._wm_warmup_batches = int(config.get("wm_warmup_batches", 80))
 
-        # Non-collapsing 7-group phase-conditional KL adversarial tracking discriminator
-        self._disc_lr = float(config.get("disc_lr", 1e-3))
-        self._disc_updates_per_iter = int(config.get("disc_updates_per_iter", 12))
-        self._disc_warmup_steps = int(config.get("disc_warmup_steps", 40))
-        self._disc_batch_size = int(config.get("disc_batch_size", 1024))
-        self._disc_replay_size = int(config.get("disc_replay_size", 262144))
+        # Native unconstrained Official ADD discriminator on positive-orthant physical errors
+        self._disc_lr = float(config.get("disc_lr", 5e-4))
+        self._disc_weight_decay = float(config.get("disc_weight_decay", 1e-4))
+        self._disc_updates_per_iter = int(config.get("disc_updates_per_iter", 32))
+        self._disc_warmup_steps = int(config.get("disc_warmup_steps", 64))
+        self._disc_batch_size = int(config.get("disc_batch_size", 4096))
+        self._disc_replay_size = int(config.get("disc_replay_size", 200000))
+        self._disc_replay_push_per_iter = int(config.get("disc_replay_push_per_iter", 4096))
 
         # Bryson nominal weights (used ONLY by SuperMimic reward_mode == "gaussian")
         self._bryson_weights: Dict[str, float] = {}
@@ -155,9 +157,11 @@ class MIRAAgent(base_agent.BaseAgent):
             lr=self._wm_lr,
             device=str(self._device),
         )
-        self._disc_optimizer = torch.optim.Adam(
+        self._disc_optimizer = torch.optim.SGD(
             self._model.get_disc_params(),
             lr=self._disc_lr,
+            momentum=0.9,
+            weight_decay=self._disc_weight_decay,
         )
 
     def _get_optimizers(self) -> dict:
@@ -203,10 +207,9 @@ class MIRAAgent(base_agent.BaseAgent):
         )
         self._return_sampler.attach_to_env(self._env)
         if self._reward_mode != "gaussian":
-            self._disc_replay = ResidualContextReplayBuffer(
+            self._disc_replay = ResidualReplayBuffer(
                 capacity=self._disc_replay_size,
                 res_dim=self._rep.canonical_residual_dim,
-                ctx_dim=REF_CONTEXT_DIM,
                 device=dev,
             )
 
@@ -314,16 +317,6 @@ class MIRAAgent(base_agent.BaseAgent):
         self._exp_buffer.record("tracking", tracking)
         self._exp_buffer.record("disc_valid", ~bad_env)
         self._exp_buffer.record("next_phase", self._env.get_motion_phase())
-        if self._reward_mode != "gaussian":
-            self._exp_buffer.record("ref_ctx", self._current_ref_context())
-
-    @torch.no_grad()
-    def _current_ref_context(self) -> torch.Tensor:
-        env = self._env
-        t = env._get_motion_times()
-        ph = env._motion_lib.calc_motion_phase(env._motion_ids, t)
-        _, ref_rrot, ref_rvel, ref_ravel, _, _ = env._motion_lib.calc_motion_frame(env._motion_ids, t)
-        return build_ref_context(ph, ref_rrot, ref_rvel, ref_ravel)
 
     @torch.no_grad()
     def _transition_features(self, info) -> torch.Tensor:
@@ -525,36 +518,33 @@ class MIRAAgent(base_agent.BaseAgent):
         return {k: v / float(done_batches) for k, v in totals.items()}
 
     # ------------------------------------------------------------------
-    # Stage 2: Product-Manifold SI Scale + 7-Group Phase KL Adversarial Discriminator
+    # Stage 2: Subsystem-Balanced SI Scale + Native Pos60 ADD Discriminator
     # ------------------------------------------------------------------
 
     @torch.no_grad()
     def _update_track_scale(self) -> None:
-        """Update O(1/t)-damped product-manifold SI tracking scale from real PhysX residuals."""
+        """Update O(1/t)-damped subsystem-balanced SI tracking scale from real PhysX residuals."""
         if self._reward_mode == "gaussian":
             return
         delta_cur = self._exp_buffer.get_data_flat("tracking")
         valid = self._exp_buffer.get_data_flat("disc_valid")
-        delta_cur = delta_cur[valid & self._is_sane(delta_cur, 50.0)]
+        delta_cur = delta_cur[valid & self._is_sane(delta_cur, 150.0)]
         if delta_cur.shape[0] > 0:
             self._model._track_scale.update_scale_from_residuals(delta_cur)
 
     def _update_disc(self) -> Dict[str, torch.Tensor]:
-        """Update GroupPhaseAdversarialDiscriminator on single-point Real=0 vs (z_prior, c(s*))."""
+        """Update PositiveOrthantADDDiscriminator with native ADD BCE + Both-GP + logit_reg (SGD)."""
         if self._reward_mode == "gaussian":
             return {}
 
         self._update_track_scale()
         delta_all = self._exp_buffer.get_data_flat("tracking")
-        ctx_all = self._exp_buffer.get_data_flat("ref_ctx")
         valid = self._exp_buffer.get_data_flat("disc_valid")
-        mask = valid & self._is_sane(delta_all, 50.0) & self._is_sane(ctx_all, 50.0)
-        delta_cur = delta_all[mask]
-        ctx_cur = ctx_all[mask]
+        delta_cur = delta_all[valid & self._is_sane(delta_all, 150.0)]
         if delta_cur.shape[0] < 16:
             return {}
 
-        self._disc_replay.add(delta_cur, ctx_cur)
+        self._disc_replay.add(delta_cur, max_samples=self._disc_replay_push_per_iter)
         disc = self._model._disc
         disc_params = self._model.get_disc_params()
         disc.train()
@@ -571,11 +561,10 @@ class MIRAAgent(base_agent.BaseAgent):
         try:
             for _ in range(n_steps):
                 idx_c = torch.randint(delta_cur.shape[0], (half,), device=self._device)
-                res_r, ctx_r = self._disc_replay.sample(half)
+                res_r = self._disc_replay.sample(half)
                 raw_neg = torch.cat((delta_cur[idx_c], res_r), dim=0)
-                ctx_neg = torch.cat((ctx_cur[idx_c], ctx_r), dim=0)
                 z_prior = self._model._track_scale.raw_to_normalized(raw_neg)
-                loss, step_m = disc.compute_loss(z_prior, ctx_neg)
+                loss, step_m = disc.compute_loss(z_prior)
                 self._disc_optimizer.zero_grad(set_to_none=True)
                 loss.backward()
                 gn = torch.nn.utils.clip_grad_norm_(disc_params, max_norm=5.0)
@@ -643,24 +632,9 @@ class MIRAAgent(base_agent.BaseAgent):
             env=self._env,
         )
         z_prior = self._model._track_scale.raw_to_normalized(xi)
-        if "obs_phase" in ref:
-            ph_next = ref["obs_phase"][t + 1]
-        else:
-            mids = (
-                motion_ids
-                if motion_ids is not None
-                else torch.zeros(xi.shape[0], dtype=torch.long, device=xi.device)
-            )
-            ph_next = self._env._motion_lib.calc_motion_phase(mids, ref["ref_motion_times"][t])
-        ctx = build_ref_context(
-            ph_next,
-            ref["ref_root_rot"][t],
-            ref["ref_root_vel"][t],
-            ref["ref_root_avel"][t],
-        )
-        energy = self._model._disc.forward_energy(z_prior, ctx)
-        reward = self._model._disc.energy_to_reward(energy, self._rep.dt)
-        return reward, energy
+        logits = self._model._disc.forward_logit(z_prior)
+        reward = self._model._disc.logit_to_reward(logits, self._rep.dt)
+        return reward, (-logits.detach())
 
     def _fit_critic_gae(
         self,
@@ -897,9 +871,6 @@ class MIRAAgent(base_agent.BaseAgent):
         self._actor_optimizer.set_lr(self._policy_lr * mult)
         self._critic_optimizer.set_lr(self._critic_lr * mult)
         self._wm_optimizer.set_lr(self._wm_lr * mult)
-        if self._reward_mode != "gaussian":
-            for pg in self._disc_optimizer.param_groups:
-                pg["lr"] = self._disc_lr * mult
         return mult
 
     def _update_model(self) -> Dict[str, torch.Tensor]:
@@ -933,8 +904,10 @@ class MIRAAgent(base_agent.BaseAgent):
         state["mira_wm"] = {
             "monotone_schema_version": MONOTONE_SCHEMA_VERSION,
             "canonical_residual_dim": self._model._track_scale.in_dim,
-            "disc_num_groups": self._model._disc.num_groups,
-            "disc_tau": self._model._disc.tau,
+            "disc_hidden_dims": list(self._model._disc.hidden_dims),
+            "disc_activation": self._model._disc.activation,
+            "disc_gp_weight": self._model._disc.gp_weight,
+            "disc_logit_reg": self._model._disc.logit_reg,
             "wm_warmed_up": self._wm_warmed_up,
             "return_sampler": self._return_sampler.state_dict(),
         }

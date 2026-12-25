@@ -7,8 +7,10 @@ model:
   action_std: 0.05
   critic_hidden_dims: [512, 512, 256]
   dynamics_hidden_dims: [2048, 2048, 2048]
-  disc_hidden: 128
-  disc_tau: 0.25
+  disc_hidden_dims: [1024, 512]
+  disc_activation: "relu"
+  disc_gp_weight: 2.0
+  disc_logit_reg: 0.01
 
 discount: 0.98
 td_lambda: 0.95
@@ -16,9 +18,9 @@ steps_per_iter: 16
 iters_per_output: 20
 test_episodes: 32
 normalizer_samples: 100000000
-use_mixed_precision: false  # Full FP32 precision for 68-D Lie world model and 12-step BPTT
+use_mixed_precision: false  # Full FP32 precision for 68-D world model and 12-step BPTT
 
-# 68-D Quadrature-Defect Lie-GenCoord world model (Inertial-Normalized NRMSE; zero Bryson weights)
+# 68-D world model (ballistic-normalized NRMSE; zero Bryson weights)
 traj_buffer_size: 256
 include_root_xy: "auto"
 spherical_right_mul: true
@@ -28,14 +30,16 @@ wm_batch_size: 1024
 wm_batches_per_cycle: 14
 wm_warmup_batches: 80
 
-# Non-Collapsing Single-Point 7-Group Phase-Conditional KL Adversarial Discriminator
-disc_lr: 1e-3
-disc_updates_per_iter: 12
-disc_warmup_steps: 40
-disc_batch_size: 1024
-disc_replay_size: 262144
+# Native unconstrained Official ADD discriminator on positive-orthant physical errors
+disc_lr: 5e-4
+disc_weight_decay: 1e-4
+disc_updates_per_iter: 32
+disc_warmup_steps: 64
+disc_batch_size: 4096
+disc_replay_size: 200000
+disc_replay_push_per_iter: 4096
 
-# Differentiable BPTT actor-critic on squashed action manifold tanh(u) (zero bound/rate penalties)
+# Differentiable BPTT actor-critic on squashed actions tanh(u) (zero bound/rate penalties)
 policy_lr: 2e-4
 critic_lr: 2e-4
 lr_min_ratio: 0.15

@@ -1,50 +1,30 @@
-"""MIRA: Product-Manifold SI Metric + Non-Collapsing 7-Group Phase-Conditional KL Adversarial Discriminator.
+"""MIRA: Subsystem-Balanced SI Physical Normalization + Native Single-Point ADD Discriminator.
 
-Single-point (``Real = 0``) adversarial tracking discriminator that provably breaks the 1-Lipschitz
-collapse theorem (where ``Real = 0`` + ``||grad f||_2 <= 1`` forces ``f*(z) === ||z||_2``) while
-preventing per-joint starvation and BPTT exploitation:
-  1. ``GeometricManifoldMetric`` normalizes each SI physical unit inside each mechanical subsystem
-     ``b in {base_se3, body_q [, obj_se3]}`` by the bi-invariant Lie-group ``(R_+, *)`` Fréchet
-     geometric centroid scale ``sigma_{b,u}^{(t)} = exp((1/t) sum_{k=1}^t log mu_{b,u}^{(k)})``.
-  2. ``GroupPhaseAdversarialDiscriminator`` takes pure reference motion context ``c(s*) in R^{15}``
-     (4-harmonic phase Fourier + ref up_z + ref root vel/avel) and outputs block-wise KL-regularized
-     group weights ``p_{psi,b,g}(s*) = pi_{b,g} exp(h_{psi,b,g}(c(s*))) / Z_b(s*)`` over the physical
-     SI error groups (7 groups for humanoid: RP, RR, RV, AV, BP, BR, DV; 11 with movable box):
-       ``r_{psi,g}(s*) = p_{psi,b,g}(s*) / pi_{b,g}``   (exact block mass preservation)
-       ``E_psi(z; s*) = sqrt( sum_g r_{psi,g}(s*) ||z_g||_2^2 + eps^2 ) - eps``
-       ``r_t = dt * exp(-E_psi(z; s*)) in (0, dt]``
-       ``min_psi E[softplus(-E_psi(z; s*))] + tau * E[(1/|B|) sum_b KL(p_{psi,b}(s*) || pi_b)]``
+Integrates the native official ADD neural discriminator (1024-512-1 MLP, single-point Real=0 BCE,
+Both-GP=2.0, logit_reg=0.01, SGD+momentum+weight_decay) cleanly with differentiable world-model BPTT:
+  1. ``GeometricManifoldMetric`` converts SE(3)-invariant signed canonical residuals into nonnegative
+     physical error magnitudes ``e >= 0`` (60-D humanoid, 64-D with dynamic box) and normalizes each
+     SI unit inside ``base_se3 x body_q (x obj_se3)`` for exact 50/50 (or 1/3) subsystem parity.
+  2. ``PositiveOrthantADDDiscriminator`` feeds RMS-matched positive-orthant errors
+     ``z_add = sqrt(d) * z_prior >= 0`` (radius ~ sqrt(d), matching official DiffNormalizer) into an
+     unconstrained native ADD MLP trained with Both-GP + logit_reg, and maps logits to a capped,
+     non-vanishing gap-exponential tracking reward:
+       ``u(z) = (D(0) - D(z)) / max(D(0) - E[D(z_neg)], 1.0)``
+       ``r_t = dt * exp(-softplus(8 * u(z)) / 8) in (0, dt]``
+     eliminating softplus hard-frame gradient starvation while capping r <= dt to prevent BPTT hacking.
 """
 
 from __future__ import annotations
 
 import math
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import torch
 from torch import nn
 import torch.nn.functional as F
 
 
-MONOTONE_SCHEMA_VERSION = 36
-REF_CONTEXT_DIM = 15
-
-
-def build_ref_context(
-    phase: torch.Tensor,
-    ref_root_rot: torch.Tensor,
-    ref_root_vel: torch.Tensor,
-    ref_root_avel: torch.Tensor,
-) -> torch.Tensor:
-    """15-D pure reference context ``c(s*)``: 4-harmonic phase Fourier (8) + ref up_z (1) + ref vel/avel (6)."""
-    p = phase.float().unsqueeze(-1)
-    ks = torch.arange(1, 5, device=phase.device, dtype=torch.float32)
-    ang = (2.0 * math.pi) * p * ks
-    up_z = (1.0 - 2.0 * (ref_root_rot[..., 0].square() + ref_root_rot[..., 1].square())).unsqueeze(-1)
-    return torch.cat(
-        (torch.sin(ang), torch.cos(ang), up_z.float(), ref_root_vel.float() * 0.25, ref_root_avel.float() * 0.1),
-        dim=-1,
-    )
+MONOTONE_SCHEMA_VERSION = 37
 
 
 def raw_canonical_to_physical_errors(
@@ -53,7 +33,7 @@ def raw_canonical_to_physical_errors(
     dof_size: int = 28,
     eps: float = 1e-4,
 ) -> torch.Tensor:
-    """Convert SE(3)-invariant signed canonical tangent into nonnegative physical errors ``e >= 0``."""
+    """Convert SE(3)-invariant signed canonical residual into nonnegative physical errors ``e >= 0``."""
     def _snorm(v: torch.Tensor) -> torch.Tensor:
         return torch.sqrt(v.square().sum(dim=-1) + eps * eps) - eps
 
@@ -89,7 +69,7 @@ def product_manifold_si_blocks(
     num_nonroot_joints: int = 14,
     dof_size: int = 28,
 ) -> Tuple[Tuple[str, Tuple[Tuple[str, Tuple[int, ...]], ...]], ...]:
-    """Lagrangian product-manifold decomposition ``T SE(3)_base x T Q_body (x T SE(3)_obj)`` by SI units."""
+    """Subsystem decomposition ``base_se3 x body_q (x obj_se3)`` grouped by SI physical units."""
     j = int(num_nonroot_joints)
     d = int(dof_size)
     base_dim = 4 + 2 * j + d
@@ -97,12 +77,12 @@ def product_manifold_si_blocks(
         raise ValueError(f"err_dim={err_dim} < base humanoid physical error dim {base_dim}")
 
     blocks = [
-        # Subsystem 1: Floating Base T SE(3) — 4 SI units (RP[m], RR[rad], RV[m/s], AV[rad/s])
+        # Subsystem 1: Floating Base — 4 SI units (RP[m], RR[rad], RV[m/s], AV[rad/s])
         (
             "base_se3",
             (("m", (0,)), ("rad", (1 + j,)), ("m/s", (2 + 2 * j,)), ("rad/s", (3 + 2 * j,))),
         ),
-        # Subsystem 2: Articulated Body T Q — 3 SI units (BP[m], BR[rad], DV[rad/s])
+        # Subsystem 2: Articulated Body — 3 SI units (BP[m], BR[rad], DV[rad/s])
         (
             "body_q",
             (
@@ -114,7 +94,7 @@ def product_manifold_si_blocks(
     ]
     rem = int(err_dim) - base_dim
     if rem == 4:
-        # Subsystem 3: Dynamic Rigid Scene Object T SE(3)_obj (OP[m], OR[rad], OV[m/s], OW[rad/s])
+        # Subsystem 3: Dynamic Rigid Scene Object (OP[m], OR[rad], OV[m/s], OW[rad/s])
         blocks.append((
             "obj_se3",
             (
@@ -130,13 +110,12 @@ def product_manifold_si_blocks(
 
 
 class GeometricManifoldMetric(nn.Module):
-    """Parameter-free product-manifold SI normalization on ``M = SE(3)_base x Q_body (x SE(3)_obj)``.
+    """Parameter-free subsystem-balanced SI physical error normalization.
 
-    Estimates each SI-unit scale via the bi-invariant Fréchet geometric centroid on ``(R_+, *)``:
+    Estimates each SI-unit scale via the sample-weighted geometric mean:
       ``sigma_{b,u}^{(t)} = exp((1/t) * sum_{k=1}^t log mu_{b,u}^{(k)})``
-    with product Riemannian scale ``s_i^{(t)} = sigma_{b,u}^{(t)} * sqrt(|B| * |b|)``, smooth
-    distance ``d_M = sqrt(||e / s^{(t)}||_2^2 + eps^2) - eps``, and exponential optimality
-    reward ``r_t = dt * exp(-d_M) in (0, dt]``.
+    with subsystem parity scale ``s_i^{(t)} = sigma_{b,u}^{(t)} * sqrt(|B| * |b|)``,
+    yielding unit-energy normalized physical errors ``z = e / s^{(t)} >= 0``.
     """
 
     def __init__(
@@ -185,7 +164,7 @@ class GeometricManifoldMetric(nn.Module):
 
     @torch.no_grad()
     def update_scale_from_residuals(self, raw_residual: torch.Tensor) -> None:
-        """Exact sample-weighted Lie-group ``(R_+, *)`` Fréchet geometric centroid per SI unit."""
+        """Exact sample-weighted geometric mean per SI unit."""
         if raw_residual.shape[0] == 0:
             return
         if raw_residual.shape[-1] != self.in_dim:
@@ -233,13 +212,13 @@ class GeometricManifoldMetric(nn.Module):
         return e / self.residual_scale.to(device=e.device, dtype=e.dtype)
 
     def forward_energy(self, raw_residual: torch.Tensor) -> torch.Tensor:
-        """Smooth dimensionless manifold distance ``d_M = sqrt(||z||_2^2 + eps^2) - eps`` of shape ``(..., 1)``."""
+        """Smooth dimensionless distance ``d = sqrt(||z||_2^2 + eps^2) - eps`` of shape ``(..., 1)``."""
         z = self.raw_to_normalized(raw_residual)
         eps = self.norm_eps
         return torch.sqrt(z.square().sum(dim=-1, keepdim=True) + eps * eps) - eps
 
     def energy_to_reward(self, e_val: torch.Tensor, dt: float) -> torch.Tensor:
-        """Exponential tracking optimality reward ``dt * exp(-d_M) in (0, dt]``."""
+        """Exponential tracking reward ``dt * exp(-d) in (0, dt]``."""
         return float(dt) * torch.exp(-e_val.clamp_min(0.0))
 
     def forward_reward(self, raw_residual: torch.Tensor, dt: float) -> torch.Tensor:
@@ -259,157 +238,134 @@ class GeometricManifoldMetric(nn.Module):
         )
 
 
-class ResidualContextReplayBuffer:
-    """Circular GPU replay buffer storing paired ``(raw_residual, ref_context)`` samples."""
+class ResidualReplayBuffer:
+    """Circular GPU replay buffer storing canonical tracking residuals for ADD discriminator training."""
 
-    def __init__(self, capacity: int, res_dim: int, ctx_dim: int, device: torch.device):
+    def __init__(self, capacity: int, res_dim: int, device: torch.device):
         self.capacity = int(capacity)
         self.res_dim = int(res_dim)
-        self.ctx_dim = int(ctx_dim)
         self.device = torch.device(device)
         self.residuals = torch.zeros((self.capacity, self.res_dim), device=self.device, dtype=torch.float32)
-        self.contexts = torch.zeros((self.capacity, self.ctx_dim), device=self.device, dtype=torch.float32)
         self.ptr = 0
         self.size = 0
 
     @torch.no_grad()
-    def add(self, residuals: torch.Tensor, contexts: torch.Tensor) -> None:
+    def add(self, residuals: torch.Tensor, max_samples: Optional[int] = None) -> None:
         res = residuals.detach().float().reshape(-1, self.res_dim).to(self.device)
-        ctx = contexts.detach().float().reshape(-1, self.ctx_dim).to(self.device)
-        n = res.shape[0]
+        n = int(res.shape[0])
         if n == 0:
             return
+        if max_samples is not None:
+            if self.size < self.capacity:
+                n_push = min(n, self.capacity - self.size)
+            else:
+                n_push = min(n, int(max_samples))
+            if n_push < n:
+                perm = torch.randperm(n, device=self.device)[:n_push]
+                res = res[perm]
+                n = n_push
         if n >= self.capacity:
             self.residuals.copy_(res[-self.capacity :])
-            self.contexts.copy_(ctx[-self.capacity :])
             self.ptr = 0
             self.size = self.capacity
             return
         end = self.ptr + n
         if end <= self.capacity:
             self.residuals[self.ptr : end].copy_(res)
-            self.contexts[self.ptr : end].copy_(ctx)
         else:
             first = self.capacity - self.ptr
             self.residuals[self.ptr :].copy_(res[:first])
-            self.contexts[self.ptr :].copy_(ctx[:first])
             self.residuals[: n - first].copy_(res[first:])
-            self.contexts[: n - first].copy_(ctx[first:])
         self.ptr = end % self.capacity
         self.size = min(self.capacity, self.size + n)
 
     @torch.no_grad()
-    def sample(self, batch_size: int) -> Tuple[torch.Tensor, torch.Tensor]:
+    def sample(self, batch_size: int) -> torch.Tensor:
         idx = torch.randint(self.size, (int(batch_size),), device=self.device)
-        return self.residuals[idx], self.contexts[idx]
+        return self.residuals[idx]
 
 
-class GroupPhaseAdversarialDiscriminator(nn.Module):
-    """Non-Collapsing Single-Point (``Real = 0``) 7-Group Phase-Conditional KL Adversarial Discriminator.
+class PositiveOrthantADDDiscriminator(nn.Module):
+    """Native single-point Official ADD neural discriminator adapted for differentiable BPTT.
 
-    Replaces the 1-Lipschitz Schur/FullSort single-point discriminator (which provably collapses to
-    ``f*(z) === ||z||_2`` under ``Real = 0`` + ``||grad f||_2 <= 1``) with a block-wise simplex + KL
-    phase-conditional adversarial Riemannian metric over the physical SI error groups:
-      - Exact zero error ``E_psi(0; s*) === 0`` <=> ``r(0) === dt``;
-      - Strict coordinate-wise monotonicity ``grad_e E_psi >= 0`` (unexploitable by 12-step BPTT);
-      - L2-proportional gradients within each physical group (zero per-joint starvation);
-      - Exact mechanical block mass parity (50/50 base/body, 1/3 each with dynamic box);
-      - Provably non-collapsing phase-conditional Gibbs optimum controlled by 1 dimensionless ``tau``.
+    Core discriminator is standard unconstrained ADD (1024-512-1 MLP, Real=0 vs Fake BCE,
+    Both-GP=2.0, logit_reg=0.01) trained with SGD+momentum+weight_decay, paired with:
+      - RMS-matched positive-orthant input ``z_add = sqrt(err_dim) * z_prior >= 0`` (eliminates
+        flat 172-D root starvation and 2^124 signed-orthant off-center peak shift while matching
+        official DiffNormalizer radius ~ sqrt(err_dim) so Both-GP=2.0 works out of the box);
+      - Capped non-vanishing gap-exponential reward ``r_t = dt * exp(-softplus(8*u)/8)``
+        where ``u = (D(0) - D(z)) / max(D(0) - E[D(z_neg)], 1.0)`` (eliminates softplus's
+        41-182x hard-frame gradient starvation and smoothly caps r <= dt to prevent BPTT hacking).
     """
 
     def __init__(
         self,
-        track_scale: GeometricManifoldMetric,
-        ctx_dim: int = REF_CONTEXT_DIM,
-        hidden: int = 128,
-        tau: float = 0.25,
+        err_dim: int = 60,
+        hidden_dims: Sequence[int] = (1024, 512),
+        activation: str = "relu",
+        logit_init_scale: float = 0.05,
+        gp_weight: float = 2.0,
+        logit_reg: float = 0.01,
+        input_clip: float = 30.0,
     ):
         super().__init__()
-        self.err_dim = int(track_scale.err_dim)
-        self.ctx_dim = int(ctx_dim)
-        self.hidden = int(hidden)
-        self.tau = float(tau)
-        self.norm_eps = float(track_scale.norm_eps)
-        if self.hidden < 1:
-            raise ValueError(f"hidden must be >= 1, got {hidden!r}")
-        if self.tau <= 0.0:
-            raise ValueError(f"tau must be > 0, got {tau!r}")
+        self.err_dim = int(err_dim)
+        self.hidden_dims = tuple(int(h) for h in hidden_dims)
+        self.activation = str(activation).lower()
+        self.logit_init_scale = float(logit_init_scale)
+        self.gp_weight = float(gp_weight)
+        self.logit_reg = float(logit_reg)
+        self.input_clip = float(input_clip)
+        self.rms_mult = math.sqrt(float(self.err_dim))
 
-        self.group_names: List[str] = []
-        self.group_indices: List[Tuple[int, ...]] = []
-        self.block_group_ids: List[List[int]] = []
-        block_pis: List[torch.Tensor] = []
-        block_log_pis: List[torch.Tensor] = []
+        if not self.hidden_dims or any(h < 1 for h in self.hidden_dims):
+            raise ValueError(f"hidden_dims must be non-empty positive ints, got {hidden_dims!r}")
+        if self.activation not in ("relu", "silu"):
+            raise ValueError(f"Unsupported disc_activation: {activation!r}")
+        if self.gp_weight < 0.0 or self.logit_reg < 0.0:
+            raise ValueError(f"gp_weight and logit_reg must be >= 0, got {gp_weight}, {logit_reg}")
 
-        g_id = 0
-        for b_name, units in track_scale.manifold_blocks:
-            b_total = float(sum(len(idxs) for _, idxs in units))
-            g_ids: List[int] = []
-            pis: List[float] = []
-            for u_name, idxs in units:
-                self.group_names.append(f"{b_name}:{u_name}")
-                self.group_indices.append(tuple(idxs))
-                g_ids.append(g_id)
-                pis.append(float(len(idxs)) / b_total)
-                g_id += 1
-            self.block_group_ids.append(g_ids)
-            pi_t = torch.tensor(pis, dtype=torch.float32)
-            block_pis.append(pi_t)
-            block_log_pis.append(torch.log(pi_t))
+        act_cls = nn.ReLU if self.activation == "relu" else nn.SiLU
+        layers: List[nn.Module] = []
+        prev = self.err_dim
+        for h in self.hidden_dims:
+            lin = nn.Linear(prev, h)
+            nn.init.zeros_(lin.bias)
+            layers.append(lin)
+            layers.append(act_cls())
+            prev = h
+        self.trunk = nn.Sequential(*layers)
+        self.logit = nn.Linear(prev, 1)
+        nn.init.uniform_(self.logit.weight, -self.logit_init_scale, self.logit_init_scale)
+        nn.init.zeros_(self.logit.bias)
 
-        self.num_groups = len(self.group_indices)
-        self.num_blocks = len(self.block_group_ids)
-
-        mem = torch.zeros((self.err_dim, self.num_groups), dtype=torch.float32)
-        for gid, idxs in enumerate(self.group_indices):
-            mem[list(idxs), gid] = 1.0
-        self.register_buffer("group_membership", mem)
-        for bi, (pi_t, lpi_t) in enumerate(zip(block_pis, block_log_pis)):
-            self.register_buffer(f"prior_pi_{bi}", pi_t)
-            self.register_buffer(f"prior_log_pi_{bi}", lpi_t)
+        self.register_buffer("d0_ema", torch.tensor(1.0, dtype=torch.float32))
+        self.register_buffer("spread_ema", torch.tensor(2.0, dtype=torch.float32))
         self.register_buffer("initialized", torch.zeros((), dtype=torch.bool))
 
-        self.net = nn.Sequential(
-            nn.Linear(self.ctx_dim, self.hidden),
-            nn.SiLU(),
-            nn.Linear(self.hidden, self.hidden),
-            nn.SiLU(),
-            nn.Linear(self.hidden, self.num_groups),
-        )
-        # Initialize identically at the unweighted product Riemannian prior (r_g === 1)
-        nn.init.zeros_(self.net[-1].weight)
-        nn.init.zeros_(self.net[-1].bias)
+    def scale_input(self, z_prior: torch.Tensor) -> torch.Tensor:
+        """Map unit-energy physical errors ``z_prior >= 0`` to RMS radius ``sqrt(err_dim)``."""
+        return (self.rms_mult * z_prior).clamp(0.0, self.input_clip)
 
-    def get_group_ratio_and_kl(self, ctx: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
-        """Return per-group tilt ``r_{psi,g} = p_{b,g} / pi_{b,g}`` and block-mean KL ``D_KL(p_b || pi_b)``."""
-        raw = self.net(ctx.float()).clamp(-4.0, 4.0)
-        ratio = torch.empty_like(raw)
-        kl_sum = raw.new_zeros(raw.shape[:-1])
-        for bi, g_ids in enumerate(self.block_group_ids):
-            pi_b = getattr(self, f"prior_pi_{bi}")
-            log_pi_b = getattr(self, f"prior_log_pi_{bi}")
-            log_p = F.log_softmax(raw[..., g_ids] + log_pi_b, dim=-1)
-            p = torch.exp(log_p)
-            ratio[..., g_ids] = p / pi_b
-            kl_sum = kl_sum + (p * (log_p - log_pi_b)).sum(dim=-1)
-        return ratio, kl_sum / float(self.num_blocks)
+    def forward_logit_scaled(self, z_add: torch.Tensor) -> torch.Tensor:
+        return self.logit(self.trunk(z_add)).squeeze(-1)
 
-    def forward_energy(self, z_prior: torch.Tensor, ctx: torch.Tensor) -> torch.Tensor:
-        """Evaluate monotone adversarial manifold energy ``E_psi(z; s*) >= 0`` with ``E_psi(0; s*) === 0``."""
-        ratio, _ = self.get_group_ratio_and_kl(ctx)
-        s2 = z_prior.square() @ self.group_membership.to(device=z_prior.device, dtype=z_prior.dtype)
-        eps = self.norm_eps
-        return torch.sqrt((ratio.to(dtype=z_prior.dtype) * s2).sum(dim=-1) + eps * eps) - eps
+    def forward_logit(self, z_prior: torch.Tensor) -> torch.Tensor:
+        return self.forward_logit_scaled(self.scale_input(z_prior))
 
-    def forward(self, z_prior: torch.Tensor, ctx: torch.Tensor) -> torch.Tensor:
-        return self.forward_energy(z_prior, ctx)
+    def forward(self, z_prior: torch.Tensor) -> torch.Tensor:
+        return self.forward_logit(z_prior)
 
-    def energy_to_reward(self, e_val: torch.Tensor, dt: float) -> torch.Tensor:
-        """Non-vanishing exponential tracking reward ``r_t = dt * exp(-E_psi) in (0, dt]``."""
-        return float(dt) * torch.exp(-e_val.clamp_min(0.0))
+    def logit_to_reward(self, logits: torch.Tensor, dt: float) -> torch.Tensor:
+        """Capped non-vanishing gap-exponential reward ``dt * exp(-softplus(8*u)/8) in (0, dt]``."""
+        d0 = self.d0_ema.detach().to(device=logits.device, dtype=logits.dtype)
+        spread = self.spread_ema.detach().to(device=logits.device, dtype=logits.dtype).clamp_min(1.0)
+        u = (d0 - logits) / spread
+        u_pos = F.softplus(8.0 * u) * 0.125
+        return float(dt) * torch.exp(-u_pos)
 
-    def forward_reward(self, z_prior: torch.Tensor, ctx: torch.Tensor, dt: float) -> torch.Tensor:
-        return self.energy_to_reward(self.forward_energy(z_prior, ctx), dt)
+    def forward_reward(self, z_prior: torch.Tensor, dt: float) -> torch.Tensor:
+        return self.logit_to_reward(self.forward_logit(z_prior), dt)
 
     def max_step_reward(self, dt: float) -> float:
         return float(dt)
@@ -417,58 +373,61 @@ class GroupPhaseAdversarialDiscriminator(nn.Module):
     def compute_loss(
         self,
         z_prior: torch.Tensor,
-        ctx: torch.Tensor,
     ) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
-        """KL-regularized single-point minimax loss ``E[softplus(-E_psi)] + tau * E[KL_block]``."""
-        z = z_prior.detach().float()
-        c = ctx.detach().float()
-        ratio, kl_vec = self.get_group_ratio_and_kl(c)
-        s2 = z.square() @ self.group_membership.to(device=z.device, dtype=z.dtype)
-        eps = self.norm_eps
-        e_val = torch.sqrt((ratio * s2).sum(dim=-1) + eps * eps) - eps
-        adv_loss = F.softplus(-e_val).mean()
-        kl = kl_vec.mean()
-        loss = adv_loss + self.tau * kl
+        """Native official ADD objective: single-point BCE(Real=0 vs Fake) + Both-GP + logit_reg."""
+        z_add = self.scale_input(z_prior.detach().float()).requires_grad_(True)
+        pos = torch.zeros((1, self.err_dim), device=z_add.device, dtype=torch.float32, requires_grad=True)
+
+        neg_logit = self.forward_logit_scaled(z_add)
+        pos_logit = self.forward_logit_scaled(pos)
+
+        pos_loss = F.binary_cross_entropy_with_logits(pos_logit, torch.ones_like(pos_logit))
+        neg_loss = F.binary_cross_entropy_with_logits(neg_logit, torch.zeros_like(neg_logit))
+        cls_loss = 0.5 * (pos_loss + neg_loss)
+
+        neg_grad = torch.autograd.grad(
+            neg_logit.sum(), z_add, create_graph=True, retain_graph=True, only_inputs=True
+        )[0]
+        pos_grad = torch.autograd.grad(
+            pos_logit.sum(), pos, create_graph=True, retain_graph=True, only_inputs=True
+        )[0]
+        gp = 0.5 * (neg_grad.square().sum(dim=-1).mean() + pos_grad.square().sum(dim=-1).mean())
+        lreg = self.logit.weight.square().sum()
+        loss = cls_loss + self.gp_weight * gp + self.logit_reg * lreg
 
         with torch.no_grad():
-            e_base = torch.sqrt(s2.sum(dim=-1) + eps * eps) - eps
-            ch_ratio = ratio @ self.group_membership.to(device=z.device, dtype=z.dtype).t()
-            g_adv = F.normalize(ch_ratio * z, dim=-1)
-            g_base = F.normalize(z, dim=-1)
-            cos_rad = (g_adv * g_base).sum(dim=-1).mean()
-            b0 = self.block_group_ids[0]
-            b1 = self.block_group_ids[1]
+            d0_val = pos_logit.mean()
+            dn_val = neg_logit.mean()
+            self.d0_ema.copy_(d0_val)
+            self.spread_ema.copy_((d0_val - dn_val).clamp_min(1.0))
+
+            z_d = z_add.detach()
+            g_d = neg_grad.detach()
+            cos_rad = (F.normalize(g_d, dim=-1) * (-F.normalize(z_d, dim=-1))).sum(dim=-1).mean()
+            active = z_d.abs() > 1e-3
+            nm = ((z_d * g_d > 0.0) & active).float().sum() / active.float().sum().clamp_min(1.0)
             metrics: Dict[str, torch.Tensor] = {
                 "disc_loss": loss.detach(),
-                "disc_e": e_val.mean().detach(),
-                "disc_e0": e_base.mean().detach(),
-                "disc_kl": kl.detach(),
-                "disc_rmin": ratio.min().detach(),
-                "disc_rmax": ratio.max().detach(),
-                "disc_b0_max": ratio[..., b0].max().detach(),
-                "disc_b1_max": ratio[..., b1].max().detach(),
+                "disc_cls_loss": cls_loss.detach(),
+                "disc_gp": gp.detach(),
+                "disc_d0": d0_val.detach(),
+                "disc_dn": dn_val.detach(),
+                "disc_gn": g_d.norm(dim=-1).mean().detach(),
+                "disc_g0": pos_grad.detach().norm(),
                 "disc_cos_rad": cos_rad.detach(),
+                "disc_nm": nm.detach(),
             }
-            if self.num_blocks >= 3:
-                b2 = self.block_group_ids[2]
-                metrics["disc_b2_max"] = ratio[..., b2].max().detach()
         return loss, metrics
 
     def _load_from_state_dict(
         self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
     ):
-        saved_mem = state_dict.get(prefix + "group_membership")
-        if saved_mem is not None and (
-            saved_mem.shape != self.group_membership.shape
-            or not torch.isfinite(saved_mem).all()
-            or (saved_mem < 0).any()
-        ):
-            error_msgs.append(f"Invalid GroupPhaseAdversarialDiscriminator buffer: {prefix}group_membership")
-        for bi in range(self.num_blocks):
-            key = f"{prefix}prior_pi_{bi}"
-            saved_pi = state_dict.get(key)
-            if saved_pi is not None and (not torch.isfinite(saved_pi).all() or (saved_pi <= 0).any()):
-                error_msgs.append(f"Invalid GroupPhaseAdversarialDiscriminator buffer: {key}")
+        saved_d0 = state_dict.get(prefix + "d0_ema")
+        if saved_d0 is not None and not torch.isfinite(saved_d0).all():
+            error_msgs.append(f"Invalid PositiveOrthantADDDiscriminator buffer: {prefix}d0_ema")
+        saved_sp = state_dict.get(prefix + "spread_ema")
+        if saved_sp is not None and (not torch.isfinite(saved_sp).all() or (saved_sp <= 0).any()):
+            error_msgs.append(f"Invalid PositiveOrthantADDDiscriminator buffer: {prefix}spread_ema")
         super()._load_from_state_dict(
             state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
         )

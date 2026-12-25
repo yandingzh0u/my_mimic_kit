@@ -1,4 +1,4 @@
-"""Core building blocks for MIRA (Product-Manifold SI Metric + 7-Group Phase Adversarial Discriminator + Lie WM)."""
+"""Core building blocks for MIRA (Subsystem-Balanced SI Scale + Native Positive-Orthant ADD + 68-D WM)."""
 
 from learning.mira.lie_kinematics import (
     LieGenCoordRepresentation,
@@ -15,11 +15,9 @@ from learning.mira.lie_kinematics import (
 )
 from learning.mira.monotone import (
     MONOTONE_SCHEMA_VERSION,
-    REF_CONTEXT_DIM,
     GeometricManifoldMetric,
-    GroupPhaseAdversarialDiscriminator,
-    ResidualContextReplayBuffer,
-    build_ref_context,
+    PositiveOrthantADDDiscriminator,
+    ResidualReplayBuffer,
     product_manifold_si_blocks,
     raw_canonical_to_physical_errors,
 )
@@ -49,19 +47,17 @@ __all__ = [
     "CircularTrajectoryBuffer",
     "DynamicsModel",
     "GeometricManifoldMetric",
-    "GroupPhaseAdversarialDiscriminator",
     "HybridMuonAdam",
     "LieGenCoordRepresentation",
     "MONOTONE_SCHEMA_VERSION",
     "MuonOptimizer",
     "NullSceneObjectAdapter",
     "PhaseReturnSampler",
-    "REF_CONTEXT_DIM",
-    "ResidualContextReplayBuffer",
+    "PositiveOrthantADDDiscriminator",
+    "ResidualReplayBuffer",
     "RunningNorm",
     "SceneObjectAdapter",
     "build_ln_gelu_mlp",
-    "build_ref_context",
     "build_scene_object_adapter",
     "calc_heading_quat_inv_diff",
     "compute_gae_returns",
