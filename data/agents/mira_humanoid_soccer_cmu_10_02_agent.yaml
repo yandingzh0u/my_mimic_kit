@@ -9,8 +9,6 @@ model:
   dynamics_hidden_dims: [2048, 2048, 2048]
   disc_hidden_dims: [1024, 512]
   disc_activation: "relu"
-  disc_gp_weight: 2.0
-  disc_logit_reg: 0.01
 
 discount: 0.98
 td_lambda: 0.95
@@ -30,9 +28,8 @@ wm_batch_size: 1024
 wm_batches_per_cycle: 14
 wm_warmup_batches: 80
 
-# Native unconstrained Official ADD discriminator on positive-orthant physical errors
-disc_lr: 5e-4
-disc_weight_decay: 1e-4
+# Zero-patch native ADD discriminator: L = BCE + mean(grad^2), r = dt * sigmoid(D(z))
+disc_lr: 1e-2
 disc_updates_per_iter: 32
 disc_warmup_steps: 64
 disc_batch_size: 4096

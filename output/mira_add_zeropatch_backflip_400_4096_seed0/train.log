@@ -1,0 +1,21 @@
+=== FULL 4096-ENV 400-ITER BACKFLIP: Z1 ZERO-PATCH ADD (L=BCE+mean(g^2), r=dt*sigmoid(D)) ===
+  [Ref SuperMimic      400it] Comp=1.00 | PP=44.17mm DV=0.9457 | BP=40.77 RP=50.98 BR=7.57 RR=1.81
+  [Ref Pos60_ADD(old)  400it] Comp=1.00 | PP=37.52mm DV=0.7849 | BP=34.21 RP=49.73 BR=8.47 RR=1.80
+  [Ref No-Disc         400it] Comp=1.00 | PP=35.27mm DV=0.7129 | BP=32.57 RP=40.46 BR=7.84 RR=1.24
+  [Z1_ZeroPatch] it=  0 (  16.7s): len=21.0 | PP=205.42mm DV=2.8287 | BP=195.50 RP=148.7 BR=53.60 RR=24.75 da=0.008 | D0=+0.67 DnR=-1.32 DnI=-1.94 exp= 0.0% gn=1.691 g0=1.46 cosR=+0.800 R2=0.844 bG=45.3% nm= 5.0% H/E=0.42
+  [Z1_ZeroPatch] it= 19 ( 140.1s): len=26.0 | PP=118.17mm DV=1.6723 | BP=108.68 RP=142.3 BR=27.17 RR=10.87 da=0.037 | D0=+1.39 DnR=-1.71 DnI=-2.84 exp= 0.0% gn=2.569 g0=2.49 cosR=+0.934 R2=0.978 bG=39.9% nm= 4.5% H/E=0.14
+  [Z1_ZeroPatch] it= 39 ( 270.7s): len=35.3 | PP=136.90mm DV=1.9540 | BP=122.15 RP=221.2 BR=25.53 RR=14.87 da=0.062 | D0=+1.45 DnR=-1.85 DnI=-2.29 exp= 0.0% gn=2.697 g0=2.37 cosR=+0.927 R2=0.985 bG=40.6% nm=13.8% H/E=0.09
+  [Z1_ZeroPatch] it= 59 ( 403.0s): len=35.0 | PP=113.38mm DV=1.9215 | BP=104.98 RP=125.9 BR=25.37 RR=12.09 da=0.107 | D0=+1.36 DnR=-1.70 DnI=-1.73 exp= 0.0% gn=2.784 g0=2.44 cosR=+0.934 R2=0.982 bG=42.7% nm=13.1% H/E=0.11
+  [Z1_ZeroPatch] it= 79 ( 535.1s): len=60.0 | PP= 93.75mm DV=1.4104 | BP=82.90 RP=162.8 BR=18.72 RR=7.67 da=0.116 | D0=+1.28 DnR=-1.64 DnI=-1.40 exp= 0.0% gn=2.764 g0=2.45 cosR=+0.932 R2=0.977 bG=43.1% nm=13.1% H/E=0.10
+  [Z1_ZeroPatch] it=119 ( 795.9s): len=60.0 | PP= 82.22mm DV=1.2729 | BP=73.08 RP=137.1 BR=17.51 RR=7.33 da=0.125 | D0=+1.15 DnR=-1.53 DnI=-1.15 exp= 0.0% gn=2.766 g0=2.38 cosR=+0.930 R2=0.971 bG=43.1% nm=12.5% H/E=0.12
+  [Z1_ZeroPatch] it=159 (1056.5s): len=60.0 | PP= 52.36mm DV=0.9552 | BP=46.43 RP= 89.0 BR=11.97 RR=2.91 da=0.120 | D0=+1.02 DnR=-1.32 DnI=-1.02 exp= 0.0% gn=2.731 g0=2.44 cosR=+0.929 R2=0.945 bG=43.5% nm=12.1% H/E=0.16
+  [Z1_ZeroPatch] it=199 (1319.4s): len=60.0 | PP= 50.44mm DV=0.9301 | BP=44.35 RP= 91.3 BR=10.52 RR=2.84 da=0.124 | D0=+0.90 DnR=-1.22 DnI=-1.03 exp= 0.0% gn=2.692 g0=2.19 cosR=+0.921 R2=0.943 bG=40.4% nm=13.3% H/E=0.17
+  [Saved checkpoint @ it=199] -> /home/y/.gemini/antigravity/brain/ac325401-93ca-4189-8206-7b221fed96cb/scratch/z1_zeropatch_add_backflip_400_4096_seed0/model.pt
+  [Z1_ZeroPatch] it=239 (1581.6s): len=60.0 | PP= 43.00mm DV=0.8673 | BP=39.29 RP= 55.7 BR= 9.35 RR=2.02 da=0.127 | D0=+0.86 DnR=-1.25 DnI=-1.04 exp= 0.0% gn=2.646 g0=2.26 cosR=+0.915 R2=0.920 bG=42.0% nm=13.8% H/E=0.15
+  [Z1_ZeroPatch] it=279 (1843.1s): len=60.0 | PP= 40.39mm DV=0.8504 | BP=36.61 RP= 56.7 BR= 9.02 RR=1.71 da=0.137 | D0=+0.84 DnR=-1.22 DnI=-1.07 exp= 0.0% gn=2.623 g0=2.19 cosR=+0.913 R2=0.922 bG=40.6% nm=13.6% H/E=0.16
+  [Saved checkpoint @ it=299] -> /home/y/.gemini/antigravity/brain/ac325401-93ca-4189-8206-7b221fed96cb/scratch/z1_zeropatch_add_backflip_400_4096_seed0/model.pt
+  [Z1_ZeroPatch] it=319 (2104.4s): len=60.0 | PP= 46.43mm DV=0.9058 | BP=42.20 RP= 63.4 BR= 9.32 RR=2.19 da=0.135 | D0=+0.86 DnR=-1.30 DnI=-1.16 exp= 0.0% gn=2.575 g0=2.24 cosR=+0.903 R2=0.934 bG=40.1% nm=14.1% H/E=0.11
+  [Z1_ZeroPatch] it=359 (2367.1s): len=60.0 | PP= 40.90mm DV=0.8539 | BP=37.59 RP= 49.7 BR= 8.66 RR=1.72 da=0.138 | D0=+0.87 DnR=-1.38 DnI=-1.15 exp= 0.0% gn=2.566 g0=2.21 cosR=+0.894 R2=0.916 bG=39.3% nm=14.4% H/E=0.09
+  [Z1_ZeroPatch] it=399 (2632.5s): len=60.0 | PP= 39.46mm DV=0.8808 | BP=36.45 RP= 45.2 BR= 8.54 RR=1.51 da=0.141 | D0=+0.89 DnR=-1.35 DnI=-1.22 exp= 0.0% gn=2.576 g0=2.07 cosR=+0.898 R2=0.921 bG=39.5% nm=14.3% H/E=0.10
+  [Saved checkpoint @ it=399] -> /home/y/.gemini/antigravity/brain/ac325401-93ca-4189-8206-7b221fed96cb/scratch/z1_zeropatch_add_backflip_400_4096_seed0/model.pt
+{"completion_rate": 1.0, "method": "MIRA", "motion": "backflip", "summary": "/home/y/.gemini/antigravity/brain/ac325401-93ca-4189-8206-7b221fed96cb/scratch/z1_zeropatch_add_backflip_400_4096_seed0/eval_phase0/summary.json"}

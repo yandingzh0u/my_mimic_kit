@@ -1,14 +1,12 @@
-"""MIRA: Subsystem-Balanced SI Physical Normalization + Native Positive-Orthant ADD Discriminator + 68-D WM BPTT.
+"""MIRA: Subsystem-Balanced SI Physical Normalization + Zero-Patch Native ADD Discriminator + 68-D WM BPTT.
 
 Single-point (``Real = 0``) adversarial tracking framework that eliminates all 14 handcrafted Gaussian
-reward weights and action-penalty tuning while integrating the native Official ADD neural discriminator
-cleanly with 12-step differentiable world-model BPTT:
+reward weights, GP/logit regularization coefficients, and action-penalty tuning:
   - ``GeometricManifoldMetric`` normalizes each SI physical unit inside ``base_se3 x body_q (x obj_se3)``
     for exact subsystem parity (50/50 base/body, 1/3 each with movable object);
-  - ``PositiveOrthantADDDiscriminator`` trains a native unconstrained 1024-512-1 ADD MLP with
-    ``Both-GP=2.0``, ``logit_reg=0.01``, and ``SGD(momentum=0.9, wd=1e-4)`` on RMS-matched positive-orthant
-    physical errors ``z_add = sqrt(d) * z_prior >= 0``, mapping logits via capped non-vanishing gap-exp
-    rewards ``r_t = dt * exp(-softplus(8*u)/8) in (0, dt]`` on squashed actions ``tanh(u)``.
+  - ``PositiveOrthantADDDiscriminator`` trains a standard unconstrained 1024-512-1 ReLU MLP with
+    ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(z), 0)) + 0.5 * (mean((grad D(0))^2) + mean((grad D(z))^2))``
+    under ``SGD(momentum=0.9)`` and uses ``r_t = dt * sigmoid(D(z)) in (0, dt)`` on squashed ``tanh(u)``.
 """
 
 from __future__ import annotations
@@ -52,7 +50,7 @@ class MIRAAgent(base_agent.BaseAgent):
     def _load_params(self, config: dict) -> None:
         super()._load_params(config)
 
-        # Reward mode: "mira" (Product-Manifold SI tracking + Paired-Prefix HSC realism weighting) or
+        # Reward mode: "mira" (SI physical normalization + zero-patch native ADD discriminator) or
         # "gaussian" (SuperMimic handcrafted Gaussian-kernel baseline on 34-D Bryson WM)
         self._reward_mode = str(config.get("reward_mode", "mira")).lower()
         if self._reward_mode not in ("mira", "gaussian"):
@@ -71,9 +69,8 @@ class MIRAAgent(base_agent.BaseAgent):
         self._wm_batches_per_cycle = int(config.get("wm_batches_per_cycle", 14))
         self._wm_warmup_batches = int(config.get("wm_warmup_batches", 80))
 
-        # Native unconstrained Official ADD discriminator on positive-orthant physical errors
-        self._disc_lr = float(config.get("disc_lr", 5e-4))
-        self._disc_weight_decay = float(config.get("disc_weight_decay", 1e-4))
+        # Zero-patch native unconstrained ADD discriminator on unit-energy physical errors
+        self._disc_lr = float(config.get("disc_lr", 1e-2))
         self._disc_updates_per_iter = int(config.get("disc_updates_per_iter", 32))
         self._disc_warmup_steps = int(config.get("disc_warmup_steps", 64))
         self._disc_batch_size = int(config.get("disc_batch_size", 4096))
@@ -161,7 +158,6 @@ class MIRAAgent(base_agent.BaseAgent):
             self._model.get_disc_params(),
             lr=self._disc_lr,
             momentum=0.9,
-            weight_decay=self._disc_weight_decay,
         )
 
     def _get_optimizers(self) -> dict:
@@ -533,7 +529,7 @@ class MIRAAgent(base_agent.BaseAgent):
             self._model._track_scale.update_scale_from_residuals(delta_cur)
 
     def _update_disc(self) -> Dict[str, torch.Tensor]:
-        """Update PositiveOrthantADDDiscriminator with native ADD BCE + Both-GP + logit_reg (SGD)."""
+        """Update PositiveOrthantADDDiscriminator with zero-patch ADD BCE + mean-squared Both-GP (SGD)."""
         if self._reward_mode == "gaussian":
             return {}
 
@@ -589,7 +585,7 @@ class MIRAAgent(base_agent.BaseAgent):
     def _max_step_reward(self) -> float:
         if self._reward_mode == "gaussian":
             return float(5.0 * self._rep.dt)
-        return self._model._track_scale.max_step_reward(self._rep.dt)
+        return self._model._disc.max_step_reward(self._rep.dt)
 
     def _compute_imagined_mira_reward(
         self,
@@ -906,8 +902,6 @@ class MIRAAgent(base_agent.BaseAgent):
             "canonical_residual_dim": self._model._track_scale.in_dim,
             "disc_hidden_dims": list(self._model._disc.hidden_dims),
             "disc_activation": self._model._disc.activation,
-            "disc_gp_weight": self._model._disc.gp_weight,
-            "disc_logit_reg": self._model._disc.logit_reg,
             "wm_warmed_up": self._wm_warmed_up,
             "return_sampler": self._return_sampler.state_dict(),
         }

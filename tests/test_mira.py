@@ -1,4 +1,4 @@
-"""Welded MIRA contracts: Subsystem-Balanced SI Metric, Native Pos60 ADD Discriminator, 68-D NRMSE WM, Muon, ReturnSampler, checkpoints."""
+"""Welded MIRA contracts: Subsystem-Balanced SI Metric, Zero-Patch Pos60 ADD Discriminator, 68-D NRMSE WM, Muon, ReturnSampler, checkpoints."""
 
 import copy
 import hashlib
@@ -40,9 +40,7 @@ from learning.mira_model import (
     DEFAULT_ACTOR_HIDDEN,
     DEFAULT_CRITIC_HIDDEN,
     DEFAULT_DISC_ACTIVATION,
-    DEFAULT_DISC_GP_WEIGHT,
     DEFAULT_DISC_HIDDEN_DIMS,
-    DEFAULT_DISC_LOGIT_REG,
     DEFAULT_DYNAMICS_HIDDEN,
     MIRAModel,
     MONOTONE_SCHEMA_VERSION,
@@ -95,7 +93,7 @@ def small_config():
     cfg["wm_horizon"] = 4
     cfg["wm_batch_size"] = 16
     cfg["disc_batch_size"] = 32
-    cfg["disc_warmup_steps"] = 10
+    cfg["disc_warmup_steps"] = 64
     cfg["disc_updates_per_iter"] = 4
     cfg["disc_replay_size"] = 512
     cfg["disc_replay_push_per_iter"] = 128
@@ -156,12 +154,13 @@ def test_welded_architecture_defaults_and_raynorm_invariants():
     assert tuple(cfg["model"]["dynamics_hidden_dims"]) == DEFAULT_DYNAMICS_HIDDEN == (2048, 2048, 2048)
     assert tuple(cfg["model"].get("disc_hidden_dims", DEFAULT_DISC_HIDDEN_DIMS)) == DEFAULT_DISC_HIDDEN_DIMS == (1024, 512)
     assert cfg["model"].get("disc_activation", DEFAULT_DISC_ACTIVATION) == "relu"
-    assert float(cfg["model"].get("disc_gp_weight", DEFAULT_DISC_GP_WEIGHT)) == pytest.approx(2.0)
-    assert float(cfg["model"].get("disc_logit_reg", DEFAULT_DISC_LOGIT_REG)) == pytest.approx(0.01)
+    assert "disc_gp_weight" not in cfg["model"]
+    assert "disc_logit_reg" not in cfg["model"]
+    assert "disc_weight_decay" not in cfg
     assert "disc_tau" not in cfg["model"]
     assert "action_bound_weight" not in cfg
     assert "action_rate_weight" not in cfg
-    assert float(cfg["disc_lr"]) == pytest.approx(5e-4)
+    assert float(cfg["disc_lr"]) == pytest.approx(1e-2)
 
     model = MIRAModel(cfg["model"], env)
     actor_linears = [m for m in model._actor_layers if isinstance(m, torch.nn.Linear)]
@@ -174,14 +173,14 @@ def test_welded_architecture_defaults_and_raynorm_invariants():
     disc = model._disc
     assert isinstance(ts, GeometricManifoldMetric)
     assert isinstance(disc, PositiveOrthantADDDiscriminator)
-    assert MONOTONE_SCHEMA_VERSION == 37
+    assert MONOTONE_SCHEMA_VERSION == 38
     assert ts.in_dim == 124
     assert ts.err_dim == 60
     assert ts.num_blocks == 2
     assert disc.err_dim == 60
     assert disc.hidden_dims == (1024, 512)
-    assert disc.gp_weight == pytest.approx(2.0)
-    assert disc.logit_reg == pytest.approx(0.01)
+    for forbidden in ("gp_weight", "logit_reg", "d0_ema", "spread_ema", "rms_mult"):
+        assert not hasattr(disc, forbidden)
 
     sc = ts.residual_scale
     assert sc.shape == (60,) and torch.isfinite(sc).all() and (sc > 0.0).all()
@@ -289,9 +288,9 @@ def test_welded_architecture_defaults_and_raynorm_invariants():
 def test_positive_orthant_add_disc_separates_zero_and_caps_reward():
     torch.manual_seed(13)
     disc = PositiveOrthantADDDiscriminator(
-        err_dim=60, hidden_dims=(128, 64), activation="relu", gp_weight=2.0, logit_reg=0.01
+        err_dim=60, hidden_dims=(128, 64), activation="relu"
     )
-    opt = torch.optim.SGD(disc.parameters(), lr=2e-3, momentum=0.9, weight_decay=1e-4)
+    opt = torch.optim.SGD(disc.parameters(), lr=2e-2, momentum=0.9)
 
     for _ in range(80):
         z_neg = torch.randn(128, 60).abs() * 0.15 + 0.02
@@ -300,7 +299,11 @@ def test_positive_orthant_add_disc_separates_zero_and_caps_reward():
         loss.backward()
         opt.step()
 
+    disc.initialized.fill_(True)
     assert torch.isfinite(loss)
+    torch.testing.assert_close(
+        stats["disc_loss"], stats["disc_cls_loss"] + stats["disc_gp"], rtol=1e-6, atol=1e-6
+    )
     assert stats["disc_d0"].item() > stats["disc_dn"].item() + 0.5
     assert stats["disc_cos_rad"].item() > 0.7
     assert stats["disc_nm"].item() < 0.25
@@ -312,6 +315,10 @@ def test_positive_orthant_add_disc_separates_zero_and_caps_reward():
     r_zero = disc.forward_reward(z_zero, dt=dt)
     r_small = disc.forward_reward(z_small, dt=dt)
     r_large = disc.forward_reward(z_large, dt=dt)
+    torch.testing.assert_close(
+        r_small, dt * torch.sigmoid(disc.forward_logit(z_small)), rtol=1e-6, atol=1e-6
+    )
+    assert disc.max_step_reward(dt) == pytest.approx(r_zero.item(), rel=1e-6, abs=1e-6)
     assert (r_zero > r_small).all() and (r_small > r_large).all() and (r_large > 0.0).all()
     # Reward is strictly capped at dt even for artificially huge logits (blocks BPTT hacking)
     r_hack = disc.logit_to_reward(torch.tensor([100.0]), dt=dt)
@@ -615,9 +622,7 @@ def test_checkpoint_roundtrip_and_strict_guards(tmp_path):
     scales = torch.exp(torch.randn(ddim) * 0.5)
     agent._model._track_scale.residual_scale.copy_(scales)
     agent._model._track_scale.initialized.fill_(True)
-    agent._model._disc.logit.weight.data.fill_(0.05)
-    agent._model._disc.d0_ema.fill_(0.72)
-    agent._model._disc.spread_ema.fill_(1.55)
+    agent._model._disc.net[-1].weight.data.fill_(0.05)
     agent._model._disc.initialized.fill_(True)
 
     sd = agent.state_dict()
@@ -637,8 +642,8 @@ def test_checkpoint_roundtrip_and_strict_guards(tmp_path):
         rtol=0, atol=0,
     )
     torch.testing.assert_close(
-        restored._model._disc.logit.weight,
-        agent._model._disc.logit.weight,
+        restored._model._disc.net[-1].weight,
+        agent._model._disc.net[-1].weight,
         rtol=0, atol=0,
     )
     torch.testing.assert_close(
@@ -647,7 +652,7 @@ def test_checkpoint_roundtrip_and_strict_guards(tmp_path):
         rtol=0, atol=0,
     )
 
-    # Verify invalid GeometricManifoldMetric / PositiveOrthantADDDiscriminator buffers fail loudly
+    # Verify invalid GeometricManifoldMetric buffers fail loudly
     bad_sd = copy.deepcopy(sd)
     bad_sd["_model._track_scale.residual_scale"] = torch.full((ddim,), float("nan"))
     with pytest.raises(RuntimeError, match="Invalid GeometricManifoldMetric buffer"):
@@ -657,11 +662,6 @@ def test_checkpoint_roundtrip_and_strict_guards(tmp_path):
     bad_sd2["_model._track_scale.residual_scale"] = torch.zeros(ddim)
     with pytest.raises(RuntimeError, match="Invalid GeometricManifoldMetric buffer"):
         restored.load_state_dict(bad_sd2, strict=True)
-
-    bad_sd3 = copy.deepcopy(sd)
-    bad_sd3["_model._disc.spread_ema"] = torch.tensor(-1.0)
-    with pytest.raises(RuntimeError, match="Invalid PositiveOrthantADDDiscriminator buffer"):
-        restored.load_state_dict(bad_sd3, strict=True)
 
 
 # ---------------------------------------------------------------------------

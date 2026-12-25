@@ -1,17 +1,18 @@
-"""MIRA: Subsystem-Balanced SI Physical Normalization + Native Single-Point ADD Discriminator.
+"""MIRA: Subsystem-Balanced SI Physical Normalization + Zero-Patch Native ADD Discriminator.
 
-Integrates the native official ADD neural discriminator (1024-512-1 MLP, single-point Real=0 BCE,
-Both-GP=2.0, logit_reg=0.01, SGD+momentum+weight_decay) cleanly with differentiable world-model BPTT:
+Integrates the native unconstrained Official ADD neural discriminator cleanly with differentiable
+world-model BPTT using zero reward/regularization magic constants:
   1. ``GeometricManifoldMetric`` converts SE(3)-invariant signed canonical residuals into nonnegative
      physical error magnitudes ``e >= 0`` (60-D humanoid, 64-D with dynamic box) and normalizes each
-     SI unit inside ``base_se3 x body_q (x obj_se3)`` for exact 50/50 (or 1/3) subsystem parity.
-  2. ``PositiveOrthantADDDiscriminator`` feeds RMS-matched positive-orthant errors
-     ``z_add = sqrt(d) * z_prior >= 0`` (radius ~ sqrt(d), matching official DiffNormalizer) into an
-     unconstrained native ADD MLP trained with Both-GP + logit_reg, and maps logits to a capped,
-     non-vanishing gap-exponential tracking reward:
-       ``u(z) = (D(0) - D(z)) / max(D(0) - E[D(z_neg)], 1.0)``
-       ``r_t = dt * exp(-softplus(8 * u(z)) / 8) in (0, dt]``
-     eliminating softplus hard-frame gradient starvation while capping r <= dt to prevent BPTT hacking.
+     SI unit inside ``base_se3 x body_q (x obj_se3)`` for exact 50/50 (or 1/3) subsystem parity,
+     yielding unit-energy inputs ``z = e / s >= 0`` with ``E[||z||_2^2] ~ 1``.
+  2. ``PositiveOrthantADDDiscriminator`` feeds ``z`` directly into a standard PyTorch MLP
+     (``1024 -> 512 -> 1`` ReLU, default init) trained with single-point ``Real = 0`` BCE and
+     unit-weighted mean-squared Both-GP (coefficient = 1, omitted; zero logit_reg, zero weight_decay):
+       ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(z), 0)) + 0.5 * (mean((grad D(0))^2) + mean((grad D(z))^2))``
+     and uses the discriminator's predicted real probability directly as the tracking reward:
+       ``r_t = dt * sigmoid(D(z)) in (0, dt)``
+     (zero EMA buffers, zero spread clamps, zero softplus/8 constants, zero BPTT exploitation).
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from torch import nn
 import torch.nn.functional as F
 
 
-MONOTONE_SCHEMA_VERSION = 37
+MONOTONE_SCHEMA_VERSION = 38
 
 
 def raw_canonical_to_physical_errors(
@@ -286,16 +287,12 @@ class ResidualReplayBuffer:
 
 
 class PositiveOrthantADDDiscriminator(nn.Module):
-    """Native single-point Official ADD neural discriminator adapted for differentiable BPTT.
+    """Zero-patch native single-point ADD discriminator on unit-energy positive-orthant physical errors.
 
-    Core discriminator is standard unconstrained ADD (1024-512-1 MLP, Real=0 vs Fake BCE,
-    Both-GP=2.0, logit_reg=0.01) trained with SGD+momentum+weight_decay, paired with:
-      - RMS-matched positive-orthant input ``z_add = sqrt(err_dim) * z_prior >= 0`` (eliminates
-        flat 172-D root starvation and 2^124 signed-orthant off-center peak shift while matching
-        official DiffNormalizer radius ~ sqrt(err_dim) so Both-GP=2.0 works out of the box);
-      - Capped non-vanishing gap-exponential reward ``r_t = dt * exp(-softplus(8*u)/8)``
-        where ``u = (D(0) - D(z)) / max(D(0) - E[D(z_neg)], 1.0)`` (eliminates softplus's
-        41-182x hard-frame gradient starvation and smoothly caps r <= dt to prevent BPTT hacking).
+    Objective (zero GP/regularization scalar coefficients):
+      ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(z), 0)) + 0.5 * (mean((grad D(0))^2) + mean((grad D(z))^2))``
+    Reward (discriminator's predicted real probability):
+      ``r_t = dt * sigmoid(D(z)) in (0, dt)``
     """
 
     def __init__(
@@ -303,105 +300,76 @@ class PositiveOrthantADDDiscriminator(nn.Module):
         err_dim: int = 60,
         hidden_dims: Sequence[int] = (1024, 512),
         activation: str = "relu",
-        logit_init_scale: float = 0.05,
-        gp_weight: float = 2.0,
-        logit_reg: float = 0.01,
-        input_clip: float = 30.0,
     ):
         super().__init__()
         self.err_dim = int(err_dim)
         self.hidden_dims = tuple(int(h) for h in hidden_dims)
         self.activation = str(activation).lower()
-        self.logit_init_scale = float(logit_init_scale)
-        self.gp_weight = float(gp_weight)
-        self.logit_reg = float(logit_reg)
-        self.input_clip = float(input_clip)
-        self.rms_mult = math.sqrt(float(self.err_dim))
 
         if not self.hidden_dims or any(h < 1 for h in self.hidden_dims):
             raise ValueError(f"hidden_dims must be non-empty positive ints, got {hidden_dims!r}")
         if self.activation not in ("relu", "silu"):
             raise ValueError(f"Unsupported disc_activation: {activation!r}")
-        if self.gp_weight < 0.0 or self.logit_reg < 0.0:
-            raise ValueError(f"gp_weight and logit_reg must be >= 0, got {gp_weight}, {logit_reg}")
 
         act_cls = nn.ReLU if self.activation == "relu" else nn.SiLU
         layers: List[nn.Module] = []
         prev = self.err_dim
         for h in self.hidden_dims:
-            lin = nn.Linear(prev, h)
-            nn.init.zeros_(lin.bias)
-            layers.append(lin)
+            layers.append(nn.Linear(prev, h))
             layers.append(act_cls())
             prev = h
-        self.trunk = nn.Sequential(*layers)
-        self.logit = nn.Linear(prev, 1)
-        nn.init.uniform_(self.logit.weight, -self.logit_init_scale, self.logit_init_scale)
-        nn.init.zeros_(self.logit.bias)
-
-        self.register_buffer("d0_ema", torch.tensor(1.0, dtype=torch.float32))
-        self.register_buffer("spread_ema", torch.tensor(2.0, dtype=torch.float32))
+        layers.append(nn.Linear(prev, 1))
+        self.net = nn.Sequential(*layers)
         self.register_buffer("initialized", torch.zeros((), dtype=torch.bool))
 
-    def scale_input(self, z_prior: torch.Tensor) -> torch.Tensor:
-        """Map unit-energy physical errors ``z_prior >= 0`` to RMS radius ``sqrt(err_dim)``."""
-        return (self.rms_mult * z_prior).clamp(0.0, self.input_clip)
-
-    def forward_logit_scaled(self, z_add: torch.Tensor) -> torch.Tensor:
-        return self.logit(self.trunk(z_add)).squeeze(-1)
-
     def forward_logit(self, z_prior: torch.Tensor) -> torch.Tensor:
-        return self.forward_logit_scaled(self.scale_input(z_prior))
+        return self.net(z_prior).squeeze(-1)
 
     def forward(self, z_prior: torch.Tensor) -> torch.Tensor:
         return self.forward_logit(z_prior)
 
     def logit_to_reward(self, logits: torch.Tensor, dt: float) -> torch.Tensor:
-        """Capped non-vanishing gap-exponential reward ``dt * exp(-softplus(8*u)/8) in (0, dt]``."""
-        d0 = self.d0_ema.detach().to(device=logits.device, dtype=logits.dtype)
-        spread = self.spread_ema.detach().to(device=logits.device, dtype=logits.dtype).clamp_min(1.0)
-        u = (d0 - logits) / spread
-        u_pos = F.softplus(8.0 * u) * 0.125
-        return float(dt) * torch.exp(-u_pos)
+        """Predicted real-probability tracking reward ``dt * sigmoid(D(z)) in (0, dt)``."""
+        return float(dt) * torch.sigmoid(logits)
 
     def forward_reward(self, z_prior: torch.Tensor, dt: float) -> torch.Tensor:
         return self.logit_to_reward(self.forward_logit(z_prior), dt)
 
+    @torch.no_grad()
     def max_step_reward(self, dt: float) -> float:
-        return float(dt)
+        if not bool(self.initialized.item()):
+            return float(dt)
+        dev = next(self.parameters()).device
+        z0 = torch.zeros((1, self.err_dim), device=dev, dtype=torch.float32)
+        return float(dt) * torch.sigmoid(self.forward_logit(z0)).item()
 
     def compute_loss(
         self,
         z_prior: torch.Tensor,
     ) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
-        """Native official ADD objective: single-point BCE(Real=0 vs Fake) + Both-GP + logit_reg."""
-        z_add = self.scale_input(z_prior.detach().float()).requires_grad_(True)
-        pos = torch.zeros((1, self.err_dim), device=z_add.device, dtype=torch.float32, requires_grad=True)
+        """Zero-hyperparameter single-point ADD loss: BCE(Real=0 vs Fake) + unit mean-squared Both-GP."""
+        z = z_prior.detach().float().requires_grad_(True)
+        pos = torch.zeros((1, self.err_dim), device=z.device, dtype=torch.float32, requires_grad=True)
 
-        neg_logit = self.forward_logit_scaled(z_add)
-        pos_logit = self.forward_logit_scaled(pos)
+        neg_logit = self.forward_logit(z)
+        pos_logit = self.forward_logit(pos)
 
-        pos_loss = F.binary_cross_entropy_with_logits(pos_logit, torch.ones_like(pos_logit))
-        neg_loss = F.binary_cross_entropy_with_logits(neg_logit, torch.zeros_like(neg_logit))
-        cls_loss = 0.5 * (pos_loss + neg_loss)
+        cls_loss = 0.5 * (
+            F.binary_cross_entropy_with_logits(pos_logit, torch.ones_like(pos_logit))
+            + F.binary_cross_entropy_with_logits(neg_logit, torch.zeros_like(neg_logit))
+        )
 
         neg_grad = torch.autograd.grad(
-            neg_logit.sum(), z_add, create_graph=True, retain_graph=True, only_inputs=True
+            neg_logit.sum(), z, create_graph=True, retain_graph=True, only_inputs=True
         )[0]
         pos_grad = torch.autograd.grad(
             pos_logit.sum(), pos, create_graph=True, retain_graph=True, only_inputs=True
         )[0]
-        gp = 0.5 * (neg_grad.square().sum(dim=-1).mean() + pos_grad.square().sum(dim=-1).mean())
-        lreg = self.logit.weight.square().sum()
-        loss = cls_loss + self.gp_weight * gp + self.logit_reg * lreg
+        gp = 0.5 * (neg_grad.square().mean() + pos_grad.square().mean())
+        loss = cls_loss + gp
 
         with torch.no_grad():
-            d0_val = pos_logit.mean()
-            dn_val = neg_logit.mean()
-            self.d0_ema.copy_(d0_val)
-            self.spread_ema.copy_((d0_val - dn_val).clamp_min(1.0))
-
-            z_d = z_add.detach()
+            z_d = z.detach()
             g_d = neg_grad.detach()
             cos_rad = (F.normalize(g_d, dim=-1) * (-F.normalize(z_d, dim=-1))).sum(dim=-1).mean()
             active = z_d.abs() > 1e-3
@@ -410,24 +378,11 @@ class PositiveOrthantADDDiscriminator(nn.Module):
                 "disc_loss": loss.detach(),
                 "disc_cls_loss": cls_loss.detach(),
                 "disc_gp": gp.detach(),
-                "disc_d0": d0_val.detach(),
-                "disc_dn": dn_val.detach(),
+                "disc_d0": pos_logit.mean().detach(),
+                "disc_dn": neg_logit.mean().detach(),
                 "disc_gn": g_d.norm(dim=-1).mean().detach(),
                 "disc_g0": pos_grad.detach().norm(),
                 "disc_cos_rad": cos_rad.detach(),
                 "disc_nm": nm.detach(),
             }
         return loss, metrics
-
-    def _load_from_state_dict(
-        self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
-    ):
-        saved_d0 = state_dict.get(prefix + "d0_ema")
-        if saved_d0 is not None and not torch.isfinite(saved_d0).all():
-            error_msgs.append(f"Invalid PositiveOrthantADDDiscriminator buffer: {prefix}d0_ema")
-        saved_sp = state_dict.get(prefix + "spread_ema")
-        if saved_sp is not None and (not torch.isfinite(saved_sp).all() or (saved_sp <= 0).any()):
-            error_msgs.append(f"Invalid PositiveOrthantADDDiscriminator buffer: {prefix}spread_ema")
-        super()._load_from_state_dict(
-            state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
-        )
