@@ -1,13 +1,12 @@
-"""MIRA: Subsystem-Balanced SI Physical Normalization + Monotone Concave ADD Discriminator + 68-D WM BPTT.
+"""MIRA: Pure Symmetric ADD Discriminator + 68-D Differentiable World Model BPTT.
 
-Single-point (``Real = 0``) adversarial tracking framework that eliminates all 14 handcrafted Gaussian
-reward weights, GP/logit regularization coefficients, and action-penalty tuning:
-  - ``GeometricManifoldMetric`` normalizes each SI physical unit inside ``base_se3 x body_q (x obj_se3)``
-    for exact subsystem parity (50/50 base/body, 1/3 each with movable object);
-  - ``PositiveOrthantADDDiscriminator`` trains a 3-layer monotone concave network
-    ``h_{l+1} = log(1 + |W_l| h_l)``, ``D(z) = b - |w_out| . h_L`` with
-    ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(z), 0)) + 0.5 * (mean((grad D(0))^2) + mean((grad D(z))^2))``
-    under ``SGD(momentum=0.9)`` and uses ``r_t = dt * softplus(D(z)) / softplus(D(0)) in (0, dt]``.
+Combines single-point (``Real = 0``) Adversarial Differential Discriminators (ADD) with differentiable
+world-model BPTT control without any handcrafted Gaussian tracking weights or manifold normalizers:
+  - SE(3)-invariant 124-D world-link signed tracking residuals (preserving global height across all links);
+  - Native coordinate-wise ADD ``DiffNormalizer`` + 3-layer symmetric ellipsoidal-ReLU discriminator
+    ``h_l = ReLU(sqrt(|W_l| h_{l-1}^2 + eps^2) + b_l)``, ``D(x) = -|w_out|^T h_3 + b_out`` trained with
+    ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(x), 0)) + lam_gp * E[||grad_x D(x)||_2^2]`` under Adam + cosine LR
+    and anchored official ADD reward ``r_t = dt * softplus(D(x)) / softplus(D(0)) in (0, dt]``.
 """
 
 from __future__ import annotations
@@ -34,7 +33,7 @@ from learning.mira_model import MIRAModel, MONOTONE_SCHEMA_VERSION
 
 
 class MIRAAgent(base_agent.BaseAgent):
-    """MIRA agent: 68-D World Model, SI Physical Scale, Native Pos60 ADD Discriminator, BPTT, Muon."""
+    """MIRA agent: 68-D World Model, Pure Symmetric ADD Discriminator, BPTT, Muon."""
 
     @property
     def _dynamics(self):
@@ -70,13 +69,13 @@ class MIRAAgent(base_agent.BaseAgent):
         self._wm_batches_per_cycle = int(config.get("wm_batches_per_cycle", 14))
         self._wm_warmup_batches = int(config.get("wm_warmup_batches", 80))
 
-        # Zero-patch native unconstrained ADD discriminator on unit-energy physical errors
-        self._disc_lr = float(config.get("disc_lr", 1e-2))
-        self._disc_updates_per_iter = int(config.get("disc_updates_per_iter", 32))
+        # Single-point symmetric ADD discriminator (native DiffNormalizer + 3-layer EllipReLU + L2-GP)
+        self._disc_lr = float(config.get("disc_lr", 5e-4))
+        self._disc_updates_per_iter = int(config.get("disc_updates_per_iter", 16))
         self._disc_warmup_steps = int(config.get("disc_warmup_steps", 64))
         self._disc_batch_size = int(config.get("disc_batch_size", 4096))
         self._disc_replay_size = int(config.get("disc_replay_size", 200000))
-        self._disc_replay_push_per_iter = int(config.get("disc_replay_push_per_iter", 4096))
+        self._disc_replay_push_per_iter = int(config.get("disc_replay_push_per_iter", 12500))
 
         # Bryson nominal weights (used ONLY by SuperMimic reward_mode == "gaussian")
         self._bryson_weights: Dict[str, float] = {}
@@ -155,10 +154,9 @@ class MIRAAgent(base_agent.BaseAgent):
             lr=self._wm_lr,
             device=str(self._device),
         )
-        self._disc_optimizer = torch.optim.SGD(
+        self._disc_optimizer = torch.optim.Adam(
             self._model.get_disc_params(),
             lr=self._disc_lr,
-            momentum=0.9,
         )
 
     def _get_optimizers(self) -> dict:
@@ -393,7 +391,7 @@ class MIRAAgent(base_agent.BaseAgent):
             info["disc_reward_mean"] = rewards.mean() if rewards.numel() else step_r.new_zeros(())
             info["disc_reward_std"] = rewards.std() if rewards.numel() > 1 else step_r.new_zeros(())
             info["bad_physx_frames"] = torch.tensor(float(self._iter_bad_env_count), device=self._device)
-            if self._reward_mode == "gaussian" or bool(self._model._track_scale.initialized.item()):
+            if self._reward_mode == "gaussian" or bool(self._model._disc.initialized.item()):
                 info.update(self._update_return_sampler(step_r))
             else:
                 info["rs_max_bin_prob"] = self._return_sampler.probs.max()
@@ -515,34 +513,24 @@ class MIRAAgent(base_agent.BaseAgent):
         return {k: v / float(done_batches) for k, v in totals.items()}
 
     # ------------------------------------------------------------------
-    # Stage 2: Subsystem-Balanced SI Scale + Native Pos60 ADD Discriminator
+    # Stage 2: Native DiffNormalizer + Symmetric Single-Point ADD Discriminator
     # ------------------------------------------------------------------
 
-    @torch.no_grad()
-    def _update_track_scale(self) -> None:
-        """Update O(1/t)-damped subsystem-balanced SI tracking scale from real PhysX residuals."""
-        if self._reward_mode == "gaussian":
-            return
-        delta_cur = self._exp_buffer.get_data_flat("tracking")
-        valid = self._exp_buffer.get_data_flat("disc_valid")
-        delta_cur = delta_cur[valid & self._is_sane(delta_cur, 150.0)]
-        if delta_cur.shape[0] > 0:
-            self._model._track_scale.update_scale_from_residuals(delta_cur)
-
     def _update_disc(self) -> Dict[str, torch.Tensor]:
-        """Update PositiveOrthantADDDiscriminator with zero-patch ADD BCE + mean-squared Both-GP (SGD)."""
+        """Update SymmetricADDDiscriminator with single-point ADD BCE + un-diluted L2-GP."""
         if self._reward_mode == "gaussian":
             return {}
 
-        self._update_track_scale()
         delta_all = self._exp_buffer.get_data_flat("tracking")
         valid = self._exp_buffer.get_data_flat("disc_valid")
         delta_cur = delta_all[valid & self._is_sane(delta_all, 150.0)]
         if delta_cur.shape[0] < 16:
             return {}
 
-        self._disc_replay.add(delta_cur, max_samples=self._disc_replay_push_per_iter)
         disc = self._model._disc
+        disc.update_normalizer(delta_cur)
+        self._disc_replay.add(delta_cur, max_samples=self._disc_replay_push_per_iter)
+
         disc_params = self._model.get_disc_params()
         disc.train()
         for p in disc_params:
@@ -560,8 +548,7 @@ class MIRAAgent(base_agent.BaseAgent):
                 idx_c = torch.randint(delta_cur.shape[0], (half,), device=self._device)
                 res_r = self._disc_replay.sample(half)
                 raw_neg = torch.cat((delta_cur[idx_c], res_r), dim=0)
-                z_prior = self._model._track_scale.raw_to_normalized(raw_neg)
-                loss, step_m = disc.compute_loss(z_prior)
+                loss, step_m = disc.compute_loss(raw_neg)
                 self._disc_optimizer.zero_grad(set_to_none=True)
                 loss.backward()
                 gn = torch.nn.utils.clip_grad_norm_(disc_params, max_norm=5.0)
@@ -628,10 +615,12 @@ class MIRAAgent(base_agent.BaseAgent):
             ref_obj_state=ref_obj,
             env=self._env,
         )
-        z_prior = self._model._track_scale.raw_to_normalized(xi)
-        logits = self._model._disc.forward_logit(z_prior)
-        reward = self._model._disc.logit_to_reward(logits, self._rep.dt)
-        return reward, (-logits.detach())
+        disc = self._model._disc
+        logits = disc.forward_logit(xi)
+        reward = disc.logit_to_reward(logits, self._rep.dt)
+        with torch.no_grad():
+            energy = disc.eval_pos_logit() - logits
+        return reward, energy.detach()
 
     def _fit_critic_gae(
         self,
@@ -868,6 +857,8 @@ class MIRAAgent(base_agent.BaseAgent):
         self._actor_optimizer.set_lr(self._policy_lr * mult)
         self._critic_optimizer.set_lr(self._critic_lr * mult)
         self._wm_optimizer.set_lr(self._wm_lr * mult)
+        for pg in self._disc_optimizer.param_groups:
+            pg["lr"] = self._disc_lr * mult
         return mult
 
     def _update_model(self) -> Dict[str, torch.Tensor]:
@@ -900,8 +891,9 @@ class MIRAAgent(base_agent.BaseAgent):
         state = super()._get_checkpoint_extra_state()
         state["mira_wm"] = {
             "monotone_schema_version": MONOTONE_SCHEMA_VERSION,
-            "canonical_residual_dim": self._model._track_scale.in_dim,
+            "canonical_residual_dim": self._model._disc.in_dim,
             "disc_hidden_dims": list(self._model._disc.hidden_dims),
+            "disc_norm_train": self._model._disc.diff_norm.training_state_dict(),
             "wm_warmed_up": self._wm_warmed_up,
             "return_sampler": self._return_sampler.state_dict(),
         }
@@ -911,6 +903,8 @@ class MIRAAgent(base_agent.BaseAgent):
         mira_state = state.get("mira_wm")
         if mira_state is not None:
             self._wm_warmed_up = bool(mira_state.get("wm_warmed_up", False))
+            if "disc_norm_train" in mira_state:
+                self._model._disc.diff_norm.load_training_state_dict(mira_state["disc_norm_train"])
             if "return_sampler" in mira_state:
                 self._return_sampler.load_state_dict(mira_state["return_sampler"])
         super()._load_checkpoint_extra_state(state)

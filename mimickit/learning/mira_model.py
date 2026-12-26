@@ -1,12 +1,11 @@
-"""Unified MIRA model: LN+GELU Actor-Critic, 68-D World Model, SI Physical Metric, and Concave ADD Discriminator.
+"""Unified MIRA model: LN+GELU Actor-Critic, 68-D World Model, and Symmetric ADD Discriminator.
 
 Actor defaults to ``[2048, 1024, 512, 256]`` LayerNorm+GELU trunk,
 Critic to ``[512, 512, 256]`` LayerNorm+GELU with a single scalar value head,
-World Model to ``[2048, 2048, 2048]`` 68-D dynamics,
-Tracking scale to ``GeometricManifoldMetric`` (subsystem-balanced SI physical error normalization),
-and Single-Point Adversarial Discriminator to ``PositiveOrthantADDDiscriminator``
-(3-layer monotone concave ``[1024, 512, 256]`` with ``1/fan_in`` nonnegative init, BCE + mean-squared
-Both-GP, and official ADD ``softplus(D(z)) / softplus(D(0))`` reward).
+World Model to ``[2048, 2048, 2048]`` 68-D differentiable Lie dynamics,
+and Single-Point Adversarial Discriminator to ``SymmetricADDDiscriminator``
+(native ADD ``DiffNormalizer`` + 3-layer symmetric ellipsoidal-ReLU ``[1024, 512, 256]``,
+BCE + un-diluted L2-GP, and anchored official ADD ``softplus(D(x)) / softplus(D(0))`` reward).
 """
 
 from __future__ import annotations
@@ -22,8 +21,7 @@ import learning.distribution_gaussian_diag as distribution_gaussian_diag
 from learning.mira.lie_kinematics import LieGenCoordRepresentation
 from learning.mira.monotone import (
     MONOTONE_SCHEMA_VERSION,
-    GeometricManifoldMetric,
-    PositiveOrthantADDDiscriminator,
+    SymmetricADDDiscriminator,
 )
 from learning.mira.muon import build_ln_gelu_mlp
 from learning.mira.world_model import DynamicsModel
@@ -33,10 +31,11 @@ DEFAULT_ACTOR_HIDDEN = (2048, 1024, 512, 256)
 DEFAULT_CRITIC_HIDDEN = (512, 512, 256)
 DEFAULT_DYNAMICS_HIDDEN = (2048, 2048, 2048)
 DEFAULT_DISC_HIDDEN = (1024, 512, 256)
+DEFAULT_DISC_GP_WEIGHT = 0.045
 
 
 class MIRAModel(nn.Module):
-    """Unified MIRA model: Actor, Critic, World Model, SI Physical Scale, and Zero-Patch ADD Discriminator."""
+    """Unified MIRA model: Actor, Critic, World Model, and Symmetric ADD Discriminator."""
 
     def __init__(
         self,
@@ -55,8 +54,8 @@ class MIRAModel(nn.Module):
         critic_hidden = tuple(int(x) for x in config.get("critic_hidden_dims", DEFAULT_CRITIC_HIDDEN))
         dyn_hidden = tuple(int(x) for x in config.get("dynamics_hidden_dims", DEFAULT_DYNAMICS_HIDDEN))
         disc_hidden = tuple(int(x) for x in config.get("disc_hidden_dims", DEFAULT_DISC_HIDDEN))
+        disc_gp = float(config.get("disc_gp_weight", DEFAULT_DISC_GP_WEIGHT))
 
-        # Actor: [2048, 1024, 512, 256] + LayerNorm + GELU -> GaussianDiag head
         self._actor_layers = build_ln_gelu_mlp(obs_dim, actor_hidden)
         self._action_dist = distribution_gaussian_diag.DistributionGaussianDiagBuilder(
             actor_hidden[-1],
@@ -66,12 +65,10 @@ class MIRAModel(nn.Module):
             init_output_scale=float(config.get("actor_init_output_scale", 0.01)),
         )
 
-        # Single Scalar Critic: [512, 512, 256] + LayerNorm + GELU -> scalar value
         self._critic_layers = build_ln_gelu_mlp(obs_dim, critic_hidden)
         self._critic_out = nn.Linear(critic_hidden[-1], 1)
         nn.init.zeros_(self._critic_out.bias)
 
-        # Differentiable World Model
         if representation is None:
             representation = LieGenCoordRepresentation(env=env)
         self.dynamics = DynamicsModel(
@@ -80,17 +77,10 @@ class MIRAModel(nn.Module):
             hidden_dims=dyn_hidden,
         )
 
-        # Subsystem-balanced SI physical error normalization
-        self._track_scale = GeometricManifoldMetric(
+        self._disc = SymmetricADDDiscriminator(
             in_dim=representation.canonical_residual_dim,
-            err_dim=representation.physical_error_dim,
-            num_nonroot_joints=representation.num_nonroot_joints,
-            dof_size=representation.dof_size,
-        )
-        # Zero-patch monotone concave single-point ADD discriminator on nonnegative physical errors
-        self._disc = PositiveOrthantADDDiscriminator(
-            err_dim=self._track_scale.err_dim,
             hidden_dims=disc_hidden,
+            lam_gp=disc_gp,
         )
 
     def eval_actor(self, norm_obs: torch.Tensor):
@@ -99,15 +89,8 @@ class MIRAModel(nn.Module):
     def eval_critic(self, norm_obs: torch.Tensor) -> torch.Tensor:
         return self._critic_out(self._critic_layers(norm_obs))
 
-    def eval_reward(
-        self,
-        raw_residual: torch.Tensor,
-        dt: float,
-    ) -> torch.Tensor:
-        if not bool(self._disc.initialized.item()):
-            return self._track_scale.forward_reward(raw_residual, dt)
-        z_prior = self._track_scale.raw_to_normalized(raw_residual)
-        return self._disc.forward_reward(z_prior, dt)
+    def eval_reward(self, raw_residual: torch.Tensor, dt: float) -> torch.Tensor:
+        return self._disc.forward_reward(raw_residual, dt)
 
     def get_actor_params(self) -> List[nn.Parameter]:
         return list(self._actor_layers.parameters()) + list(self._action_dist.parameters())
@@ -119,16 +102,16 @@ class MIRAModel(nn.Module):
         return list(self.dynamics.parameters())
 
     def get_disc_params(self) -> List[nn.Parameter]:
-        return list(self._disc.parameters())
+        return self._disc.trainable_params()
 
 
 __all__ = [
     "DEFAULT_ACTOR_HIDDEN",
     "DEFAULT_CRITIC_HIDDEN",
+    "DEFAULT_DISC_GP_WEIGHT",
     "DEFAULT_DISC_HIDDEN",
     "DEFAULT_DYNAMICS_HIDDEN",
-    "GeometricManifoldMetric",
     "MIRAModel",
     "MONOTONE_SCHEMA_VERSION",
-    "PositiveOrthantADDDiscriminator",
+    "SymmetricADDDiscriminator",
 ]

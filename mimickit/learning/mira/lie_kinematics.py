@@ -277,11 +277,9 @@ class LieGenCoordRepresentation(nn.Module):
             self.register_buffer("key_body_ids", torch.empty(0, dtype=torch.long))
 
         # 124-D SE(3)-invariant signed canonical tracking tangent (+12-D for dynamic Carry box):
-        # [dp_root(3), dp_rel_bodies((J-1)*3), dtheta_all_bodies(J*3),
-        #  dv_root(3), dw_root(3), d_dof_vel(D), obj_canonical(...)]
+        # [dp_body_world(J*3), dtheta_body(J*3), dv_root(3), dw_root(3), d_dof_vel(D), obj_canonical(...)]
         self.human_canonical_dim = (
-            3
-            + self.num_nonroot_joints * 3
+            self.num_joints * 3
             + self.num_joints * 3
             + 3
             + 3
@@ -290,11 +288,6 @@ class LieGenCoordRepresentation(nn.Module):
         self.canonical_residual_dim = (
             self.human_canonical_dim + self.scene_object.canonical_residual_dim
         )
-
-        # SO(3)-invariant nonnegative physical error dim (60-D humanoid + optional 4-D box):
-        obj_res_dim = self.scene_object.canonical_residual_dim
-        obj_err_dim = 4 if obj_res_dim == 12 else obj_res_dim
-        self.physical_error_dim: int = 4 + 2 * self.num_nonroot_joints + self.dof_size + obj_err_dim
 
     def pack_state(
         self,
@@ -503,29 +496,22 @@ class LieGenCoordRepresentation(nn.Module):
         ref_obj_state: Optional[torch.Tensor] = None,
         env=None,
     ) -> torch.Tensor:
-        """Exact SE(3)-invariant signed canonical tracking residual (124-D humanoid + optional object).
+        """Exact SE(3)-invariant signed world-link canonical tracking residual (124-D humanoid + optional object).
 
-        Exact signed Lie-tangent lift of the 64-D ADD tracking space:
-            ``[dp_root (3), dp_rel_bodies ((J-1)*3), dtheta_all_bodies (J*3),
-               dv_root (3), dw_root (3), d_dof_vel (D), obj_residual (...)]``
-        with world translational and root velocity deltas rotated into ``ref_root_rot^{-1}``.
+        Layout:
+            ``[dp_body_world (J*3), dtheta_body (J*3), dv_root (3), dw_root (3), d_dof_vel (D), obj (...)]``
+        with all world translational and root velocity deltas rotated into ``ref_root_rot^{-1}``.
         """
-        rp, _, rv, rw, _, dv = self.unpack(state)
+        _, _, rv, rw, _, dv = self.unpack(state)
         q_inv = torch_util.quat_conjugate(ref_root_rot)
-        q_inv_b = q_inv.unsqueeze(-2).expand(
-            *body_pos.shape[:-2], self.num_nonroot_joints, 4
-        )
+        q_inv_all = q_inv.unsqueeze(-2).expand(*body_pos.shape[:-1], 4)
 
-        dp_root = torch_util.quat_rotate(q_inv, rp - ref_root_pos)
-        rel_bp = (body_pos[..., 1:, :] - rp.unsqueeze(-2)) - (
-            ref_body_pos[..., 1:, :] - ref_root_pos.unsqueeze(-2)
-        )
-        dp_body = torch_util.quat_rotate(q_inv_b, rel_bp).flatten(-2)
+        dp_body = torch_util.quat_rotate(q_inv_all, body_pos - ref_body_pos).flatten(-2)
         dth_body = safe_quat_log_diff(body_rot, ref_body_rot).flatten(-2)
         dv_root = torch_util.quat_rotate(q_inv, rv - ref_root_vel)
         dw_root = torch_util.quat_rotate(q_inv, rw - ref_root_avel)
         ddv = dv - ref_dof_vel
-        human = torch.cat((dp_root, dp_body, dth_body, dv_root, dw_root, ddv), dim=-1)
+        human = torch.cat((dp_body, dth_body, dv_root, dw_root, ddv), dim=-1)
 
         if self.scene_object.tracks_canonical_body and ref_obj_state is not None:
             obj_a = self.unpack_object(state) if state.shape[-1] == self.full_state_dim else None

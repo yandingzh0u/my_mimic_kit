@@ -1,4 +1,4 @@
-"""Welded MIRA contracts: Subsystem-Balanced SI Metric, Zero-Patch Pos60 ADD Discriminator, 68-D NRMSE WM, Muon, ReturnSampler, checkpoints."""
+"""Welded MIRA contracts: Pure Symmetric ADD Discriminator, 124-D World-Link Residual, 68-D NRMSE WM, Muon, ReturnSampler, checkpoints."""
 
 import copy
 import hashlib
@@ -21,13 +21,12 @@ from learning.mira import (
     BallObjectAdapter,
     BoxCarryObjectAdapter,
     CircularTrajectoryBuffer,
-    GeometricManifoldMetric,
     HybridMuonAdam,
     LieGenCoordRepresentation,
     MuonOptimizer,
     NullSceneObjectAdapter,
     PhaseReturnSampler,
-    PositiveOrthantADDDiscriminator,
+    SymmetricADDDiscriminator,
     compute_gaussian_tracking_reward,
     compute_soft_termination,
     env_has_scene_geometry,
@@ -39,6 +38,7 @@ from learning.mira_agent import MIRAAgent
 from learning.mira_model import (
     DEFAULT_ACTOR_HIDDEN,
     DEFAULT_CRITIC_HIDDEN,
+    DEFAULT_DISC_GP_WEIGHT,
     DEFAULT_DISC_HIDDEN,
     DEFAULT_DYNAMICS_HIDDEN,
     MIRAModel,
@@ -144,7 +144,7 @@ def test_differentiable_lie_log_precision_and_rotmat_roundtrip():
     torch.testing.assert_close(torch_util.quat_to_matrix(rotmat_to_quat(R)), R, rtol=1e-5, atol=1e-5)
 
 
-def test_welded_architecture_defaults_and_raynorm_invariants():
+def test_welded_architecture_defaults_and_world124_invariants():
     torch.manual_seed(7)
     env = MockHumanoidEnv()
     cfg = base_config()
@@ -152,15 +152,15 @@ def test_welded_architecture_defaults_and_raynorm_invariants():
     assert tuple(cfg["model"]["critic_hidden_dims"]) == DEFAULT_CRITIC_HIDDEN == (512, 512, 256)
     assert tuple(cfg["model"]["dynamics_hidden_dims"]) == DEFAULT_DYNAMICS_HIDDEN == (2048, 2048, 2048)
     assert tuple(cfg["model"].get("disc_hidden_dims", DEFAULT_DISC_HIDDEN)) == DEFAULT_DISC_HIDDEN == (1024, 512, 256)
+    assert float(cfg["model"].get("disc_gp_weight", DEFAULT_DISC_GP_WEIGHT)) == pytest.approx(0.045)
     assert "disc_activation" not in cfg["model"]
     assert "disc_hidden_dim" not in cfg["model"]
-    assert "disc_gp_weight" not in cfg["model"]
     assert "disc_logit_reg" not in cfg["model"]
     assert "disc_weight_decay" not in cfg
     assert "disc_tau" not in cfg["model"]
     assert "action_bound_weight" not in cfg
     assert "action_rate_weight" not in cfg
-    assert float(cfg["disc_lr"]) == pytest.approx(1e-2)
+    assert float(cfg["disc_lr"]) == pytest.approx(5e-4)
 
     model = MIRAModel(cfg["model"], env)
     actor_linears = [m for m in model._actor_layers if isinstance(m, torch.nn.Linear)]
@@ -168,85 +168,22 @@ def test_welded_architecture_defaults_and_raynorm_invariants():
     assert [m.out_features for m in actor_linears] == list(DEFAULT_ACTOR_HIDDEN)
     assert len(actor_lns) == len(DEFAULT_ACTOR_HIDDEN)
     assert model._critic_out.out_features == 1
+    assert not hasattr(model, "_track_scale")
 
-    ts = model._track_scale
     disc = model._disc
-    assert isinstance(ts, GeometricManifoldMetric)
-    assert isinstance(disc, PositiveOrthantADDDiscriminator)
-    assert MONOTONE_SCHEMA_VERSION == 40
-    assert ts.in_dim == 124
-    assert ts.err_dim == 60
-    assert ts.num_blocks == 2
-    assert disc.err_dim == 60
+    assert isinstance(disc, SymmetricADDDiscriminator)
+    assert MONOTONE_SCHEMA_VERSION == 50
+    assert disc.in_dim == 124
     assert disc.hidden_dims == (1024, 512, 256)
-    assert len(disc.weights) == 3
-    # Mean-preserving 1/fan_in init keeps 3-layer nonnegative activations O(1) instead of blowing up
-    init_logit = disc.forward_logit(torch.full((4, 60), 0.1))
-    assert torch.isfinite(init_logit).all() and -5.0 < init_logit.mean().item() < 0.0
-    for forbidden in ("gp_weight", "logit_reg", "d0_ema", "spread_ema", "rms_mult"):
-        assert not hasattr(disc, forbidden)
+    assert len(disc.layers) == 3
+    assert all(isinstance(lin, torch.nn.Linear) and lin.bias is not None for lin in disc.layers)
+    assert isinstance(disc.out, torch.nn.Linear) and disc.out.bias is not None
+    # Trainable params exclude frozen DiffNormalizer parameters
+    assert len(model.get_disc_params()) == 8  # 3*(W,b) + out*(W,b)
 
-    sc = ts.residual_scale
-    assert sc.shape == (60,) and torch.isfinite(sc).all() and (sc > 0.0).all()
-
-    # 1. Exact zero tracking energy E(0) == 0 <=> r(0) == dt, Product-Manifold SI homogeneity & outlier resistance
-    fake_raw = torch.randn(256, ts.in_dim) * 0.2
-    ts.update_scale_from_residuals(fake_raw * 30.0)
-    ts.update_scale_from_residuals(fake_raw * (1.0 / 30.0))
-    for _ in range(10):
-        ts.update_scale_from_residuals(fake_raw)
-    assert bool(ts.initialized.item())
-    assert ts.forward_energy(torch.zeros(1, ts.in_dim)).item() == pytest.approx(0.0, abs=1e-6)
-    # Exact Euclidean isotropy within T Q limbs/DoFs (1m on thigh == 1m on foot; 1rad/s on wrist == 1rad/s on knee)
-    torch.testing.assert_close(ts.residual_scale[1:15], ts.residual_scale[1].expand(14))
-    torch.testing.assert_close(ts.residual_scale[16:30], ts.residual_scale[16].expand(14))
-    torch.testing.assert_close(ts.residual_scale[32:60], ts.residual_scale[32].expand(28))
-    # Exact SI unit rescaling invariance (m->mm, rad->deg, m/s->km/h, rad/s->rpm)
-    ts_a = GeometricManifoldMetric(in_dim=124, err_dim=60)
-    ts_b = GeometricManifoldMetric(in_dim=124, err_dim=60)
-    unit_mult = torch.ones(124)
-    unit_mult[0:45] = 1000.0
-    unit_mult[45:90] = 180.0 / math.pi
-    unit_mult[90:93] = 3.6
-    unit_mult[93:124] = 60.0 / (2.0 * math.pi)
-    ts_a.update_scale_from_residuals(fake_raw)
-    ts_b.update_scale_from_residuals(fake_raw * unit_mult)
-    torch.testing.assert_close(
-        ts_a.forward_energy(fake_raw),
-        ts_b.forward_energy(fake_raw * unit_mult),
-        rtol=1e-3, atol=1e-3,
-    )
-    # Exact 50/50 product-manifold block parity when errors equal geometric unit scales
-    e_unit = torch.zeros(1, 60)
-    for u_idx, (_, idxs) in enumerate(ts_a._unit_specs):
-        e_unit[0, list(idxs)] = torch.exp(ts_a.log_mean[u_idx])
-    z_sq = (e_unit / ts_a.residual_scale).square()[0]
-    base_sq = z_sq[[0, 15, 30, 31]].sum().item()
-    body_sq = (z_sq[1:15].sum() + z_sq[16:30].sum() + z_sq[32:60].sum()).item()
-    assert base_sq == pytest.approx(0.5, abs=1e-5)
-    assert body_sq == pytest.approx(0.5, abs=1e-5)
-
-    # 2. Exact coordinate-wise monotonicity & Control-as-Inference exponential optimality r = dt * exp(-d_M)
-    dt = 1.0 / 30.0
-    x = torch.randn(64, ts.in_dim) * 0.2
-    r_zero = ts.forward_reward(torch.zeros(1, ts.in_dim), dt=dt)
-    r_x = ts.forward_reward(x, dt=dt)
-    r_smaller = ts.forward_reward(0.9 * x, dt=dt)
-    assert (r_x > 0.0).all() and (r_smaller > r_x).all()
-    assert abs(r_zero.item() - ts.max_step_reward(dt)) < 1e-6
-    assert abs(ts.max_step_reward(dt) - dt) < 1e-12
-    f_probe = torch.tensor([0.0, 0.5, 1.0, 2.0, 5.0], requires_grad=True)
-    r_probe = ts.energy_to_reward(f_probe, dt=dt)
-    torch.testing.assert_close(r_probe.detach(), dt * torch.exp(-f_probe.detach()), rtol=1e-6, atol=1e-6)
-    dr_df = -torch.autograd.grad(r_probe.sum(), f_probe)[0]
-    torch.testing.assert_close(dr_df, dt * torch.exp(-f_probe.detach()), rtol=1e-6, atol=1e-6)
-    x_huge = torch.full((1, ts.in_dim), 50.0)
-    assert torch.isfinite(ts.forward_energy(x_huge)).all()
-    assert torch.isfinite(ts.forward_reward(x_huge, dt=dt)).all()
-
-    # 3. Exact global SE(3), antipodal double-cover invariance & ADD obs parity of 124-D residual
+    # 1. Exact global SE(3), antipodal double-cover invariance, and world-link coupling of 124-D residual
     rep = model.dynamics.representation
-    (policy, p), (reference, r) = physical_pair(env, count=12)
+    (_, p), (_, r) = physical_pair(env, count=12)
     s_a = rep.pack_state(p[0], p[1], p[4], p[5], p[7], p[6])
     s_b = rep.pack_state(r[0], r[1], r[4], r[5], r[7], r[6])
 
@@ -255,6 +192,14 @@ def test_welded_architecture_defaults_and_raynorm_invariants():
     torch.testing.assert_close(
         rep.canonical_signed_residual(s_a, s_a), torch.zeros_like(res_orig), rtol=0, atol=1e-6
     )
+
+    # Pure vertical root translation shifts ALL 15 world-link position deltas identically (no root starvation)
+    s_dz = s_a.clone()
+    s_dz[:, 2] += 0.25
+    res_dz = rep.canonical_signed_residual(s_dz, s_a)
+    dp_15 = res_dz[:, :45].reshape(12, 15, 3)
+    torch.testing.assert_close(dp_15, dp_15[:, :1, :].expand_as(dp_15), rtol=1e-5, atol=1e-5)
+    torch.testing.assert_close(dp_15.norm(dim=-1), torch.full((12, 15), 0.25), rtol=1e-5, atol=1e-5)
 
     # Double-cover sign flip q -> -q leaves 124-D signed residual identical
     s_a_neg = s_a.clone()
@@ -284,19 +229,21 @@ def test_welded_architecture_defaults_and_raynorm_invariants():
 
     # Smooth finite gradient flow back into state_a (even at s_a == s_b)
     s_a_grad = s_a.detach().clone().requires_grad_(True)
-    ts.forward_energy(rep.canonical_signed_residual(s_a_grad, s_a)).sum().backward()
+    disc.forward_reward(rep.canonical_signed_residual(s_a_grad, s_a), dt=1.0 / 30.0).sum().backward()
     assert torch.isfinite(s_a_grad.grad).all()
-    assert torch.allclose(s_a_grad.grad, torch.zeros_like(s_a_grad.grad), atol=1e-2)
+    assert torch.allclose(s_a_grad.grad, torch.zeros_like(s_a_grad.grad), atol=1e-5)
 
 
-def test_positive_orthant_add_disc_separates_zero_and_caps_reward():
+def test_symmetric_add_disc_theorems_and_reward_properties():
     torch.manual_seed(13)
-    disc = PositiveOrthantADDDiscriminator(err_dim=60, hidden_dims=(128, 64, 32))
-    opt = torch.optim.SGD(disc.parameters(), lr=2e-2, momentum=0.9)
+    disc = SymmetricADDDiscriminator(in_dim=124, hidden_dims=(128, 64, 32), lam_gp=0.045)
+    opt = torch.optim.Adam(disc.trainable_params(), lr=1e-3)
+    scales = torch.linspace(0.05, 4.0, 124)
 
-    for _ in range(80):
-        z_neg = torch.randn(128, 60).abs() * 0.15 + 0.02
-        loss, stats = disc.compute_loss(z_neg)
+    for _ in range(60):
+        raw_neg = torch.randn(128, 124) * scales
+        disc.update_normalizer(raw_neg)
+        loss, stats = disc.compute_loss(raw_neg)
         opt.zero_grad()
         loss.backward()
         opt.step()
@@ -308,32 +255,45 @@ def test_positive_orthant_add_disc_separates_zero_and_caps_reward():
     )
     assert stats["disc_d0"].item() > stats["disc_dn"].item() + 0.5
     assert stats["disc_cos_rad"].item() > 0.7
-    # Theorem: deep monotone concave h_{l+1}=log(1+|W_l|h_l), D=b-|w_out|.h_L has 0% wrong-sign gradients
+    # Theorem 1: exact zero component-wise wrong-sign gradients (x_k * dD/dx_k <= 0)
     assert stats["disc_nm"].item() == pytest.approx(0.0, abs=1e-7)
 
+    # Theorem 2: exact even symmetry D(-x) == D(x) & zero exploitation D(x) <= D(0)
+    x_rand = torch.randn(64, 124) * scales
+    d_pos = disc.forward_logit(x_rand)
+    d_neg = disc.forward_logit(-x_rand)
+    d0 = disc.eval_pos_logit()
+    torch.testing.assert_close(d_pos, d_neg, rtol=1e-5, atol=1e-5)
+    assert (d_pos <= d0 + 1e-6).all()
+
+    # Theorem 3: exact coordinate-wise monotonicity & anchored official ADD softplus reward
     dt = 1.0 / 30.0
-    z_zero = torch.zeros(1, 60)
-    z_small = torch.full((8, 60), 0.08)
-    z_large = torch.full((8, 60), 0.30)
-    z_huge = torch.full((8, 60), 10.0)
-    r_zero = disc.forward_reward(z_zero, dt=dt)
-    r_small = disc.forward_reward(z_small, dt=dt)
-    r_large = disc.forward_reward(z_large, dt=dt)
-    r_huge = disc.forward_reward(z_huge, dt=dt)
-    sp0 = torch.nn.functional.softplus(disc.b).detach()
+    x_zero = torch.zeros(1, 124)
+    x_small = torch.randn(8, 124) * (0.2 * scales)
+    x_large = 3.0 * x_small
+    x_huge = 25.0 * x_small
+    r_zero = disc.forward_reward(x_zero, dt=dt)
+    r_small = disc.forward_reward(x_small, dt=dt)
+    r_large = disc.forward_reward(x_large, dt=dt)
+    r_huge = disc.forward_reward(x_huge, dt=dt)
+    sp0 = torch.nn.functional.softplus(d0).detach()
     torch.testing.assert_close(
-        r_small, dt * torch.nn.functional.softplus(disc.forward_logit(z_small)) / sp0, rtol=1e-6, atol=1e-6
+        r_small, dt * torch.nn.functional.softplus(disc.forward_logit(x_small)) / sp0, rtol=1e-6, atol=1e-6
     )
     assert r_zero.item() == pytest.approx(dt, rel=1e-6, abs=1e-6)
     assert disc.max_step_reward(dt) == pytest.approx(dt, rel=1e-6, abs=1e-6)
     assert (r_zero > r_small).all() and (r_small > r_large).all() and (r_large > r_huge).all() and (r_huge > 0.0).all()
-    # Non-vanishing, strictly non-positive BPTT gradient on hard errors (||z_large|| ~ 2.3) and extreme outliers
-    z_probe = z_large.clone().requires_grad_(True)
-    disc.forward_reward(z_probe, dt=dt).sum().backward()
-    assert torch.isfinite(z_probe.grad).all() and (z_probe.grad <= 0.0).all() and z_probe.grad.norm().item() > 1e-4
-    z_ext = z_huge.clone().requires_grad_(True)
-    disc.forward_reward(z_ext, dt=dt).sum().backward()
-    assert torch.isfinite(z_ext.grad).all() and (z_ext.grad <= 0.0).all()
+
+    # Coordinate-wise BPTT reward gradient strictly pushes every signed residual toward 0 (x_k * dr/dx_k <= 0)
+    x_probe = x_large.clone().requires_grad_(True)
+    disc.forward_reward(x_probe, dt=dt).sum().backward()
+    assert torch.isfinite(x_probe.grad).all()
+    assert ((x_probe.detach() * x_probe.grad) <= 1e-7).all()
+    assert x_probe.grad.norm().item() > 1e-4
+
+    x_ext = x_huge.clone().requires_grad_(True)
+    disc.forward_reward(x_ext, dt=dt).sum().backward()
+    assert torch.isfinite(x_ext.grad).all() and ((x_ext.detach() * x_ext.grad) <= 1e-7).all()
 
 
 def test_minimax_disc_update_and_quadrature_nrmse_loss():
@@ -368,19 +328,17 @@ def test_minimax_disc_update_and_quadrature_nrmse_loss():
         agent._exp_buffer.record("disc_valid", torch.ones(4, dtype=torch.bool))
         agent._exp_buffer.inc()
 
-    # 1. _update_wm trains dynamics cleanly; _update_disc trains native Pos60 ADD disc with SGD
+    # 1. _update_wm trains dynamics cleanly; _update_disc updates DiffNormalizer and trains SymmetricADD with Adam
     wm_info = agent._update_wm(4)
     assert "wm_loss" in wm_info
     assert not bool(agent._model._disc.initialized.item())
 
-    agent._update_track_scale()
-    assert bool(agent._model._track_scale.initialized.item())
-    assert (agent._model._track_scale.residual_scale != 1.0).any()
-
     disc_info = agent._update_disc()
     assert bool(agent._model._disc.initialized.item())
+    assert int(agent._model._disc.diff_norm.get_count().item()) == 64
+    assert (agent._model._disc.diff_norm.get_abs_mean() != 1.0).any()
     assert agent._disc_replay.size == 64
-    assert isinstance(agent._disc_optimizer, torch.optim.SGD)
+    assert isinstance(agent._disc_optimizer, torch.optim.Adam)
     for key in ("disc_loss", "disc_cls_loss", "disc_gp", "disc_d0", "disc_dn", "disc_gn", "disc_cos_rad", "disc_nm"):
         assert key in disc_info and torch.isfinite(disc_info[key]).all()
     assert all(not param.requires_grad for param in agent._model.get_disc_params())
@@ -461,7 +419,7 @@ def test_minimax_disc_update_and_quadrature_nrmse_loss():
     finally:
         agent._rep.state_loss_blocks = orig_blocks_fn
 
-    # 6. Cosine LR schedule scales actor/critic/wm cleanly while keeping native ADD SGD lr constant
+    # 6. Cosine LR schedule scales actor, critic, wm, and disc cleanly
     assert set(agent._get_optimizers().keys()) == {"actor", "critic", "wm", "disc"}
     agent._lr_decay_iters = 100
     agent._lr_min_ratio = 0.15
@@ -470,7 +428,7 @@ def test_minimax_disc_update_and_quadrature_nrmse_loss():
     assert abs(agent._disc_optimizer.param_groups[0]["lr"] - agent._disc_lr) < 1e-9
     agent._iter = 100
     assert abs(agent._update_lr_schedule() - 0.15) < 1e-6
-    assert abs(agent._disc_optimizer.param_groups[0]["lr"] - agent._disc_lr) < 1e-9
+    assert abs(agent._disc_optimizer.param_groups[0]["lr"] - agent._disc_lr * 0.15) < 1e-9
 
 
 # ---------------------------------------------------------------------------
@@ -622,15 +580,13 @@ def test_checkpoint_roundtrip_and_strict_guards(tmp_path):
     s_r = torch.cat((r[0], r[1], r[4], r[5], r[7].flatten(-2), r[6]), dim=-1)
     res_pair = agent._rep.canonical_signed_residual(s_p, s_r)
 
-    # Set non-trivial GeometricManifoldMetric & PositiveOrthantADDDiscriminator state; verify bit-exact roundtrip
+    # Set non-trivial SymmetricADDDiscriminator + DiffNormalizer state; verify bit-exact roundtrip
     torch.manual_seed(9)
-    ddim = agent._model._track_scale.err_dim
-    assert ddim == 60
-    scales = torch.exp(torch.randn(ddim) * 0.5)
-    agent._model._track_scale.residual_scale.copy_(scales)
-    agent._model._track_scale.initialized.fill_(True)
-    agent._model._disc.w_out.data.fill_(0.05)
-    agent._model._disc.b.data.fill_(0.8)
+    ddim = agent._model._disc.in_dim
+    assert ddim == 124
+    agent._model._disc.update_normalizer(res_pair)
+    agent._model._disc.out.weight.data.fill_(0.05)
+    agent._model._disc.out.bias.data.fill_(0.8)
     agent._model._disc.initialized.fill_(True)
 
     sd = agent.state_dict()
@@ -643,20 +599,19 @@ def test_checkpoint_roundtrip_and_strict_guards(tmp_path):
     restored.resume(ckpt)
     assert restored._iter == 12
     assert bool(restored._model._disc.initialized.item())
-    assert bool(restored._model._track_scale.initialized.item())
     torch.testing.assert_close(
-        restored._model._track_scale.residual_scale,
-        agent._model._track_scale.residual_scale,
+        restored._model._disc.diff_norm.get_abs_mean(),
+        agent._model._disc.diff_norm.get_abs_mean(),
         rtol=0, atol=0,
     )
     torch.testing.assert_close(
-        restored._model._disc.w_out,
-        agent._model._disc.w_out,
+        restored._model._disc.out.weight,
+        agent._model._disc.out.weight,
         rtol=0, atol=0,
     )
     torch.testing.assert_close(
-        restored._model._disc.b,
-        agent._model._disc.b,
+        restored._model._disc.out.bias,
+        agent._model._disc.out.bias,
         rtol=0, atol=0,
     )
     torch.testing.assert_close(
@@ -665,15 +620,15 @@ def test_checkpoint_roundtrip_and_strict_guards(tmp_path):
         rtol=0, atol=0,
     )
 
-    # Verify invalid GeometricManifoldMetric buffers fail loudly
+    # Verify invalid DiffNormalizer buffers fail loudly
     bad_sd = copy.deepcopy(sd)
-    bad_sd["_model._track_scale.residual_scale"] = torch.full((ddim,), float("nan"))
-    with pytest.raises(RuntimeError, match="Invalid GeometricManifoldMetric buffer"):
+    bad_sd["_model._disc.diff_norm._mean_abs"] = torch.full((ddim,), float("nan"))
+    with pytest.raises(RuntimeError, match="Invalid SymmetricADDDiscriminator DiffNormalizer buffer"):
         restored.load_state_dict(bad_sd, strict=True)
 
     bad_sd2 = copy.deepcopy(sd)
-    bad_sd2["_model._track_scale.residual_scale"] = torch.zeros(ddim)
-    with pytest.raises(RuntimeError, match="Invalid GeometricManifoldMetric buffer"):
+    bad_sd2["_model._disc.diff_norm._mean_abs"] = torch.zeros(ddim)
+    with pytest.raises(RuntimeError, match="Invalid SymmetricADDDiscriminator DiffNormalizer buffer"):
         restored.load_state_dict(bad_sd2, strict=True)
 
 
@@ -804,23 +759,14 @@ def test_box_carry_object_adapter_matches_carry_geometry_and_canonical_residual(
     obs_tail.sum().backward()
     assert torch.isfinite(state.grad).all()
 
-    # Verify BoxCarry extends 124-D -> 136-D canonical residual & 60-D -> 64-D physical errors cleanly
-    disc_carry = GeometricManifoldMetric(
+    # Verify BoxCarry extends 124-D -> 136-D canonical residual & SymmetricADDDiscriminator cleanly
+    disc_carry = SymmetricADDDiscriminator(
         in_dim=rep.canonical_residual_dim,
-        err_dim=rep.physical_error_dim,
-        num_nonroot_joints=rep.num_nonroot_joints,
-        dof_size=rep.dof_size,
+        hidden_dims=(64, 32, 16),
+        lam_gp=0.045,
     )
-    assert disc_carry.in_dim == 136 and disc_carry.err_dim == 64 and disc_carry.num_blocks == 3
-    disc_carry.update_scale_from_residuals(torch.randn(32, 136) * 0.1)
-    # Verify exact 1/3 : 1/3 : 1/3 parity across T SE(3)_base x T Q_body x T SE(3)_obj
-    e_c = torch.zeros(1, 64)
-    for u_idx, (_, idxs) in enumerate(disc_carry._unit_specs):
-        e_c[0, list(idxs)] = torch.exp(disc_carry.log_mean[u_idx])
-    zc_sq = (e_c / disc_carry.residual_scale).square()[0]
-    assert zc_sq[[0, 15, 30, 31]].sum().item() == pytest.approx(1.0 / 3.0, abs=1e-5)
-    assert (zc_sq[1:15].sum() + zc_sq[16:30].sum() + zc_sq[32:60].sum()).item() == pytest.approx(1.0 / 3.0, abs=1e-5)
-    assert zc_sq[60:64].sum().item() == pytest.approx(1.0 / 3.0, abs=1e-5)
+    assert disc_carry.in_dim == 136
+    disc_carry.update_normalizer(torch.randn(32, 136) * 0.1)
     ref_near = torch.cat((p[0], p[1], p[4], p[5], p[7].flatten(-2), p[6], ref_box[:8]), dim=-1)
     state_g = state.detach().clone().requires_grad_(True)
     res_carry = rep.canonical_signed_residual(state_g, ref_near, env=env)

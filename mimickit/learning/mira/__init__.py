@@ -1,4 +1,4 @@
-"""Core building blocks for MIRA (Subsystem-Balanced SI Scale + Native Positive-Orthant ADD + 68-D WM)."""
+"""Core building blocks for MIRA (Pure Symmetric ADD Discriminator + 68-D Differentiable World Model BPTT)."""
 
 from learning.mira.lie_kinematics import (
     LieGenCoordRepresentation,
@@ -15,11 +15,8 @@ from learning.mira.lie_kinematics import (
 )
 from learning.mira.monotone import (
     MONOTONE_SCHEMA_VERSION,
-    GeometricManifoldMetric,
-    PositiveOrthantADDDiscriminator,
     ResidualReplayBuffer,
-    product_manifold_si_blocks,
-    raw_canonical_to_physical_errors,
+    SymmetricADDDiscriminator,
 )
 from learning.mira.muon import HybridMuonAdam, MuonOptimizer, build_ln_gelu_mlp
 from learning.mira.return_sampler import PhaseReturnSampler
@@ -46,17 +43,16 @@ __all__ = [
     "BoxCarryObjectAdapter",
     "CircularTrajectoryBuffer",
     "DynamicsModel",
-    "GeometricManifoldMetric",
     "HybridMuonAdam",
     "LieGenCoordRepresentation",
     "MONOTONE_SCHEMA_VERSION",
     "MuonOptimizer",
     "NullSceneObjectAdapter",
     "PhaseReturnSampler",
-    "PositiveOrthantADDDiscriminator",
     "ResidualReplayBuffer",
     "RunningNorm",
     "SceneObjectAdapter",
+    "SymmetricADDDiscriminator",
     "build_ln_gelu_mlp",
     "build_scene_object_adapter",
     "calc_heading_quat_inv_diff",
@@ -65,9 +61,7 @@ __all__ = [
     "compute_soft_termination",
     "env_has_scene_geometry",
     "prefetch_reference_horizon",
-    "product_manifold_si_blocks",
     "quat_to_tan_norm_diff",
-    "raw_canonical_to_physical_errors",
     "rotmat_to_quat",
     "safe_abs",
     "safe_axis_angle_to_quat",

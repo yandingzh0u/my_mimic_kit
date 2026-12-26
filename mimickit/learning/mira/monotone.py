@@ -1,245 +1,37 @@
-"""MIRA: Subsystem-Balanced SI Physical Normalization + Monotone Concave ADD Discriminator.
+"""Pure single-point (Real = 0) symmetric ADD discriminator for differentiable BPTT control.
 
-Zero-patch single-point (``Real = 0``) adversarial tracking on nonnegative physical errors ``z >= 0``:
-  1. ``GeometricManifoldMetric`` converts canonical tracking residuals into nonnegative physical error
-     magnitudes ``e >= 0`` (60-D humanoid, 64-D with dynamic box) and normalizes each SI unit inside
-     ``base_se3 x body_q (x obj_se3)`` for exact subsystem parity, yielding ``z = e / s >= 0``.
-  2. ``PositiveOrthantADDDiscriminator`` defines a deep strictly monotone concave discriminator:
-       ``h_0 = clamp(z, min=0)``, ``h_{l+1} = log(1 + |W_l| h_l)``, ``D(z) = b - |w_out| . h_L``
-     with nonnegative mean-preserving ``1 / fan_in`` initialization on hidden-to-hidden and output
-     layers, guaranteeing ``D(z) <= D(0) = b`` (0% BPTT exploitation) and ``dD/dz_i <= 0`` everywhere
-     (0% wrong-sign BPTT gradients), trained with zero-patch single-point ADD BCE + mean-squared Both-GP:
-       ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(z), 0)) + 0.5 * (mean((grad D(0))^2) + mean((grad D(z))^2))``
-     and the official ADD reward ``-log(1 - sigmoid(D)) = softplus(D)`` anchored at ``D(0) = b``:
-       ``r_t = dt * softplus(D(z)) / softplus(D(0)) in (0, dt]``.
+Bridges Adversarial Differential Discriminators (ADD) with differentiable world-model BPTT:
+  - Native coordinate-wise ADD ``DiffNormalizer``: ``x = DiffNormalizer(delta) / sqrt(d)``
+  - 3 identical standard ``nn.Linear(..., bias=True)`` hidden layers + 1 linear logit head:
+      ``h_0 = x``,
+      ``h_l = ReLU(sqrt(|W_l| h_{l-1}^2 + eps^2) + b_l)`` (l = 1..L),
+      ``D(x) = -|w_out|^T h_L + b_out``
+  - Exact global theorems on all of ``R^d``:
+      * Even symmetry ``D(-x) = D(x)`` and ``C^inf`` smoothness at ``x = 0``;
+      * Component-wise monotonicity ``x_k * dD/dx_k <= 0`` (0% wrong-sign BPTT gradients);
+      * Unique global maximum at zero error ``D(x) <= D(0)`` (0% BPTT exploitation).
+  - Official ADD single-point BCE + un-diluted L2-GP and anchored softplus reward:
+      ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(x), 0)) + lam_gp * E[||grad_x D(x)||_2^2]``,
+      ``r_t = dt * softplus(D(x)) / softplus(D(0)) in (0, dt]``.
 """
 
 from __future__ import annotations
 
 import math
-from typing import Dict, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import torch
 from torch import nn
 import torch.nn.functional as F
 
-
-MONOTONE_SCHEMA_VERSION = 40
-
-
-def raw_canonical_to_physical_errors(
-    raw_residual: torch.Tensor,
-    num_nonroot_joints: int = 14,
-    dof_size: int = 28,
-    eps: float = 1e-4,
-) -> torch.Tensor:
-    """Convert SE(3)-invariant signed canonical residual into nonnegative physical errors ``e >= 0``."""
-    def _snorm(v: torch.Tensor) -> torch.Tensor:
-        return torch.sqrt(v.square().sum(dim=-1) + eps * eps) - eps
-
-    prefix = raw_residual.shape[:-1]
-    p = 0
-    rp = _snorm(raw_residual[..., p : p + 3]).unsqueeze(-1)
-    p += 3
-    bp = _snorm(raw_residual[..., p : p + num_nonroot_joints * 3].reshape(*prefix, num_nonroot_joints, 3))
-    p += num_nonroot_joints * 3
-    rr = _snorm(raw_residual[..., p : p + 3]).unsqueeze(-1)
-    p += 3
-    br = _snorm(raw_residual[..., p : p + num_nonroot_joints * 3].reshape(*prefix, num_nonroot_joints, 3))
-    p += num_nonroot_joints * 3
-    rv = _snorm(raw_residual[..., p : p + 3]).unsqueeze(-1)
-    p += 3
-    av = _snorm(raw_residual[..., p : p + 3]).unsqueeze(-1)
-    p += 3
-    dv = torch.sqrt(raw_residual[..., p : p + dof_size].square() + eps * eps) - eps
-    p += dof_size
-
-    parts = [rp, bp, rr, br, rv, av, dv]
-    rem = raw_residual.shape[-1] - p
-    if rem == 12:
-        for k in range(4):
-            parts.append(_snorm(raw_residual[..., p + k * 3 : p + (k + 1) * 3]).unsqueeze(-1))
-    elif rem > 0:
-        parts.append(torch.sqrt(raw_residual[..., p:].square() + eps * eps) - eps)
-    return torch.cat(parts, dim=-1)
+from learning.diff_normalizer import DiffNormalizer
 
 
-def product_manifold_si_blocks(
-    err_dim: int,
-    num_nonroot_joints: int = 14,
-    dof_size: int = 28,
-) -> Tuple[Tuple[str, Tuple[Tuple[str, Tuple[int, ...]], ...]], ...]:
-    """Subsystem decomposition ``base_se3 x body_q (x obj_se3)`` grouped by SI physical units."""
-    j = int(num_nonroot_joints)
-    d = int(dof_size)
-    base_dim = 4 + 2 * j + d
-    if err_dim < base_dim:
-        raise ValueError(f"err_dim={err_dim} < base humanoid physical error dim {base_dim}")
-
-    blocks = [
-        # Subsystem 1: Floating Base — 4 SI units (RP[m], RR[rad], RV[m/s], AV[rad/s])
-        (
-            "base_se3",
-            (("m", (0,)), ("rad", (1 + j,)), ("m/s", (2 + 2 * j,)), ("rad/s", (3 + 2 * j,))),
-        ),
-        # Subsystem 2: Articulated Body — 3 SI units (BP[m], BR[rad], DV[rad/s])
-        (
-            "body_q",
-            (
-                ("m", tuple(range(1, 1 + j))),
-                ("rad", tuple(range(2 + j, 2 + 2 * j))),
-                ("rad/s", tuple(range(4 + 2 * j, base_dim))),
-            ),
-        ),
-    ]
-    rem = int(err_dim) - base_dim
-    if rem == 4:
-        # Subsystem 3: Dynamic Rigid Scene Object (OP[m], OR[rad], OV[m/s], OW[rad/s])
-        blocks.append((
-            "obj_se3",
-            (
-                ("m", (base_dim,)),
-                ("rad", (base_dim + 1,)),
-                ("m/s", (base_dim + 2,)),
-                ("rad/s", (base_dim + 3,)),
-            ),
-        ))
-    elif rem > 0:
-        blocks.append(("extra", (("extra", tuple(range(base_dim, int(err_dim)))),)))
-    return tuple(blocks)
-
-
-class GeometricManifoldMetric(nn.Module):
-    """Parameter-free subsystem-balanced SI physical error normalization.
-
-    Estimates each SI-unit scale via the sample-weighted geometric mean:
-      ``sigma_{b,u}^{(t)} = exp((1/t) * sum_{k=1}^t log mu_{b,u}^{(k)})``
-    with subsystem parity scale ``s_i^{(t)} = sigma_{b,u}^{(t)} * sqrt(|B| * |b|)``,
-    yielding unit-energy normalized physical errors ``z = e / s^{(t)} >= 0``.
-    """
-
-    def __init__(
-        self,
-        in_dim: int = 124,
-        err_dim: int = 60,
-        residual_scale: Optional[torch.Tensor] = None,
-        num_nonroot_joints: int = 14,
-        dof_size: int = 28,
-        norm_eps: float = 1e-4,
-    ):
-        super().__init__()
-        self.in_dim = int(in_dim)
-        self.err_dim = int(err_dim)
-        self.num_nonroot_joints = int(num_nonroot_joints)
-        self.dof_size = int(dof_size)
-        self.norm_eps = float(norm_eps)
-        self.manifold_blocks = product_manifold_si_blocks(
-            self.err_dim, self.num_nonroot_joints, self.dof_size
-        )
-        self.num_blocks = len(self.manifold_blocks)
-        self._unit_specs: Tuple[Tuple[float, Tuple[int, ...]], ...] = tuple(
-            (math.sqrt(float(self.num_blocks * sum(len(idxs) for _, idxs in units))), idxs)
-            for _, units in self.manifold_blocks
-            for _, idxs in units
-        )
-        self.num_si_units = len(self._unit_specs)
-
-        if residual_scale is None:
-            scale_t = torch.ones(self.err_dim, dtype=torch.float32)
-        else:
-            scale_t = torch.as_tensor(residual_scale, dtype=torch.float32).detach().clone().reshape(-1)
-            if (
-                scale_t.shape != (self.err_dim,)
-                or not torch.isfinite(scale_t).all()
-                or (scale_t <= 0.0).any()
-            ):
-                raise ValueError(
-                    f"residual_scale must be finite positive [{self.err_dim}], got {scale_t.shape}"
-                )
-
-        self.register_buffer("residual_scale", scale_t)
-        self.register_buffer("scale_count", torch.zeros((), dtype=torch.long))
-        self.register_buffer("log_mean", torch.zeros(self.num_si_units, dtype=torch.float32))
-        self.register_buffer("initialized", torch.tensor(residual_scale is not None, dtype=torch.bool))
-
-    @torch.no_grad()
-    def update_scale_from_residuals(self, raw_residual: torch.Tensor) -> None:
-        """Exact sample-weighted geometric mean per SI unit."""
-        if raw_residual.shape[0] == 0:
-            return
-        if raw_residual.shape[-1] != self.in_dim:
-            raise ValueError(
-                f"Expected [..., {self.in_dim}] canonical residuals, got {tuple(raw_residual.shape)}"
-            )
-        e = raw_canonical_to_physical_errors(
-            raw_residual.detach().float().reshape(-1, self.in_dim),
-            num_nonroot_joints=self.num_nonroot_joints,
-            dof_size=self.dof_size,
-            eps=self.norm_eps,
-        )
-        n_new = int(e.shape[0])
-        n_old = int(self.scale_count.item())
-        n_tot = n_old + n_new
-        new_log = torch.empty(self.num_si_units, device=self.log_mean.device, dtype=torch.float32)
-        for u_idx, (_, idxs) in enumerate(self._unit_specs):
-            new_log[u_idx] = torch.log(e[:, idxs].mean().clamp_min(1e-4))
-        if n_old == 0:
-            self.log_mean.copy_(new_log)
-        else:
-            self.log_mean.mul_(float(n_old) / float(n_tot)).add_(
-                new_log, alpha=float(n_new) / float(n_tot)
-            )
-        self.scale_count.fill_(n_tot)
-
-        sigma_u = torch.exp(self.log_mean).clamp_min(1e-4)
-        sc = torch.ones(self.err_dim, device=self.residual_scale.device, dtype=torch.float32)
-        for u_idx, (factor, idxs) in enumerate(self._unit_specs):
-            sc[list(idxs)] = sigma_u[u_idx] * factor
-        self.residual_scale.copy_(sc)
-        self.initialized.fill_(True)
-
-    def raw_to_normalized(self, raw_residual: torch.Tensor) -> torch.Tensor:
-        if raw_residual.shape[-1] != self.in_dim:
-            raise ValueError(
-                f"Expected [..., {self.in_dim}] canonical residuals, got {tuple(raw_residual.shape)}"
-            )
-        e = raw_canonical_to_physical_errors(
-            raw_residual,
-            num_nonroot_joints=self.num_nonroot_joints,
-            dof_size=self.dof_size,
-            eps=self.norm_eps,
-        )
-        return e / self.residual_scale.to(device=e.device, dtype=e.dtype)
-
-    def forward_energy(self, raw_residual: torch.Tensor) -> torch.Tensor:
-        """Smooth dimensionless distance ``d = sqrt(||z||_2^2 + eps^2) - eps`` of shape ``(..., 1)``."""
-        z = self.raw_to_normalized(raw_residual)
-        eps = self.norm_eps
-        return torch.sqrt(z.square().sum(dim=-1, keepdim=True) + eps * eps) - eps
-
-    def energy_to_reward(self, e_val: torch.Tensor, dt: float) -> torch.Tensor:
-        """Exponential tracking reward ``dt * exp(-d) in (0, dt]``."""
-        return float(dt) * torch.exp(-e_val.clamp_min(0.0))
-
-    def forward_reward(self, raw_residual: torch.Tensor, dt: float) -> torch.Tensor:
-        return self.energy_to_reward(self.forward_energy(raw_residual).squeeze(-1), dt)
-
-    def max_step_reward(self, dt: float) -> float:
-        return float(dt)
-
-    def _load_from_state_dict(
-        self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
-    ):
-        saved = state_dict.get(prefix + "residual_scale")
-        if saved is not None and (not torch.isfinite(saved).all() or (saved <= 0).any()):
-            error_msgs.append(f"Invalid GeometricManifoldMetric buffer: {prefix}residual_scale")
-        super()._load_from_state_dict(
-            state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
-        )
+MONOTONE_SCHEMA_VERSION = 50
 
 
 class ResidualReplayBuffer:
-    """Circular GPU replay buffer storing canonical tracking residuals for ADD discriminator training."""
+    """Circular GPU replay buffer with consistent per-iteration cap for ADD discriminator training."""
 
     def __init__(self, capacity: int, res_dim: int, device: torch.device):
         self.capacity = int(capacity)
@@ -255,15 +47,10 @@ class ResidualReplayBuffer:
         n = int(res.shape[0])
         if n == 0:
             return
-        if max_samples is not None:
-            if self.size < self.capacity:
-                n_push = min(n, self.capacity - self.size)
-            else:
-                n_push = min(n, int(max_samples))
-            if n_push < n:
-                perm = torch.randperm(n, device=self.device)[:n_push]
-                res = res[perm]
-                n = n_push
+        if max_samples is not None and n > int(max_samples):
+            perm = torch.randperm(n, device=self.device)[: int(max_samples)]
+            res = res[perm]
+            n = int(max_samples)
         if n >= self.capacity:
             self.residuals.copy_(res[-self.capacity :])
             self.ptr = 0
@@ -285,85 +72,116 @@ class ResidualReplayBuffer:
         return self.residuals[idx]
 
 
-class PositiveOrthantADDDiscriminator(nn.Module):
-    """Zero-patch deep monotone concave single-point ADD discriminator.
+class SymmetricADDDiscriminator(nn.Module):
+    """Single-point (Real = 0) symmetric ellipsoidal-ReLU ADD discriminator with native DiffNormalizer."""
 
-    Forward:
-      ``h_0 = clamp(z, min=0)``, ``h_{l+1} = log(1 + |W_l| h_l)``, ``D(z) = b - |w_out| . h_L``.
-    Objective:
-      ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(z), 0)) + 0.5 * (mean((grad D(0))^2) + mean((grad D(z))^2))``
-    Reward (official ADD ``-log(1 - sigmoid(D)) = softplus(D)`` anchored at ``D(0) = b``):
-      ``r_t = dt * softplus(D(z)) / softplus(D(0)) in (0, dt]``
-    """
-
-    def __init__(self, err_dim: int = 60, hidden_dims: Sequence[int] = (1024, 512, 256)):
+    def __init__(
+        self,
+        in_dim: int = 124,
+        hidden_dims: Sequence[int] = (1024, 512, 256),
+        lam_gp: float = 0.045,
+        eps: float = 1e-4,
+    ):
         super().__init__()
-        self.err_dim = int(err_dim)
+        self.in_dim = int(in_dim)
         self.hidden_dims = tuple(int(h) for h in hidden_dims)
         if not self.hidden_dims or any(h < 1 for h in self.hidden_dims):
             raise ValueError(f"disc_hidden_dims must be non-empty positive ints, got {hidden_dims!r}")
+        self.lam_gp = float(lam_gp)
+        self.eps2 = float(eps) * float(eps)
+        self.inv_sqrt_d = 1.0 / math.sqrt(float(self.in_dim))
 
-        self.weights = nn.ParameterList()
-        prev = self.err_dim
-        for li, h in enumerate(self.hidden_dims):
-            scale = (1.0 / float(prev)) if li > 0 else (1.0 / math.sqrt(float(prev)))
-            self.weights.append(nn.Parameter(torch.randn(h, prev) * scale))
+        self.diff_norm = DiffNormalizer(
+            shape=(self.in_dim,),
+            device=torch.device("cpu"),
+            min_diff=1e-4,
+            clip=float("inf"),
+            dtype=torch.float32,
+        )
+
+        self.layers = nn.ModuleList()
+        prev = self.in_dim
+        for h in self.hidden_dims:
+            lin = nn.Linear(prev, h, bias=True)
+            with torch.no_grad():
+                lin.weight.uniform_(0.0, 2.0 / float(prev))
+                lin.bias.zero_()
+            self.layers.append(lin)
             prev = h
-        self.w_out = nn.Parameter(torch.randn(1, prev) / float(prev))
-        self.b = nn.Parameter(torch.zeros(1))
+
+        self.out = nn.Linear(prev, 1, bias=True)
+        with torch.no_grad():
+            self.out.weight.fill_(1.0 / float(prev))
+            self.out.bias.zero_()
+
+        self.register_buffer("_x0", torch.zeros((1, self.in_dim), dtype=torch.float32))
         self.register_buffer("initialized", torch.zeros((), dtype=torch.bool))
 
-    def forward_logit(self, z_prior: torch.Tensor) -> torch.Tensor:
-        h = z_prior.clamp_min(0.0)
-        for W in self.weights:
-            h = torch.log1p(F.linear(h, W.abs()))
-        return (self.b - F.linear(h, self.w_out.abs())).squeeze(-1)
+    def trainable_params(self) -> List[nn.Parameter]:
+        return [p for p in self.parameters() if p.requires_grad]
 
-    def forward(self, z_prior: torch.Tensor) -> torch.Tensor:
-        return self.forward_logit(z_prior)
+    @torch.no_grad()
+    def update_normalizer(self, raw_diff: torch.Tensor) -> None:
+        if raw_diff.shape[0] == 0:
+            return
+        dev = self.diff_norm._mean_abs.device
+        if self.diff_norm._new_sum_abs.device != dev:
+            self.diff_norm._new_sum_abs = self.diff_norm._new_sum_abs.to(dev)
+        self.diff_norm.record(raw_diff.detach().float().to(dev))
+        self.diff_norm.update()
+
+    def normalize(self, raw_diff: torch.Tensor) -> torch.Tensor:
+        return self.diff_norm.normalize(raw_diff) * self.inv_sqrt_d
+
+    def forward_logit_from_norm(self, x: torch.Tensor) -> torch.Tensor:
+        h = x
+        for lin in self.layers:
+            h = F.relu(torch.sqrt(F.linear(h.square(), lin.weight.abs()) + self.eps2) + lin.bias)
+        return F.linear(h, -self.out.weight.abs(), self.out.bias).squeeze(-1)
+
+    def forward_logit(self, raw_diff: torch.Tensor) -> torch.Tensor:
+        return self.forward_logit_from_norm(self.normalize(raw_diff))
+
+    def forward(self, raw_diff: torch.Tensor) -> torch.Tensor:
+        return self.forward_logit(raw_diff)
+
+    def eval_pos_logit(self) -> torch.Tensor:
+        return self.forward_logit_from_norm(self._x0)
 
     def logit_to_reward(self, logits: torch.Tensor, dt: float) -> torch.Tensor:
-        """Official ADD reward ``-log(1 - sigmoid(D)) = softplus(D)`` anchored at ``D(0) = b``."""
-        sp0 = F.softplus(self.b).detach().clamp_min(1e-4)
+        with torch.no_grad():
+            sp0 = F.softplus(self.eval_pos_logit()).clamp_min(1e-4)
         return float(dt) * (F.softplus(logits) / sp0)
 
-    def forward_reward(self, z_prior: torch.Tensor, dt: float) -> torch.Tensor:
-        return self.logit_to_reward(self.forward_logit(z_prior), dt)
+    def forward_reward(self, raw_diff: torch.Tensor, dt: float) -> torch.Tensor:
+        return self.logit_to_reward(self.forward_logit(raw_diff), dt)
 
     def max_step_reward(self, dt: float) -> float:
         return float(dt)
 
     def compute_loss(
         self,
-        z_prior: torch.Tensor,
+        raw_neg: torch.Tensor,
     ) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
-        """Zero-hyperparameter single-point ADD loss: BCE(Real=0 vs Fake) + unit mean-squared Both-GP."""
-        z = z_prior.detach().float().requires_grad_(True)
-        pos = torch.zeros((1, self.err_dim), device=z.device, dtype=torch.float32, requires_grad=True)
-
-        neg_logit = self.forward_logit(z)
-        pos_logit = self.forward_logit(pos)
+        x = self.normalize(raw_neg.detach().float()).requires_grad_(True)
+        neg_logit = self.forward_logit_from_norm(x)
+        pos_logit = self.eval_pos_logit()
 
         cls_loss = 0.5 * (
             F.binary_cross_entropy_with_logits(pos_logit, torch.ones_like(pos_logit))
             + F.binary_cross_entropy_with_logits(neg_logit, torch.zeros_like(neg_logit))
         )
-
-        neg_grad = torch.autograd.grad(
-            neg_logit.sum(), z, create_graph=True, retain_graph=True, only_inputs=True
+        gx = torch.autograd.grad(
+            neg_logit.sum(), x, create_graph=True, retain_graph=True, only_inputs=True
         )[0]
-        pos_grad = torch.autograd.grad(
-            pos_logit.sum(), pos, create_graph=True, retain_graph=True, only_inputs=True
-        )[0]
-        gp = 0.5 * (neg_grad.square().mean() + pos_grad.square().mean())
+        gp = self.lam_gp * gx.square().sum(dim=-1).mean()
         loss = cls_loss + gp
 
         with torch.no_grad():
-            z_d = z.detach()
-            g_d = neg_grad.detach()
-            cos_rad = (F.normalize(g_d, dim=-1) * (-F.normalize(z_d, dim=-1))).sum(dim=-1).mean()
-            active = z_d.abs() > 1e-3
-            nm = ((z_d * g_d > 0.0) & active).float().sum() / active.float().sum().clamp_min(1.0)
+            x_d, g_d = x.detach(), gx.detach()
+            active = x_d.abs() > 1e-4
+            wrg = (((x_d * g_d) > 1e-7) & active).float().sum() / active.float().sum().clamp_min(1.0)
+            cos_rad = (F.normalize(g_d, dim=-1) * (-F.normalize(x_d, dim=-1))).sum(dim=-1).mean()
             metrics: Dict[str, torch.Tensor] = {
                 "disc_loss": loss.detach(),
                 "disc_cls_loss": cls_loss.detach(),
@@ -371,8 +189,17 @@ class PositiveOrthantADDDiscriminator(nn.Module):
                 "disc_d0": pos_logit.mean().detach(),
                 "disc_dn": neg_logit.mean().detach(),
                 "disc_gn": g_d.norm(dim=-1).mean().detach(),
-                "disc_g0": pos_grad.detach().norm(),
                 "disc_cos_rad": cos_rad.detach(),
-                "disc_nm": nm.detach(),
+                "disc_nm": wrg.detach(),
             }
         return loss, metrics
+
+    def _load_from_state_dict(
+        self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
+    ):
+        saved = state_dict.get(prefix + "diff_norm._mean_abs")
+        if saved is not None and (not torch.isfinite(saved).all() or (saved <= 0).any()):
+            error_msgs.append(f"Invalid SymmetricADDDiscriminator DiffNormalizer buffer: {prefix}diff_norm._mean_abs")
+        super()._load_from_state_dict(
+            state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
+        )
