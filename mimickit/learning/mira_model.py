@@ -5,7 +5,7 @@ Critic to ``[512, 512, 256]`` LayerNorm+GELU with a single scalar value head,
 World Model to ``[2048, 2048, 2048]`` 68-D differentiable Lie dynamics,
 and Single-Point Adversarial Discriminator to ``SymmetricADDDiscriminator``
 (native ADD ``DiffNormalizer`` + 3-layer symmetric ellipsoidal-ReLU ``[1024, 512, 256]``,
-BCE + un-diluted L2-GP, and anchored official ADD ``softplus(D(x)) / softplus(D(0))`` reward).
+hyperparameter-free probability-space interpolated 0-GP, and anchored ``softplus(D(x)) / softplus(D(0))`` reward).
 """
 
 from __future__ import annotations
@@ -31,7 +31,6 @@ DEFAULT_ACTOR_HIDDEN = (2048, 1024, 512, 256)
 DEFAULT_CRITIC_HIDDEN = (512, 512, 256)
 DEFAULT_DYNAMICS_HIDDEN = (2048, 2048, 2048)
 DEFAULT_DISC_HIDDEN = (1024, 512, 256)
-DEFAULT_DISC_GP_WEIGHT = 0.045
 
 
 class MIRAModel(nn.Module):
@@ -54,7 +53,6 @@ class MIRAModel(nn.Module):
         critic_hidden = tuple(int(x) for x in config.get("critic_hidden_dims", DEFAULT_CRITIC_HIDDEN))
         dyn_hidden = tuple(int(x) for x in config.get("dynamics_hidden_dims", DEFAULT_DYNAMICS_HIDDEN))
         disc_hidden = tuple(int(x) for x in config.get("disc_hidden_dims", DEFAULT_DISC_HIDDEN))
-        disc_gp = float(config.get("disc_gp_weight", DEFAULT_DISC_GP_WEIGHT))
 
         self._actor_layers = build_ln_gelu_mlp(obs_dim, actor_hidden)
         self._action_dist = distribution_gaussian_diag.DistributionGaussianDiagBuilder(
@@ -80,7 +78,6 @@ class MIRAModel(nn.Module):
         self._disc = SymmetricADDDiscriminator(
             in_dim=representation.canonical_residual_dim,
             hidden_dims=disc_hidden,
-            lam_gp=disc_gp,
         )
 
     def eval_actor(self, norm_obs: torch.Tensor):
@@ -108,7 +105,6 @@ class MIRAModel(nn.Module):
 __all__ = [
     "DEFAULT_ACTOR_HIDDEN",
     "DEFAULT_CRITIC_HIDDEN",
-    "DEFAULT_DISC_GP_WEIGHT",
     "DEFAULT_DISC_HIDDEN",
     "DEFAULT_DYNAMICS_HIDDEN",
     "MIRAModel",

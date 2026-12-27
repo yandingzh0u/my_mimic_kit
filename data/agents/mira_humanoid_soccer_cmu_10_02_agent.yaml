@@ -8,7 +8,6 @@ model:
   critic_hidden_dims: [512, 512, 256]
   dynamics_hidden_dims: [2048, 2048, 2048]
   disc_hidden_dims: [1024, 512, 256]
-  disc_gp_weight: 0.045
 
 discount: 0.98
 td_lambda: 0.95
@@ -28,7 +27,7 @@ wm_batch_size: 1024
 wm_batches_per_cycle: 14
 wm_warmup_batches: 80
 
-# Pure single-point symmetric ADD: DiffNormalizer + 3L EllipReLU + un-diluted L2-GP + softplus reward
+# Pure single-point symmetric ADD: DiffNormalizer + 3L EllipReLU + zero-HP ProbLineGP + softplus reward
 disc_lr: 5e-4
 disc_updates_per_iter: 16
 disc_warmup_steps: 64
