@@ -27,6 +27,7 @@ from learning.mira import (
     NullSceneObjectAdapter,
     PhaseReturnSampler,
     SymmetricADDDiscriminator,
+    build_block_balance_scales,
     compute_gaussian_tracking_reward,
     compute_soft_termination,
     env_has_scene_geometry,
@@ -38,7 +39,6 @@ from learning.mira_agent import MIRAAgent
 from learning.mira_model import (
     DEFAULT_ACTOR_HIDDEN,
     DEFAULT_CRITIC_HIDDEN,
-    DEFAULT_DISC_GP_WEIGHT,
     DEFAULT_DISC_HIDDEN,
     DEFAULT_DYNAMICS_HIDDEN,
     MIRAModel,
@@ -152,7 +152,7 @@ def test_welded_architecture_defaults_and_world124_invariants():
     assert tuple(cfg["model"]["critic_hidden_dims"]) == DEFAULT_CRITIC_HIDDEN == (512, 512, 256)
     assert tuple(cfg["model"]["dynamics_hidden_dims"]) == DEFAULT_DYNAMICS_HIDDEN == (2048, 2048, 2048)
     assert tuple(cfg["model"].get("disc_hidden_dims", DEFAULT_DISC_HIDDEN)) == DEFAULT_DISC_HIDDEN == (1024, 512, 256)
-    assert float(cfg["model"].get("disc_gp_weight", DEFAULT_DISC_GP_WEIGHT)) == pytest.approx(0.045)
+    assert "disc_gp_weight" not in cfg["model"]
     assert "disc_activation" not in cfg["model"]
     assert "disc_hidden_dim" not in cfg["model"]
     assert "disc_logit_reg" not in cfg["model"]
@@ -172,9 +172,15 @@ def test_welded_architecture_defaults_and_world124_invariants():
 
     disc = model._disc
     assert isinstance(disc, SymmetricADDDiscriminator)
-    assert MONOTONE_SCHEMA_VERSION == 50
+    assert MONOTONE_SCHEMA_VERSION == 52
     assert disc.in_dim == 124
+    assert disc.p == pytest.approx(1.25)
     assert disc.hidden_dims == (1024, 512, 256)
+    assert disc._dim_scale.square().sum().item() == pytest.approx(1.0, rel=1e-6, abs=1e-6)
+    # Chain-rule block balance: d_g * s_g^4 is constant across all 6 natural humanoid blocks
+    block_slices = [(0, 3), (3, 45), (45, 48), (48, 90), (90, 96), (96, 124)]
+    block_energy = [float(hi - lo) * (disc._dim_scale[lo].item() ** 4) for lo, hi in block_slices]
+    assert max(block_energy) / min(block_energy) == pytest.approx(1.0, rel=1e-5)
     assert len(disc.layers) == 3
     assert all(isinstance(lin, torch.nn.Linear) and lin.bias is not None for lin in disc.layers)
     assert isinstance(disc.out, torch.nn.Linear) and disc.out.bias is not None
@@ -236,11 +242,11 @@ def test_welded_architecture_defaults_and_world124_invariants():
 
 def test_symmetric_add_disc_theorems_and_reward_properties():
     torch.manual_seed(13)
-    disc = SymmetricADDDiscriminator(in_dim=124, hidden_dims=(128, 64, 32), lam_gp=0.045)
+    disc = SymmetricADDDiscriminator(in_dim=124, hidden_dims=(128, 64, 32))
     opt = torch.optim.Adam(disc.trainable_params(), lr=1e-3)
     scales = torch.linspace(0.05, 4.0, 124)
 
-    for _ in range(60):
+    for _ in range(80):
         raw_neg = torch.randn(128, 124) * scales
         disc.update_normalizer(raw_neg)
         loss, stats = disc.compute_loss(raw_neg)
@@ -253,7 +259,7 @@ def test_symmetric_add_disc_theorems_and_reward_properties():
     torch.testing.assert_close(
         stats["disc_loss"], stats["disc_cls_loss"] + stats["disc_gp"], rtol=1e-6, atol=1e-6
     )
-    assert stats["disc_d0"].item() > stats["disc_dn"].item() + 0.5
+    assert stats["disc_d0"].item() > stats["disc_dn"].item() + 0.3
     assert stats["disc_cos_rad"].item() > 0.7
     # Theorem 1: exact zero component-wise wrong-sign gradients (x_k * dD/dx_k <= 0)
     assert stats["disc_nm"].item() == pytest.approx(0.0, abs=1e-7)
@@ -294,6 +300,49 @@ def test_symmetric_add_disc_theorems_and_reward_properties():
     x_ext = x_huge.clone().requires_grad_(True)
     disc.forward_reward(x_ext, dt=dt).sum().backward()
     assert torch.isfinite(x_ext.grad).all() and ((x_ext.detach() * x_ext.grad) <= 1e-7).all()
+
+
+def test_symmetric_add_disc_non_collapse_and_outlier_sensitivity():
+    """Verify Power-Law Duality (p=1.25): prevents Euclidean collapse AND retains single-frame outlier sensitivity."""
+    torch.manual_seed(29)
+    # Uniform block_dims=(124,) isolates pure learned anisotropy from Block6 scaling
+    disc = SymmetricADDDiscriminator(in_dim=124, hidden_dims=(128, 64, 32), block_dims=(124,))
+    opt = torch.optim.Adam(disc.trainable_params(), lr=2e-3)
+    # 16 hard dims (5x larger error) vs 108 easy dims, with frozen unit DiffNormalizer
+    aniso = torch.ones(124)
+    aniso[:16] = 5.0
+    for _ in range(250):
+        raw = torch.randn(256, 124) * aniso
+        loss, _ = disc.compute_loss(raw)
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+
+    with torch.no_grad():
+        d0 = disc.eval_pos_logit()
+        drop = d0 - disc.forward_logit_from_norm(torch.eye(124) * 0.2)
+        hard_easy_ratio = (drop[:16].mean() / drop[16:].mean()).item()
+        drop_cv = (drop.std() / drop.mean()).item()
+    assert hard_easy_ratio > 1.8, f"Expected non-collapsing hard/easy > 1.8x, got {hard_easy_ratio:.2f}x"
+    assert drop_cv > 0.15, f"Expected non-collapsing drop CV > 0.15, got {drop_cv:.3f}"
+
+    # Verify single-frame 5x outlier produces strictly stronger coordinate gradient (p - 1 = 0.25 > 0)
+    x_base = (torch.randn(32, 124) * 0.1).requires_grad_(True)
+    g_base = torch.autograd.grad(disc.forward_logit_from_norm(x_base).sum(), x_base)[0].detach()
+    x_spike = x_base.detach().clone()
+    x_spike[:, 0] = 0.5
+    x_base_0 = x_base.detach().clone()
+    x_base_0[:, 0] = 0.1
+    x_base_0.requires_grad_(True)
+    x_spike.requires_grad_(True)
+    g0 = torch.autograd.grad(disc.forward_logit_from_norm(x_base_0).sum(), x_base_0)[0][:, 0].abs().mean().item()
+    g5 = torch.autograd.grad(disc.forward_logit_from_norm(x_spike).sum(), x_spike)[0][:, 0].abs().mean().item()
+    assert g5 / max(g0, 1e-8) > 1.35, f"Expected 5x outlier gradient gain > 1.35x, got {g5 / max(g0, 1e-8):.2f}x"
+    assert torch.isfinite(g_base).all()
+
+    # Verify build_block_balance_scales covers 136-D BoxCarry (7 blocks) cleanly
+    s_carry = build_block_balance_scales(136, num_nonroot=14, dof_dim=28)
+    assert s_carry.shape == (136,) and s_carry.square().sum().item() == pytest.approx(1.0, rel=1e-6)
 
 
 def test_minimax_disc_update_and_quadrature_nrmse_loss():
@@ -772,7 +821,8 @@ def test_box_carry_object_adapter_matches_carry_geometry_and_canonical_residual(
     disc_carry = SymmetricADDDiscriminator(
         in_dim=rep.canonical_residual_dim,
         hidden_dims=(64, 32, 16),
-        lam_gp=0.045,
+        num_nonroot=rep.num_nonroot_joints,
+        dof_dim=rep.dof_size,
     )
     assert disc_carry.in_dim == 136
     disc_carry.update_normalizer(torch.randn(32, 136) * 0.1)

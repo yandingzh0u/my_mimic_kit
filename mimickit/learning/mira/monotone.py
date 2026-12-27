@@ -1,24 +1,28 @@
 """Pure single-point (Real = 0) symmetric ADD discriminator for differentiable BPTT control.
 
-Bridges Adversarial Differential Discriminators (ADD) with differentiable world-model BPTT:
-  - Native coordinate-wise ADD ``DiffNormalizer``: ``x = DiffNormalizer(delta) / sqrt(d)``
-  - 3 identical standard ``nn.Linear(..., bias=True)`` hidden layers + 1 linear logit head:
-      ``h_0 = x``,
-      ``h_l = ReLU(sqrt(|W_l| h_{l-1}^2 + eps^2) + b_l)`` (l = 1..L),
-      ``D(x) = -|w_out|^T h_L + b_out``
+Bridges Adversarial Differential Discriminators (ADD) with differentiable world-model BPTT
+without isotropic Euclidean collapse or a GP tuning weight:
+  - Native coordinate-wise ADD ``DiffNormalizer`` with exact chain-rule kinematic block balance:
+      ``x_g = s_g * DiffNormalizer(delta_g)``, ``s_g propto d_g^{-1/4}`` (``||s||_2 = 1``),
+    the unique analytical solution of equal block BPTT gradient energy ``||grad_{z_g} D||_2^2 propto d_g s_g^4``.
+  - Non-collapsing power-law monotone 3-layer MLP (``p = 1.25``, ``eps = 1e-2``):
+      ``h_0 = (x^2 + eps^2)^(p/2) - eps^p``,
+      ``h_l = ReLU(|W_l| h_{l-1} + b_l)`` (l = 1..L),
+      ``D(x) = -|w_out|^T h_L + b_out``.
   - Exact global theorems on all of ``R^d``:
       * Even symmetry ``D(-x) = D(x)`` and ``C^inf`` smoothness at ``x = 0``;
       * Global concavity (every superlevel set ``{x : D(x) >= c}`` is origin-symmetric convex);
       * Component-wise monotonicity ``x_k * dD/dx_k <= 0`` (0% wrong-sign BPTT gradients);
-      * Unique global maximum at zero error ``D(x) <= D(0)`` (0% BPTT exploitation).
-  - Official ADD single-point BCE + un-diluted L2-GP and anchored softplus reward:
-      ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(x), 0)) + lam_gp * E[||grad_x D(x)||_2^2]``,
+      * Unique global maximum at zero error ``D(x) <= D(0)`` (0% BPTT exploitation);
+      * Power-law duality under L2-GP: cross-dim adaptivity exponent ``2 - p = 0.75`` (prevents
+        isotropic Euclidean collapse) and single-frame outlier sensitivity exponent ``p - 1 = 0.25``.
+  - Zero-hyperparameter probability-line GP + anchored official ADD softplus reward:
+      ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(x), 0)) + E_{alpha~U(0,1)}[||grad_x sigmoid(D(alpha x))||_2^2]``,
       ``r_t = dt * softplus(D(x)) / softplus(D(0)) in (0, dt]``.
 """
 
 from __future__ import annotations
 
-import math
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import torch
@@ -28,7 +32,43 @@ import torch.nn.functional as F
 from learning.diff_normalizer import DiffNormalizer
 
 
-MONOTONE_SCHEMA_VERSION = 50
+MONOTONE_SCHEMA_VERSION = 52
+
+
+def build_block_balance_scales(
+    in_dim: int,
+    num_nonroot: int = 14,
+    dof_dim: int = 28,
+    block_dims: Optional[Sequence[int]] = None,
+) -> torch.Tensor:
+    """Zero-hyperparameter chain-rule block scales ``s_g propto d_g^{-1/4}`` with ``||s||_2 = 1``.
+
+    For canonical signed residuals ``[root_pos(3), body_pos(3*J), root_rot(3), body_rot(3*J),
+    root_vel+avel(6), dof_vel(D), optional_obj(...)]``, equalizing block BPTT gradient energy
+    ``||grad_{z_g} D||_2^2 propto d_g * s_g^4`` uniquely yields ``s_g propto d_g^{-1/4}``.
+    Falls back cleanly to uniform ``1 / sqrt(in_dim)`` if ``in_dim`` does not cover the humanoid layout.
+    """
+    in_dim = int(in_dim)
+    if block_dims is not None:
+        dims = [int(d) for d in block_dims]
+        if sum(dims) != in_dim or any(d < 1 for d in dims):
+            raise ValueError(f"block_dims={dims!r} must be positive ints summing to in_dim={in_dim}")
+    else:
+        bp_dim = 3 * int(num_nonroot)
+        human_dim = 3 + bp_dim + 3 + bp_dim + 6 + int(dof_dim)
+        if in_dim >= human_dim and bp_dim > 0 and dof_dim > 0:
+            dims = [3, bp_dim, 3, bp_dim, 6, int(dof_dim)]
+            if in_dim > human_dim:
+                dims.append(in_dim - human_dim)
+        else:
+            dims = [in_dim]
+
+    scales = torch.empty(in_dim, dtype=torch.float32)
+    offset = 0
+    for dg in dims:
+        scales[offset : offset + dg] = float(dg) ** (-0.25)
+        offset += dg
+    return scales / scales.norm().clamp_min(1e-12)
 
 
 class ResidualReplayBuffer:
@@ -74,23 +114,29 @@ class ResidualReplayBuffer:
 
 
 class SymmetricADDDiscriminator(nn.Module):
-    """Single-point (Real = 0) symmetric ellipsoidal-ReLU ADD discriminator with native DiffNormalizer."""
+    """Single-point (Real = 0) non-collapsing Lp-monotone ADD discriminator with zero-HP ProbLineGP."""
 
     def __init__(
         self,
         in_dim: int = 124,
         hidden_dims: Sequence[int] = (1024, 512, 256),
-        lam_gp: float = 0.045,
-        eps: float = 1e-4,
+        p: float = 1.25,
+        eps: float = 1e-2,
+        num_nonroot: int = 14,
+        dof_dim: int = 28,
+        block_dims: Optional[Sequence[int]] = None,
     ):
         super().__init__()
         self.in_dim = int(in_dim)
         self.hidden_dims = tuple(int(h) for h in hidden_dims)
         if not self.hidden_dims or any(h < 1 for h in self.hidden_dims):
             raise ValueError(f"disc_hidden_dims must be non-empty positive ints, got {hidden_dims!r}")
-        self.lam_gp = float(lam_gp)
-        self.eps2 = float(eps) * float(eps)
-        self.inv_sqrt_d = 1.0 / math.sqrt(float(self.in_dim))
+        self.p = float(p)
+        if not (1.0 <= self.p < 2.0):
+            raise ValueError(f"Power exponent p must lie in [1.0, 2.0) to prevent Euclidean collapse, got {p!r}")
+        self.eps = float(eps)
+        self.eps2 = self.eps * self.eps
+        self.eps_p = self.eps ** self.p
 
         self.diff_norm = DiffNormalizer(
             shape=(self.in_dim,),
@@ -115,6 +161,15 @@ class SymmetricADDDiscriminator(nn.Module):
             self.out.weight.fill_(1.0 / float(prev))
             self.out.bias.zero_()
 
+        self.register_buffer(
+            "_dim_scale",
+            build_block_balance_scales(
+                in_dim=self.in_dim,
+                num_nonroot=num_nonroot,
+                dof_dim=dof_dim,
+                block_dims=block_dims,
+            ),
+        )
         self.register_buffer("_x0", torch.zeros((1, self.in_dim), dtype=torch.float32))
         self.register_buffer("initialized", torch.zeros((), dtype=torch.bool))
 
@@ -136,12 +191,12 @@ class SymmetricADDDiscriminator(nn.Module):
         self.diff_norm.update()
 
     def normalize(self, raw_diff: torch.Tensor) -> torch.Tensor:
-        return self.diff_norm.normalize(raw_diff) * self.inv_sqrt_d
+        return self.diff_norm.normalize(raw_diff) * self._dim_scale
 
     def forward_logit_from_norm(self, x: torch.Tensor) -> torch.Tensor:
-        h = x
+        h = (x.square() + self.eps2).pow(0.5 * self.p) - self.eps_p
         for lin in self.layers:
-            h = F.relu(torch.sqrt(F.linear(h.square(), lin.weight.abs()) + self.eps2) + lin.bias)
+            h = F.relu(F.linear(h, lin.weight.abs(), lin.bias))
         return F.linear(h, -self.out.weight.abs(), self.out.bias).squeeze(-1)
 
     def forward_logit(self, raw_diff: torch.Tensor) -> torch.Tensor:
@@ -168,7 +223,7 @@ class SymmetricADDDiscriminator(nn.Module):
         self,
         raw_neg: torch.Tensor,
     ) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
-        x = self.normalize(raw_neg.detach().float()).requires_grad_(True)
+        x = self.normalize(raw_neg.detach().float())
         neg_logit = self.forward_logit_from_norm(x)
         pos_logit = self.eval_pos_logit()
 
@@ -176,17 +231,22 @@ class SymmetricADDDiscriminator(nn.Module):
             F.binary_cross_entropy_with_logits(pos_logit, torch.ones_like(pos_logit))
             + F.binary_cross_entropy_with_logits(neg_logit, torch.zeros_like(neg_logit))
         )
-        gx = torch.autograd.grad(
-            neg_logit.sum(), x, create_graph=True, retain_graph=True, only_inputs=True
+
+        # Zero-hyperparameter probability-line gradient penalty on alpha * x, alpha ~ U(0, 1)
+        alpha = torch.rand((x.shape[0], 1), device=x.device, dtype=x.dtype)
+        xt = (alpha * x).detach().requires_grad_(True)
+        prob_xt = torch.sigmoid(self.forward_logit_from_norm(xt))
+        gp_grad = torch.autograd.grad(
+            prob_xt.sum(), xt, create_graph=True, retain_graph=True, only_inputs=True
         )[0]
-        gp = self.lam_gp * gx.square().sum(dim=-1).mean()
+        gp = gp_grad.square().sum(dim=-1).mean()
         loss = cls_loss + gp
 
         with torch.no_grad():
-            x_d, g_d = x.detach(), gx.detach()
-            active = x_d.abs() > 1e-4
-            wrg = (((x_d * g_d) > 1e-7) & active).float().sum() / active.float().sum().clamp_min(1.0)
-            cos_rad = (F.normalize(g_d, dim=-1) * (-F.normalize(x_d, dim=-1))).sum(dim=-1).mean()
+            xt_d, g_d = xt.detach(), gp_grad.detach()
+            active = xt_d.abs() > 1e-4
+            wrg = (((xt_d * g_d) > 1e-7) & active).float().sum() / active.float().sum().clamp_min(1.0)
+            cos_rad = (F.normalize(g_d, dim=-1) * (-F.normalize(xt_d, dim=-1))).sum(dim=-1).mean()
             metrics: Dict[str, torch.Tensor] = {
                 "disc_loss": loss.detach(),
                 "disc_cls_loss": cls_loss.detach(),

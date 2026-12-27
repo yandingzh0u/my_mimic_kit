@@ -69,7 +69,7 @@ class MIRAAgent(base_agent.BaseAgent):
         self._wm_batches_per_cycle = int(config.get("wm_batches_per_cycle", 14))
         self._wm_warmup_batches = int(config.get("wm_warmup_batches", 80))
 
-        # Single-point symmetric ADD discriminator (native DiffNormalizer + 3-layer EllipReLU + L2-GP)
+        # Single-point symmetric ADD discriminator (DiffNormalizer + d_g^{-1/4} balance + Lp-monotone MLP + ProbLineGP)
         self._disc_lr = float(config.get("disc_lr", 5e-4))
         self._disc_updates_per_iter = int(config.get("disc_updates_per_iter", 16))
         self._disc_warmup_steps = int(config.get("disc_warmup_steps", 64))
@@ -517,7 +517,7 @@ class MIRAAgent(base_agent.BaseAgent):
     # ------------------------------------------------------------------
 
     def _update_disc(self) -> Dict[str, torch.Tensor]:
-        """Update SymmetricADDDiscriminator with single-point ADD BCE + un-diluted L2-GP."""
+        """Update SymmetricADDDiscriminator with single-point ADD BCE + zero-HP probability-line GP."""
         if self._reward_mode == "gaussian":
             return {}
 

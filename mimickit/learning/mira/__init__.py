@@ -17,6 +17,7 @@ from learning.mira.monotone import (
     MONOTONE_SCHEMA_VERSION,
     ResidualReplayBuffer,
     SymmetricADDDiscriminator,
+    build_block_balance_scales,
 )
 from learning.mira.muon import HybridMuonAdam, MuonOptimizer, build_ln_gelu_mlp
 from learning.mira.return_sampler import PhaseReturnSampler
@@ -53,6 +54,7 @@ __all__ = [
     "RunningNorm",
     "SceneObjectAdapter",
     "SymmetricADDDiscriminator",
+    "build_block_balance_scales",
     "build_ln_gelu_mlp",
     "build_scene_object_adapter",
     "calc_heading_quat_inv_diff",
