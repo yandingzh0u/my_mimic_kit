@@ -5,8 +5,8 @@ world-model BPTT control without any handcrafted Gaussian tracking weights or ma
   - SE(3)-invariant 124-D world-link signed tracking residuals (preserving global height across all links);
   - Native coordinate-wise ADD ``DiffNormalizer`` + 3-layer symmetric ellipsoidal-ReLU discriminator
     ``h_l = ReLU(sqrt(|W_l| h_{l-1}^2 + eps^2) + b_l)``, ``D(x) = -|w_out|^T h_3 + b_out`` trained with
-    hyperparameter-free ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(x), 0)) + E_{a~U(0,1)}[||grad_xt sigma(D(a*x))||_2^2]``
-    under Adam + cosine LR and anchored official ADD reward ``r_t = dt * softplus(D(x)) / softplus(D(0)) in (0, dt]``.
+    ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(x), 0)) + lam_gp * E[||grad_x D(x)||_2^2]`` under Adam + cosine LR
+    and anchored official ADD reward ``r_t = dt * softplus(D(x)) / softplus(D(0)) in (0, dt]``.
 """
 
 from __future__ import annotations
@@ -69,7 +69,7 @@ class MIRAAgent(base_agent.BaseAgent):
         self._wm_batches_per_cycle = int(config.get("wm_batches_per_cycle", 14))
         self._wm_warmup_batches = int(config.get("wm_warmup_batches", 80))
 
-        # Single-point symmetric ADD discriminator (native DiffNormalizer + 3-layer EllipReLU + ProbLineGP)
+        # Single-point symmetric ADD discriminator (native DiffNormalizer + 3-layer EllipReLU + L2-GP)
         self._disc_lr = float(config.get("disc_lr", 5e-4))
         self._disc_updates_per_iter = int(config.get("disc_updates_per_iter", 16))
         self._disc_warmup_steps = int(config.get("disc_warmup_steps", 64))
@@ -517,7 +517,7 @@ class MIRAAgent(base_agent.BaseAgent):
     # ------------------------------------------------------------------
 
     def _update_disc(self) -> Dict[str, torch.Tensor]:
-        """Update SymmetricADDDiscriminator with single-point BCE + hyperparameter-free ProbLineGP."""
+        """Update SymmetricADDDiscriminator with single-point ADD BCE + un-diluted L2-GP."""
         if self._reward_mode == "gaussian":
             return {}
 

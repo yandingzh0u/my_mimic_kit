@@ -11,8 +11,8 @@ Bridges Adversarial Differential Discriminators (ADD) with differentiable world-
       * Global concavity (every superlevel set ``{x : D(x) >= c}`` is origin-symmetric convex);
       * Component-wise monotonicity ``x_k * dD/dx_k <= 0`` (0% wrong-sign BPTT gradients);
       * Unique global maximum at zero error ``D(x) <= D(0)`` (0% BPTT exploitation).
-  - Hyperparameter-free probability-space interpolated 0-GP and anchored softplus reward:
-      ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(x), 0)) + E_{a~U(0,1)}[||grad_xt sigma(D(xt))||_2^2]`` (xt = a*x),
+  - Official ADD single-point BCE + un-diluted L2-GP and anchored softplus reward:
+      ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(x), 0)) + lam_gp * E[||grad_x D(x)||_2^2]``,
       ``r_t = dt * softplus(D(x)) / softplus(D(0)) in (0, dt]``.
 """
 
@@ -28,7 +28,7 @@ import torch.nn.functional as F
 from learning.diff_normalizer import DiffNormalizer
 
 
-MONOTONE_SCHEMA_VERSION = 51
+MONOTONE_SCHEMA_VERSION = 50
 
 
 class ResidualReplayBuffer:
@@ -80,6 +80,7 @@ class SymmetricADDDiscriminator(nn.Module):
         self,
         in_dim: int = 124,
         hidden_dims: Sequence[int] = (1024, 512, 256),
+        lam_gp: float = 0.045,
         eps: float = 1e-4,
     ):
         super().__init__()
@@ -87,6 +88,7 @@ class SymmetricADDDiscriminator(nn.Module):
         self.hidden_dims = tuple(int(h) for h in hidden_dims)
         if not self.hidden_dims or any(h < 1 for h in self.hidden_dims):
             raise ValueError(f"disc_hidden_dims must be non-empty positive ints, got {hidden_dims!r}")
+        self.lam_gp = float(lam_gp)
         self.eps2 = float(eps) * float(eps)
         self.inv_sqrt_d = 1.0 / math.sqrt(float(self.in_dim))
 
@@ -166,27 +168,22 @@ class SymmetricADDDiscriminator(nn.Module):
         self,
         raw_neg: torch.Tensor,
     ) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
-        x = self.normalize(raw_neg.detach().float())
-        pos_logit = self.eval_pos_logit()
+        x = self.normalize(raw_neg.detach().float()).requires_grad_(True)
         neg_logit = self.forward_logit_from_norm(x)
+        pos_logit = self.eval_pos_logit()
 
         cls_loss = 0.5 * (
             F.binary_cross_entropy_with_logits(pos_logit, torch.ones_like(pos_logit))
             + F.binary_cross_entropy_with_logits(neg_logit, torch.zeros_like(neg_logit))
         )
-
-        # Hyperparameter-free probability-space 0-GP on the real-to-fake segment xt = alpha * x
-        alpha = torch.rand((x.shape[0], 1), device=x.device, dtype=x.dtype)
-        xt = (alpha * x).detach().requires_grad_(True)
-        prob_xt = torch.sigmoid(self.forward_logit_from_norm(xt))
-        gp_grad = torch.autograd.grad(
-            prob_xt.sum(), xt, create_graph=True, retain_graph=True, only_inputs=True
+        gx = torch.autograd.grad(
+            neg_logit.sum(), x, create_graph=True, retain_graph=True, only_inputs=True
         )[0]
-        gp = gp_grad.square().sum(dim=-1).mean()
+        gp = self.lam_gp * gx.square().sum(dim=-1).mean()
         loss = cls_loss + gp
 
         with torch.no_grad():
-            x_d, g_d = xt.detach(), gp_grad.detach()
+            x_d, g_d = x.detach(), gx.detach()
             active = x_d.abs() > 1e-4
             wrg = (((x_d * g_d) > 1e-7) & active).float().sum() / active.float().sum().clamp_min(1.0)
             cos_rad = (F.normalize(g_d, dim=-1) * (-F.normalize(x_d, dim=-1))).sum(dim=-1).mean()

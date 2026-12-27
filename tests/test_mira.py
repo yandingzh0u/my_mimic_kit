@@ -38,6 +38,7 @@ from learning.mira_agent import MIRAAgent
 from learning.mira_model import (
     DEFAULT_ACTOR_HIDDEN,
     DEFAULT_CRITIC_HIDDEN,
+    DEFAULT_DISC_GP_WEIGHT,
     DEFAULT_DISC_HIDDEN,
     DEFAULT_DYNAMICS_HIDDEN,
     MIRAModel,
@@ -151,7 +152,7 @@ def test_welded_architecture_defaults_and_world124_invariants():
     assert tuple(cfg["model"]["critic_hidden_dims"]) == DEFAULT_CRITIC_HIDDEN == (512, 512, 256)
     assert tuple(cfg["model"]["dynamics_hidden_dims"]) == DEFAULT_DYNAMICS_HIDDEN == (2048, 2048, 2048)
     assert tuple(cfg["model"].get("disc_hidden_dims", DEFAULT_DISC_HIDDEN)) == DEFAULT_DISC_HIDDEN == (1024, 512, 256)
-    assert "disc_gp_weight" not in cfg["model"]
+    assert float(cfg["model"].get("disc_gp_weight", DEFAULT_DISC_GP_WEIGHT)) == pytest.approx(0.045)
     assert "disc_activation" not in cfg["model"]
     assert "disc_hidden_dim" not in cfg["model"]
     assert "disc_logit_reg" not in cfg["model"]
@@ -171,7 +172,7 @@ def test_welded_architecture_defaults_and_world124_invariants():
 
     disc = model._disc
     assert isinstance(disc, SymmetricADDDiscriminator)
-    assert MONOTONE_SCHEMA_VERSION == 51
+    assert MONOTONE_SCHEMA_VERSION == 50
     assert disc.in_dim == 124
     assert disc.hidden_dims == (1024, 512, 256)
     assert len(disc.layers) == 3
@@ -235,7 +236,7 @@ def test_welded_architecture_defaults_and_world124_invariants():
 
 def test_symmetric_add_disc_theorems_and_reward_properties():
     torch.manual_seed(13)
-    disc = SymmetricADDDiscriminator(in_dim=124, hidden_dims=(128, 64, 32))
+    disc = SymmetricADDDiscriminator(in_dim=124, hidden_dims=(128, 64, 32), lam_gp=0.045)
     opt = torch.optim.Adam(disc.trainable_params(), lr=1e-3)
     scales = torch.linspace(0.05, 4.0, 124)
 
@@ -771,6 +772,7 @@ def test_box_carry_object_adapter_matches_carry_geometry_and_canonical_residual(
     disc_carry = SymmetricADDDiscriminator(
         in_dim=rep.canonical_residual_dim,
         hidden_dims=(64, 32, 16),
+        lam_gp=0.045,
     )
     assert disc_carry.in_dim == 136
     disc_carry.update_normalizer(torch.randn(32, 136) * 0.1)
