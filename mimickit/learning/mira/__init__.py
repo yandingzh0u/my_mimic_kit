@@ -1,4 +1,4 @@
-"""Core building blocks for MIRA (Pure Symmetric ADD Discriminator + 68-D Differentiable World Model BPTT)."""
+"""Core building blocks for MIRA (EqL2 Smooth-ICNN Symmetric ADD Discriminator + 68-D Differentiable World Model BPTT)."""
 
 from learning.mira.lie_kinematics import (
     LieGenCoordRepresentation,
@@ -17,7 +17,7 @@ from learning.mira.monotone import (
     MONOTONE_SCHEMA_VERSION,
     ResidualReplayBuffer,
     SymmetricADDDiscriminator,
-    build_block_balance_scales,
+    build_equal_grad_scales,
 )
 from learning.mira.muon import HybridMuonAdam, MuonOptimizer, build_ln_gelu_mlp
 from learning.mira.return_sampler import PhaseReturnSampler
@@ -54,7 +54,7 @@ __all__ = [
     "RunningNorm",
     "SceneObjectAdapter",
     "SymmetricADDDiscriminator",
-    "build_block_balance_scales",
+    "build_equal_grad_scales",
     "build_ln_gelu_mlp",
     "build_scene_object_adapter",
     "calc_heading_quat_inv_diff",

@@ -4,8 +4,8 @@ Actor defaults to ``[2048, 1024, 512, 256]`` LayerNorm+GELU trunk,
 Critic to ``[512, 512, 256]`` LayerNorm+GELU with a single scalar value head,
 World Model to ``[2048, 2048, 2048]`` 68-D differentiable Lie dynamics,
 and Single-Point Adversarial Discriminator to ``SymmetricADDDiscriminator``
-(native ADD ``DiffNormalizer`` + chain-rule ``d_g^{-1/4}`` block balance + 3-layer Lp-monotone
-MLP ``[1024, 512, 256]`` with ``p = 1.25``, zero-hyperparameter probability-line GP,
+(native ADD ``DiffNormalizer`` + Equal-L2-Gradient ``d_g^{-1/4}`` metric + 2-layer biased
+Softplus Smooth-ICNN ``[256, 256]``, scale-invariant zero-hyperparameter probability-line GP,
 and anchored official ADD ``softplus(D(x)) / softplus(D(0))`` reward).
 """
 
@@ -31,7 +31,7 @@ from learning.mira.world_model import DynamicsModel
 DEFAULT_ACTOR_HIDDEN = (2048, 1024, 512, 256)
 DEFAULT_CRITIC_HIDDEN = (512, 512, 256)
 DEFAULT_DYNAMICS_HIDDEN = (2048, 2048, 2048)
-DEFAULT_DISC_HIDDEN = (1024, 512, 256)
+DEFAULT_DISC_HIDDEN = (256, 256)
 
 
 class MIRAModel(nn.Module):

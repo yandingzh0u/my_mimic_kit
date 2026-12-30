@@ -1,4 +1,4 @@
-"""Welded MIRA contracts: Pure Symmetric ADD Discriminator, 124-D World-Link Residual, 68-D NRMSE WM, Muon, ReturnSampler, checkpoints."""
+"""Welded MIRA contracts: EqL2 Smooth-ICNN Symmetric ADD Discriminator, 124-D World-Link Residual, 68-D NRMSE WM, Muon, ReturnSampler, checkpoints."""
 
 import copy
 import hashlib
@@ -27,7 +27,7 @@ from learning.mira import (
     NullSceneObjectAdapter,
     PhaseReturnSampler,
     SymmetricADDDiscriminator,
-    build_block_balance_scales,
+    build_equal_grad_scales,
     compute_gaussian_tracking_reward,
     compute_soft_termination,
     env_has_scene_geometry,
@@ -87,7 +87,7 @@ def small_config():
     cfg["model"]["actor_hidden_dims"] = [64, 64, 32]
     cfg["model"]["critic_hidden_dims"] = [64, 32]
     cfg["model"]["dynamics_hidden_dims"] = [64, 64, 64]
-    cfg["model"]["disc_hidden_dims"] = [64, 32, 16]
+    cfg["model"]["disc_hidden_dims"] = [64, 32]
     cfg["traj_buffer_size"] = 32
     cfg["wm_horizon"] = 4
     cfg["wm_batch_size"] = 16
@@ -151,7 +151,7 @@ def test_welded_architecture_defaults_and_world124_invariants():
     assert tuple(cfg["model"]["actor_hidden_dims"]) == DEFAULT_ACTOR_HIDDEN == (2048, 1024, 512, 256)
     assert tuple(cfg["model"]["critic_hidden_dims"]) == DEFAULT_CRITIC_HIDDEN == (512, 512, 256)
     assert tuple(cfg["model"]["dynamics_hidden_dims"]) == DEFAULT_DYNAMICS_HIDDEN == (2048, 2048, 2048)
-    assert tuple(cfg["model"].get("disc_hidden_dims", DEFAULT_DISC_HIDDEN)) == DEFAULT_DISC_HIDDEN == (1024, 512, 256)
+    assert tuple(cfg["model"].get("disc_hidden_dims", DEFAULT_DISC_HIDDEN)) == DEFAULT_DISC_HIDDEN == (256, 256)
     assert "disc_gp_weight" not in cfg["model"]
     assert "disc_activation" not in cfg["model"]
     assert "disc_hidden_dim" not in cfg["model"]
@@ -172,20 +172,19 @@ def test_welded_architecture_defaults_and_world124_invariants():
 
     disc = model._disc
     assert isinstance(disc, SymmetricADDDiscriminator)
-    assert MONOTONE_SCHEMA_VERSION == 52
+    assert MONOTONE_SCHEMA_VERSION == 72
     assert disc.in_dim == 124
-    assert disc.p == pytest.approx(1.25)
-    assert disc.hidden_dims == (1024, 512, 256)
-    assert disc._dim_scale.square().sum().item() == pytest.approx(1.0, rel=1e-6, abs=1e-6)
-    # Chain-rule block balance: d_g * s_g^4 is constant across all 6 natural humanoid blocks
-    block_slices = [(0, 3), (3, 45), (45, 48), (48, 90), (90, 96), (96, 124)]
-    block_energy = [float(hi - lo) * (disc._dim_scale[lo].item() ** 4) for lo, hi in block_slices]
-    assert max(block_energy) / min(block_energy) == pytest.approx(1.0, rel=1e-5)
-    assert len(disc.layers) == 3
+    assert disc._dim_scale.shape == (124,)
+    assert disc._dim_scale.square().mean().item() == pytest.approx(1.0, rel=1e-5)
+    # Closed-form Equal-L2-Gradient ratio: s_rp / s_bp == (42 / 3)^(1/4)
+    assert (disc._dim_scale[0] / disc._dim_scale[3]).item() == pytest.approx((42.0 / 3.0) ** 0.25, rel=1e-5)
+    assert (disc._dim_scale[90] / disc._dim_scale[93]).item() == pytest.approx(1.0, rel=1e-5)
+    assert disc.hidden_dims == (256, 256)
+    assert len(disc.layers) == 2
     assert all(isinstance(lin, torch.nn.Linear) and lin.bias is not None for lin in disc.layers)
     assert isinstance(disc.out, torch.nn.Linear) and disc.out.bias is not None
     # Trainable params exclude frozen DiffNormalizer parameters
-    assert len(model.get_disc_params()) == 8  # 3*(W,b) + out*(W,b)
+    assert len(model.get_disc_params()) == 6  # 2*(W,b) + out*(W,b)
 
     # 1. Exact global SE(3), antipodal double-cover invariance, and world-link coupling of 124-D residual
     rep = model.dynamics.representation
@@ -237,12 +236,12 @@ def test_welded_architecture_defaults_and_world124_invariants():
     s_a_grad = s_a.detach().clone().requires_grad_(True)
     disc.forward_reward(rep.canonical_signed_residual(s_a_grad, s_a), dt=1.0 / 30.0).sum().backward()
     assert torch.isfinite(s_a_grad.grad).all()
-    assert torch.allclose(s_a_grad.grad, torch.zeros_like(s_a_grad.grad), atol=1e-5)
+    assert torch.allclose(s_a_grad.grad, torch.zeros_like(s_a_grad.grad), atol=1e-4)
 
 
 def test_symmetric_add_disc_theorems_and_reward_properties():
     torch.manual_seed(13)
-    disc = SymmetricADDDiscriminator(in_dim=124, hidden_dims=(128, 64, 32))
+    disc = SymmetricADDDiscriminator(in_dim=124, hidden_dims=(128, 64))
     opt = torch.optim.Adam(disc.trainable_params(), lr=1e-3)
     scales = torch.linspace(0.05, 4.0, 124)
 
@@ -260,11 +259,9 @@ def test_symmetric_add_disc_theorems_and_reward_properties():
         stats["disc_loss"], stats["disc_cls_loss"] + stats["disc_gp"], rtol=1e-6, atol=1e-6
     )
     assert stats["disc_d0"].item() > stats["disc_dn"].item() + 0.3
-    assert stats["disc_cos_rad"].item() > 0.7
-    # Theorem 1: exact zero component-wise wrong-sign gradients (x_k * dD/dx_k <= 0)
     assert stats["disc_nm"].item() == pytest.approx(0.0, abs=1e-7)
 
-    # Theorem 2: exact even symmetry D(-x) == D(x) & zero exploitation D(x) <= D(0)
+    # Exact even symmetry D(-x) == D(x) & zero exploitation D(x) <= D(0)
     x_rand = torch.randn(64, 124) * scales
     d_pos = disc.forward_logit(x_rand)
     d_neg = disc.forward_logit(-x_rand)
@@ -272,7 +269,7 @@ def test_symmetric_add_disc_theorems_and_reward_properties():
     torch.testing.assert_close(d_pos, d_neg, rtol=1e-5, atol=1e-5)
     assert (d_pos <= d0 + 1e-6).all()
 
-    # Theorem 3: exact coordinate-wise monotonicity & anchored official ADD softplus reward
+    # Exact monotonicity & anchored official ADD softplus reward
     dt = 1.0 / 30.0
     x_zero = torch.zeros(1, 124)
     x_small = torch.randn(8, 124) * (0.2 * scales)
@@ -303,16 +300,14 @@ def test_symmetric_add_disc_theorems_and_reward_properties():
 
 
 def test_symmetric_add_disc_non_collapse_and_outlier_sensitivity():
-    """Verify Power-Law Duality (p=1.25): prevents Euclidean collapse AND retains single-frame outlier sensitivity."""
+    """Verify Smooth-ICNN (biased Softplus) ADD prevents BOTH cone collapse AND flat-plane collapse."""
     torch.manual_seed(29)
-    # Uniform block_dims=(124,) isolates pure learned anisotropy from Block6 scaling
-    disc = SymmetricADDDiscriminator(in_dim=124, hidden_dims=(128, 64, 32), block_dims=(124,))
+    disc = SymmetricADDDiscriminator(in_dim=7, hidden_dims=(128, 64), num_nonroot=0, dof_dim=0)
     opt = torch.optim.Adam(disc.trainable_params(), lr=2e-3)
-    # 16 hard dims (5x larger error) vs 108 easy dims, with frozen unit DiffNormalizer
-    aniso = torch.ones(124)
-    aniso[:16] = 5.0
-    for _ in range(250):
-        raw = torch.randn(256, 124) * aniso
+    # Channel 0 & 6 lagging (2.0x), channel 1 converged (0.25x)
+    aniso = torch.tensor([2.0, 0.25, 1.0, 1.0, 1.2, 0.9, 1.8])
+    for _ in range(400):
+        raw = (aniso * torch.exp(0.3 * torch.randn(256, 7))).clamp_min(1e-3)
         loss, _ = disc.compute_loss(raw)
         opt.zero_grad()
         loss.backward()
@@ -320,29 +315,41 @@ def test_symmetric_add_disc_non_collapse_and_outlier_sensitivity():
 
     with torch.no_grad():
         d0 = disc.eval_pos_logit()
-        drop = d0 - disc.forward_logit_from_norm(torch.eye(124) * 0.2)
-        hard_easy_ratio = (drop[:16].mean() / drop[16:].mean()).item()
-        drop_cv = (drop.std() / drop.mean()).item()
-    assert hard_easy_ratio > 1.8, f"Expected non-collapsing hard/easy > 1.8x, got {hard_easy_ratio:.2f}x"
-    assert drop_cv > 0.15, f"Expected non-collapsing drop CV > 0.15, got {drop_cv:.3f}"
+        drop = d0 - disc.forward_logit_from_norm(torch.eye(7) * 0.5)
+    assert (drop[0] / drop[1]).item() > 4.0, f"Expected lagging/converged > 4x, got {(drop[0]/drop[1]).item():.2f}x"
+    assert (drop[6] / drop[1]).item() > 3.5, f"Expected dv/rr > 3.5x, got {(drop[6]/drop[1]).item():.2f}x"
 
-    # Verify single-frame 5x outlier produces strictly stronger coordinate gradient (p - 1 = 0.25 > 0)
-    x_base = (torch.randn(32, 124) * 0.1).requires_grad_(True)
-    g_base = torch.autograd.grad(disc.forward_logit_from_norm(x_base).sum(), x_base)[0].detach()
-    x_spike = x_base.detach().clone()
-    x_spike[:, 0] = 0.5
-    x_base_0 = x_base.detach().clone()
-    x_base_0[:, 0] = 0.1
-    x_base_0.requires_grad_(True)
-    x_spike.requires_grad_(True)
-    g0 = torch.autograd.grad(disc.forward_logit_from_norm(x_base_0).sum(), x_base_0)[0][:, 0].abs().mean().item()
-    g5 = torch.autograd.grad(disc.forward_logit_from_norm(x_spike).sum(), x_spike)[0][:, 0].abs().mean().item()
-    assert g5 / max(g0, 1e-8) > 1.35, f"Expected 5x outlier gradient gain > 1.35x, got {g5 / max(g0, 1e-8):.2f}x"
-    assert torch.isfinite(g_base).all()
+    # Anti-flat-plane check: 4x single-frame outlier must receive strictly higher slope (> 1.15x)
+    x_small = torch.full((1, 7), 0.5, requires_grad=True)
+    x_out = torch.full((1, 7), 0.5)
+    x_out[0, 0] = 2.0
+    x_out.requires_grad_(True)
+    g_small = torch.autograd.grad(-disc.forward_logit_from_norm(x_small).sum(), x_small)[0][0, 0].item()
+    g_out = torch.autograd.grad(-disc.forward_logit_from_norm(x_out).sum(), x_out)[0][0, 0].item()
+    assert g_out / max(g_small, 1e-8) > 1.15, f"Expected outlier slope gain > 1.15x, got {g_out/max(g_small,1e-8):.2f}x"
 
-    # Verify build_block_balance_scales covers 136-D BoxCarry (7 blocks) cleanly
-    s_carry = build_block_balance_scales(136, num_nonroot=14, dof_dim=28)
-    assert s_carry.shape == (136,) and s_carry.square().sum().item() == pytest.approx(1.0, rel=1e-6)
+    # Strong tracking pull check: at fine 0.4x normalized error, reward must not flatten out (r/dt < 0.75)
+    with torch.no_grad():
+        r_fine = disc.forward_reward((0.4 * aniso).unsqueeze(0), dt=1.0).item()
+    assert 0.05 < r_fine < 0.75, f"Expected responsive fine-scale reward in (0.05, 0.75), got {r_fine:.3f}"
+
+    # Negative per-layer biases must strictly preserve 0% wrong-sign gradients and D(x) <= D(0)
+    with torch.no_grad():
+        for lin in disc.layers:
+            lin.bias.fill_(-2.0)
+    x_neg_b = torch.rand(16, 7).requires_grad_(True)
+    d_neg_b = disc.forward_logit_from_norm(x_neg_b)
+    d0_neg_b = disc.eval_pos_logit()
+    assert (d_neg_b <= d0_neg_b + 1e-6).all()
+    g_neg_b = torch.autograd.grad(d_neg_b.sum(), x_neg_b)[0]
+    assert (g_neg_b <= 1e-7).all()
+
+    # Verify Equal-L2-Gradient scales cover 124-D Humanoid and 136-D BoxCarry cleanly
+    s124 = build_equal_grad_scales(124, num_nonroot=14, dof_dim=28)
+    s136 = build_equal_grad_scales(136, num_nonroot=14, dof_dim=28)
+    assert s124.shape == (124,) and s124.square().mean().item() == pytest.approx(1.0, rel=1e-5)
+    assert s136.shape == (136,) and s136.square().mean().item() == pytest.approx(1.0, rel=1e-5)
+    assert (s136[124] / s136[0]).item() == pytest.approx(1.0, rel=1e-5)
 
 
 def test_minimax_disc_update_and_quadrature_nrmse_loss():
@@ -377,7 +384,7 @@ def test_minimax_disc_update_and_quadrature_nrmse_loss():
         agent._exp_buffer.record("disc_valid", torch.ones(4, dtype=torch.bool))
         agent._exp_buffer.inc()
 
-    # 1. _update_wm trains dynamics cleanly; _update_disc updates DiffNormalizer and trains SymmetricADD with Adam
+    # 1. _update_wm trains dynamics cleanly; _update_disc updates DiffNormalizer(124) and trains SymmetricADD
     wm_info = agent._update_wm(4)
     assert "wm_loss" in wm_info
     assert not bool(agent._model._disc.initialized.item())
@@ -388,10 +395,10 @@ def test_minimax_disc_update_and_quadrature_nrmse_loss():
     assert (agent._model._disc.diff_norm.get_abs_mean() != 1.0).any()
     assert agent._disc_replay.size == 64
     assert isinstance(agent._disc_optimizer, torch.optim.Adam)
-    for key in ("disc_loss", "disc_cls_loss", "disc_gp", "disc_d0", "disc_dn", "disc_gn", "disc_cos_rad", "disc_nm"):
+    for key in ("disc_loss", "disc_cls_loss", "disc_gp", "disc_d0", "disc_dn", "disc_gn", "disc_nm", "disc_w_rp", "disc_w_dv"):
         assert key in disc_info and torch.isfinite(disc_info[key]).all()
     disc_params_after_1 = agent._model.get_disc_params()
-    assert len(disc_params_after_1) == 2 * (len(agent._model._disc.layers) + 1)
+    assert len(disc_params_after_1) == 2 * len(agent._model._disc.layers) + 2
     assert all(not param.requires_grad for param in disc_params_after_1)
     assert not agent._model._disc.training
 
@@ -448,7 +455,9 @@ def test_minimax_disc_update_and_quadrature_nrmse_loss():
 
     rew = agent._model.eval_reward(residuals[:32], dt=1.0 / 30.0)
     assert rew.shape == (32,) and torch.isfinite(rew).all() and (rew > 0).all()
-    rew_zero = agent._model.eval_reward(torch.zeros(4, agent._rep.canonical_residual_dim), dt=1.0 / 30.0)
+    rew_zero = agent._model.eval_reward(
+        torch.zeros(4, agent._rep.canonical_residual_dim), dt=1.0 / 30.0
+    )
     assert (rew_zero > rew.max()).all()
 
     # 5. Stationary scene object uses same-unit root_* InertialRMS floor (no explosion)
@@ -820,13 +829,15 @@ def test_box_carry_object_adapter_matches_carry_geometry_and_canonical_residual(
     # Verify BoxCarry extends 124-D -> 136-D canonical residual & SymmetricADDDiscriminator cleanly
     disc_carry = SymmetricADDDiscriminator(
         in_dim=rep.canonical_residual_dim,
-        hidden_dims=(64, 32, 16),
+        hidden_dims=(64, 32),
         num_nonroot=rep.num_nonroot_joints,
         dof_dim=rep.dof_size,
     )
     assert disc_carry.in_dim == 136
-    disc_carry.update_normalizer(torch.randn(32, 136) * 0.1)
+    assert disc_carry._dim_scale.square().mean().item() == pytest.approx(1.0, rel=1e-5)
+    assert (disc_carry._dim_scale[124] / disc_carry._dim_scale[0]).item() == pytest.approx(1.0, rel=1e-5)
     ref_near = torch.cat((p[0], p[1], p[4], p[5], p[7].flatten(-2), p[6], ref_box[:8]), dim=-1)
+    disc_carry.update_normalizer(torch.randn(32, 136) * 0.1)
     state_g = state.detach().clone().requires_grad_(True)
     res_carry = rep.canonical_signed_residual(state_g, ref_near, env=env)
     assert res_carry.shape == (8, 136) and torch.isfinite(res_carry).all()

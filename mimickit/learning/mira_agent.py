@@ -1,12 +1,12 @@
-"""MIRA: Pure Symmetric ADD Discriminator + 68-D Differentiable World Model BPTT.
+"""MIRA: EqL2 Smooth-ICNN Symmetric ADD Discriminator + 68-D Differentiable World Model BPTT.
 
 Combines single-point (``Real = 0``) Adversarial Differential Discriminators (ADD) with differentiable
-world-model BPTT control without any handcrafted Gaussian tracking weights or manifold normalizers:
+world-model BPTT control without any handcrafted Gaussian tracking weights or GP tuning weights:
   - SE(3)-invariant 124-D world-link signed tracking residuals (preserving global height across all links);
-  - Native coordinate-wise ADD ``DiffNormalizer`` + 3-layer symmetric ellipsoidal-ReLU discriminator
-    ``h_l = ReLU(sqrt(|W_l| h_{l-1}^2 + eps^2) + b_l)``, ``D(x) = -|w_out|^T h_3 + b_out`` trained with
-    ``L_D = 0.5 * (BCE(D(0), 1) + BCE(D(x), 0)) + lam_gp * E[||grad_x D(x)||_2^2]`` under Adam + cosine LR
-    and anchored official ADD reward ``r_t = dt * softplus(D(x)) / softplus(D(0)) in (0, dt]``.
+  - Native coordinate-wise ADD ``DiffNormalizer`` + Equal-L2-Gradient ``d_g^{-1/4}`` metric + 2-layer
+    biased Softplus Smooth-ICNN ``h_l = softplus(|W_l| h_{l-1} + b_l)``, ``D(x) = b_out - |w_out|^T h_L``
+    trained with ``L_D = BCE(D(0), 1) + BCE(D(x), 0) + E[||x||^2] * E[||grad_x sigmoid(D(alpha x))||^2]``
+    under Adam + cosine LR and anchored official ADD reward ``r_t = dt * softplus(D(x)) / softplus(D(0))``.
 """
 
 from __future__ import annotations
@@ -383,7 +383,7 @@ class MIRAAgent(base_agent.BaseAgent):
         info: Dict[str, torch.Tensor] = {}
         with torch.no_grad():
             features = self._exp_buffer.get_data_flat("tracking")
-            limit = 100.0 if self._reward_mode == "gaussian" else 50.0
+            limit = 100.0 if self._reward_mode == "gaussian" else 150.0
             valid = self._exp_buffer.get_data_flat("disc_valid") & self._is_sane(features, limit)
             step_r = features.new_zeros(features.shape[0])
             rewards = self._tracking_reward(features[valid])
@@ -517,7 +517,7 @@ class MIRAAgent(base_agent.BaseAgent):
     # ------------------------------------------------------------------
 
     def _update_disc(self) -> Dict[str, torch.Tensor]:
-        """Update SymmetricADDDiscriminator with single-point ADD BCE + zero-HP probability-line GP."""
+        """Update SymmetricADDDiscriminator with single-point ADD BCE + zero-HP ProbLineGP."""
         if self._reward_mode == "gaussian":
             return {}
 
