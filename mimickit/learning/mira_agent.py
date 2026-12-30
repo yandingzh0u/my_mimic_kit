@@ -6,7 +6,7 @@ world-model BPTT control without any handcrafted Gaussian tracking weights or GP
   - Native coordinate-wise ADD ``DiffNormalizer`` + Equal-L2-Gradient ``d_g^{-1/4}`` metric + 2-layer
     biased Softplus Smooth-ICNN ``h_l = softplus(|W_l| h_{l-1} + b_l)``, ``D(x) = b_out - |w_out|^T h_L``
     trained with ``L_D = BCE(D(0), 1) + BCE(D(x), 0) + E[||x||^2] * E[||grad_x sigmoid(D(alpha x))||^2]``
-    under Adam + cosine LR and anchored official ADD reward ``r_t = dt * softplus(D(x)) / softplus(D(0))``.
+    under Adam + cosine LR and stationary Cauchy-energy BPTT reward ``r_t = dt / (1 + (D(0) - D(x))^2)``.
 """
 
 from __future__ import annotations

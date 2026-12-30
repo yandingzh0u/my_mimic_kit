@@ -6,7 +6,7 @@ World Model to ``[2048, 2048, 2048]`` 68-D differentiable Lie dynamics,
 and Single-Point Adversarial Discriminator to ``SymmetricADDDiscriminator``
 (native ADD ``DiffNormalizer`` + Equal-L2-Gradient ``d_g^{-1/4}`` metric + 2-layer biased
 Softplus Smooth-ICNN ``[256, 256]``, scale-invariant zero-hyperparameter probability-line GP,
-and anchored official ADD ``softplus(D(x)) / softplus(D(0))`` reward).
+and stationary Cauchy-energy BPTT reward ``dt / (1 + (D(0) - D(x))^2)``).
 """
 
 from __future__ import annotations

@@ -172,7 +172,7 @@ def test_welded_architecture_defaults_and_world124_invariants():
 
     disc = model._disc
     assert isinstance(disc, SymmetricADDDiscriminator)
-    assert MONOTONE_SCHEMA_VERSION == 72
+    assert MONOTONE_SCHEMA_VERSION == 77
     assert disc.in_dim == 124
     assert disc._dim_scale.shape == (124,)
     assert disc._dim_scale.square().mean().item() == pytest.approx(1.0, rel=1e-5)
@@ -269,7 +269,7 @@ def test_symmetric_add_disc_theorems_and_reward_properties():
     torch.testing.assert_close(d_pos, d_neg, rtol=1e-5, atol=1e-5)
     assert (d_pos <= d0 + 1e-6).all()
 
-    # Exact monotonicity & anchored official ADD softplus reward
+    # Exact monotonicity & stationary Cauchy-energy reward dt / (1 + (D(0) - D(x))^2)
     dt = 1.0 / 30.0
     x_zero = torch.zeros(1, 124)
     x_small = torch.randn(8, 124) * (0.2 * scales)
@@ -279,9 +279,9 @@ def test_symmetric_add_disc_theorems_and_reward_properties():
     r_small = disc.forward_reward(x_small, dt=dt)
     r_large = disc.forward_reward(x_large, dt=dt)
     r_huge = disc.forward_reward(x_huge, dt=dt)
-    sp0 = torch.nn.functional.softplus(d0).detach()
+    e_small = (d0.detach() - disc.forward_logit(x_small)).clamp_min(0.0)
     torch.testing.assert_close(
-        r_small, dt * torch.nn.functional.softplus(disc.forward_logit(x_small)) / sp0, rtol=1e-6, atol=1e-6
+        r_small, dt / (1.0 + e_small.square()), rtol=1e-6, atol=1e-6
     )
     assert r_zero.item() == pytest.approx(dt, rel=1e-6, abs=1e-6)
     assert disc.max_step_reward(dt) == pytest.approx(dt, rel=1e-6, abs=1e-6)
@@ -328,10 +328,12 @@ def test_symmetric_add_disc_non_collapse_and_outlier_sensitivity():
     g_out = torch.autograd.grad(-disc.forward_logit_from_norm(x_out).sum(), x_out)[0][0, 0].item()
     assert g_out / max(g_small, 1e-8) > 1.15, f"Expected outlier slope gain > 1.15x, got {g_out/max(g_small,1e-8):.2f}x"
 
-    # Strong tracking pull check: at fine 0.4x normalized error, reward must not flatten out (r/dt < 0.75)
+    # Stationary basin at tiny error + strong tracking pull at 0.4x..1.0x error (no deadzone)
     with torch.no_grad():
         r_fine = disc.forward_reward((0.4 * aniso).unsqueeze(0), dt=1.0).item()
-    assert 0.05 < r_fine < 0.75, f"Expected responsive fine-scale reward in (0.05, 0.75), got {r_fine:.3f}"
+        r_mid = disc.forward_reward(aniso.unsqueeze(0), dt=1.0).item()
+    assert 0.30 < r_fine < 0.96, f"Expected responsive Cauchy reward at 0.4x in (0.30, 0.96), got {r_fine:.3f}"
+    assert 0.05 < r_mid < 0.70, f"Expected strong tracking pull at 1.0x in (0.05, 0.70), got {r_mid:.3f}"
 
     # Negative per-layer biases must strictly preserve 0% wrong-sign gradients and D(x) <= D(0)
     with torch.no_grad():
