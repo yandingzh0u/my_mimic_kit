@@ -4,9 +4,9 @@ Combines single-point (``Real = 0``) Adversarial Differential Discriminators (AD
 world-model BPTT control without any handcrafted Gaussian tracking weights or GP tuning weights:
   - SE(3)-invariant 124-D world-link signed tracking residuals (preserving global height across all links);
   - Native coordinate-wise ADD ``DiffNormalizer`` + Equal-L2-Gradient ``d_g^{-1/4}`` metric + 2-layer
-    biased Softplus Smooth-ICNN ``h_l = softplus(|W_l| h_{l-1} + b_l)``, ``D(x) = b_out - |w_out|^T h_L``
-    trained with ``L_D = BCE(D(0), 1) + BCE(D(x), 0) + E[||x||^2] * E[||grad_x sigmoid(D(alpha x))||^2]``
-    under Adam + cosine LR and stationary Cauchy-energy BPTT reward ``r_t = dt / (1 + (D(0) - D(x))^2)``.
+    uniform positive-sign biased Softplus Smooth-ICNN ``h_l = softplus(|W_l| h_{l-1} + b_l)``, ``f(x) = |w_out|^T h_L + b_out``
+    trained with ``L_D = BCE(f(0), 0) + BCE(f(x), 1) + E_{x,alpha}[||x||^2 ||grad_x sigmoid(f(alpha x))||^2]``
+    under Adam + cosine LR and stationary Cauchy-energy BPTT reward ``r_t = dt / (1 + (f(x) - f(0))_+^2)``.
 """
 
 from __future__ import annotations
@@ -69,7 +69,7 @@ class MIRAAgent(base_agent.BaseAgent):
         self._wm_batches_per_cycle = int(config.get("wm_batches_per_cycle", 14))
         self._wm_warmup_batches = int(config.get("wm_warmup_batches", 80))
 
-        # Single-point symmetric ADD discriminator (DiffNormalizer + d_g^{-1/4} balance + Lp-monotone MLP + ProbLineGP)
+        # Single-point symmetric ADD discriminator (DiffNormalizer + d_g^{-1/4} + Smooth-ICNN + Path-Energy GP)
         self._disc_lr = float(config.get("disc_lr", 5e-4))
         self._disc_updates_per_iter = int(config.get("disc_updates_per_iter", 16))
         self._disc_warmup_steps = int(config.get("disc_warmup_steps", 64))
@@ -517,7 +517,7 @@ class MIRAAgent(base_agent.BaseAgent):
     # ------------------------------------------------------------------
 
     def _update_disc(self) -> Dict[str, torch.Tensor]:
-        """Update SymmetricADDDiscriminator with single-point ADD BCE + zero-HP ProbLineGP."""
+        """Update SymmetricADDDiscriminator with single-point ADD BCE + single-expectation path-energy GP."""
         if self._reward_mode == "gaussian":
             return {}
 
@@ -615,11 +615,8 @@ class MIRAAgent(base_agent.BaseAgent):
             ref_obj_state=ref_obj,
             env=self._env,
         )
-        disc = self._model._disc
-        logits = disc.forward_logit(xi)
-        reward = disc.logit_to_reward(logits, self._rep.dt)
-        with torch.no_grad():
-            energy = disc.eval_pos_logit() - logits
+        energy = self._model._disc.energy(xi)
+        reward = float(self._rep.dt) / (1.0 + energy.square())
         return reward, energy.detach()
 
     def _fit_critic_gae(

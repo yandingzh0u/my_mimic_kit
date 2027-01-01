@@ -3,12 +3,13 @@
   1. Smooth magnitudes ``e = sqrt(r^2 + eps^2) - eps`` normalized by native ADD ``DiffNormalizer``
      and whitened by the closed-form Equal-L2-Gradient metric across SI physical modality blocks:
        ``x_g = s_g * DiffNormalizer(e_g) >= 0``,  ``s_g propto d_g^{-1/4}``,  ``mean(s^2) = 1``.
-  2. Uniform 2-layer biased Softplus Smooth-ICNN with unconstrained per-layer biases ``b_l in R``:
-       ``h_l = softplus(|W_l| h_{l-1} + b_l)`` (l = 1..L),  ``D(x) = b_out - |w_out|^T h_L``.
-     Guarantees ``D(-r) = D(r)``, ``D(r) <= D(0)`` (0% exploitation), ``r_k * dD/dr_k <= 0``
-     (0% wrong-sign BPTT), and globally convex energy ``E(r) = (D(0) - D(r))_+`` with ``D(0) != b_out``.
-  3. Scale-invariant zero-hyperparameter probability-line GP + stationary Cauchy-energy BPTT reward:
-       ``L_D = BCE(D(0), 1) + BCE(D(x), 0) + E[||x||_2^2] * E_{alpha~U(0,1)}[||grad_x sigmoid(D(alpha x))||_2^2]``,
+  2. Uniform biased Softplus Smooth-ICNN convex potential ``f(x)`` (every layer is ``|W| h + b``):
+       ``h_l = softplus(|W_l| h_{l-1} + b_l)`` (l = 1..L),  ``f(x) = |w_out|^T h_L + b_out``.
+     Guarantees ``f(-r) = f(r)``, ``f(r) >= f(0)`` (0% exploitation), ``r_k * df/dr_k >= 0``
+     (0% wrong-sign BPTT), and globally convex energy ``E(r) = (f(r) - f(0))_+`` with ``f(0) != b_out``.
+  3. Exact single-expectation path-energy GP (Cauchy-Schwarz upper bound on ``E[Delta p(x)^2]``)
+     and stationary Cauchy-energy BPTT reward:
+       ``L = BCE(f(0), 0) + BCE(f(x), 1) + E_{x, alpha~U(0,1)}[||x||_2^2 * ||grad_x sigmoid(f(alpha x))||_2^2]``,
        ``r_t = dt / (1 + E(x)^2) in (0, dt]``.
 """
 
@@ -23,7 +24,7 @@ import torch.nn.functional as F
 from learning.diff_normalizer import DiffNormalizer
 
 
-MONOTONE_SCHEMA_VERSION = 77
+MONOTONE_SCHEMA_VERSION = 78
 
 
 def _humanoid_block_slices(in_dim: int, num_nonroot: int, dof_dim: int) -> Optional[Tuple[Tuple[str, int, int], ...]]:
@@ -111,7 +112,7 @@ class ResidualReplayBuffer:
 
 
 class SymmetricADDDiscriminator(nn.Module):
-    """Single-point (Real = 0) EqL2 Smooth-ICNN (biased Softplus) ADD discriminator."""
+    """Single-point (Real = 0) EqL2 Smooth-ICNN (uniform positive-sign |W| h + b) ADD discriminator."""
 
     def __init__(
         self,
@@ -165,83 +166,76 @@ class SymmetricADDDiscriminator(nn.Module):
     def trainable_params(self) -> List[nn.Parameter]:
         return [p for lin in self.layers for p in lin.parameters()] + list(self.out.parameters())
 
-    def smooth_magnitude(self, raw_diff: torch.Tensor) -> torch.Tensor:
-        return torch.sqrt(raw_diff.square() + self.eps * self.eps) - self.eps
-
     @torch.no_grad()
     def update_normalizer(self, raw_diff: torch.Tensor) -> None:
         if raw_diff.shape[0] == 0:
             return
-        mag = self.smooth_magnitude(raw_diff.detach().float())
         dev = self.diff_norm._mean_abs.device
         if self.diff_norm._new_sum_abs.device != dev:
             self.diff_norm._new_sum_abs = self.diff_norm._new_sum_abs.to(dev)
-        self.diff_norm.record(mag.to(dev))
+        self.diff_norm.record(raw_diff.detach().float().to(dev))
         self.diff_norm.update()
 
     def normalize(self, raw_diff: torch.Tensor) -> torch.Tensor:
-        return self.diff_norm.normalize(self.smooth_magnitude(raw_diff)) * self._dim_scale
+        mag = torch.sqrt(raw_diff.square() + self.eps * self.eps) - self.eps
+        return self.diff_norm.normalize(mag) * self._dim_scale
 
-    def forward_logit_from_norm(self, x: torch.Tensor) -> torch.Tensor:
+    def score(self, x: torch.Tensor) -> torch.Tensor:
+        """Uniform positive-sign Smooth-ICNN score f(x): every layer is |W| h + b."""
         h = x.clamp_min(0.0)
         for lin in self.layers:
             h = F.softplus(F.linear(h, lin.weight.abs(), lin.bias))
-        return F.linear(h, -self.out.weight.abs(), self.out.bias).squeeze(-1)
+        return F.linear(h, self.out.weight.abs(), self.out.bias).squeeze(-1)
 
-    def forward_logit(self, raw_diff: torch.Tensor) -> torch.Tensor:
-        return self.forward_logit_from_norm(self.normalize(raw_diff))
+    def energy(self, raw_diff: torch.Tensor) -> torch.Tensor:
+        """Non-negative convex error energy E(r) = (f(x(r)) - f(0))_+ >= 0."""
+        with torch.no_grad():
+            f0 = self.score(self._x0)
+        return (self.score(self.normalize(raw_diff)) - f0).clamp_min(0.0)
+
+    def reward(self, raw_diff: torch.Tensor, dt: float) -> torch.Tensor:
+        """Stationary Cauchy-energy BPTT tracking reward dt / (1 + E(r)^2) in (0, dt]."""
+        return float(dt) / (1.0 + self.energy(raw_diff).square())
 
     def forward(self, raw_diff: torch.Tensor) -> torch.Tensor:
-        return self.forward_logit(raw_diff)
-
-    def eval_pos_logit(self) -> torch.Tensor:
-        return self.forward_logit_from_norm(self._x0)
-
-    def logit_to_reward(self, logits: torch.Tensor, dt: float) -> torch.Tensor:
-        with torch.no_grad():
-            d0 = self.eval_pos_logit()
-        energy = (d0 - logits).clamp_min(0.0)
-        return float(dt) / (1.0 + energy.square())
-
-    def forward_reward(self, raw_diff: torch.Tensor, dt: float) -> torch.Tensor:
-        return self.logit_to_reward(self.forward_logit(raw_diff), dt)
+        return self.energy(raw_diff)
 
     def max_step_reward(self, dt: float) -> float:
         return float(dt)
 
     def compute_loss(self, raw_neg: torch.Tensor) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
         x = self.normalize(raw_neg.detach().float())
-        neg_logit = self.forward_logit_from_norm(x)
-        pos_logit = self.eval_pos_logit()
+        f_neg = self.score(x)
+        f_zero = self.score(self._x0)
 
         cls_loss = (
-            F.binary_cross_entropy_with_logits(pos_logit, torch.ones_like(pos_logit))
-            + F.binary_cross_entropy_with_logits(neg_logit, torch.zeros_like(neg_logit))
+            F.binary_cross_entropy_with_logits(f_zero, torch.zeros_like(f_zero))
+            + F.binary_cross_entropy_with_logits(f_neg, torch.ones_like(f_neg))
         )
 
-        # Scale-invariant zero-HP probability-line GP: E[||x||_2^2] * E[||grad_x sigmoid(D(alpha x))||_2^2]
+        # Single-expectation path-energy GP (exact Cauchy-Schwarz upper bound on E[Delta p(x)^2])
         alpha = torch.rand((x.shape[0], 1), device=x.device, dtype=x.dtype)
         xt = (alpha * x).detach().requires_grad_(True)
-        prob_xt = torch.sigmoid(self.forward_logit_from_norm(xt))
+        prob_xt = torch.sigmoid(self.score(xt))
         gp_grad = torch.autograd.grad(
             prob_xt.sum(), xt, create_graph=True, retain_graph=True, only_inputs=True
         )[0]
-        gp = x.detach().square().sum(dim=-1).mean().clamp_min(1e-8) * gp_grad.square().sum(dim=-1).mean()
+        gp = (x.detach().square().sum(dim=-1) * gp_grad.square().sum(dim=-1)).mean()
         loss = cls_loss + gp
 
         with torch.no_grad():
-            g_d = gp_grad.detach()
+            g_f = gp_grad.detach()
             metrics: Dict[str, torch.Tensor] = {
                 "disc_loss": loss.detach(),
                 "disc_cls_loss": cls_loss.detach(),
                 "disc_gp": gp.detach(),
-                "disc_d0": pos_logit.mean().detach(),
-                "disc_dn": neg_logit.mean().detach(),
-                "disc_gn": g_d.norm(dim=-1).mean().detach(),
-                "disc_nm": (g_d > 1e-7).float().mean().detach(),
+                "disc_f0": f_zero.mean().detach(),
+                "disc_fn": f_neg.mean().detach(),
+                "disc_gn": g_f.norm(dim=-1).mean().detach(),
+                "disc_nm": (g_f < -1e-7).float().mean().detach(),
             }
             if self._metric_slices is not None:
-                w_abs = (g_d * self._dim_scale).abs().mean(dim=0)
+                w_abs = (g_f * self._dim_scale).abs().mean(dim=0)
                 w_share = w_abs / w_abs.sum().clamp_min(1e-8)
                 for name, start, end in self._metric_slices:
                     metrics[f"disc_w_{name}"] = w_share[start:end].sum()

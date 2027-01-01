@@ -4,9 +4,9 @@ Actor defaults to ``[2048, 1024, 512, 256]`` LayerNorm+GELU trunk,
 Critic to ``[512, 512, 256]`` LayerNorm+GELU with a single scalar value head,
 World Model to ``[2048, 2048, 2048]`` 68-D differentiable Lie dynamics,
 and Single-Point Adversarial Discriminator to ``SymmetricADDDiscriminator``
-(native ADD ``DiffNormalizer`` + Equal-L2-Gradient ``d_g^{-1/4}`` metric + 2-layer biased
-Softplus Smooth-ICNN ``[256, 256]``, scale-invariant zero-hyperparameter probability-line GP,
-and stationary Cauchy-energy BPTT reward ``dt / (1 + (D(0) - D(x))^2)``).
+(native ADD ``DiffNormalizer`` + Equal-L2-Gradient ``d_g^{-1/4}`` metric + uniform positive-sign
+biased Softplus Smooth-ICNN ``[256, 256]``, single-expectation zero-hyperparameter path-energy GP,
+and stationary Cauchy-energy BPTT reward ``dt / (1 + (f(x) - f(0))_+^2)``).
 """
 
 from __future__ import annotations
@@ -90,7 +90,7 @@ class MIRAModel(nn.Module):
         return self._critic_out(self._critic_layers(norm_obs))
 
     def eval_reward(self, raw_residual: torch.Tensor, dt: float) -> torch.Tensor:
-        return self._disc.forward_reward(raw_residual, dt)
+        return self._disc.reward(raw_residual, dt)
 
     def get_actor_params(self) -> List[nn.Parameter]:
         return list(self._actor_layers.parameters()) + list(self._action_dist.parameters())

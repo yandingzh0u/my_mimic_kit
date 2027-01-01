@@ -172,7 +172,7 @@ def test_welded_architecture_defaults_and_world124_invariants():
 
     disc = model._disc
     assert isinstance(disc, SymmetricADDDiscriminator)
-    assert MONOTONE_SCHEMA_VERSION == 77
+    assert MONOTONE_SCHEMA_VERSION == 78
     assert disc.in_dim == 124
     assert disc._dim_scale.shape == (124,)
     assert disc._dim_scale.square().mean().item() == pytest.approx(1.0, rel=1e-5)
@@ -234,7 +234,7 @@ def test_welded_architecture_defaults_and_world124_invariants():
 
     # Smooth finite gradient flow back into state_a (even at s_a == s_b)
     s_a_grad = s_a.detach().clone().requires_grad_(True)
-    disc.forward_reward(rep.canonical_signed_residual(s_a_grad, s_a), dt=1.0 / 30.0).sum().backward()
+    disc.reward(rep.canonical_signed_residual(s_a_grad, s_a), dt=1.0 / 30.0).sum().backward()
     assert torch.isfinite(s_a_grad.grad).all()
     assert torch.allclose(s_a_grad.grad, torch.zeros_like(s_a_grad.grad), atol=1e-4)
 
@@ -258,49 +258,60 @@ def test_symmetric_add_disc_theorems_and_reward_properties():
     torch.testing.assert_close(
         stats["disc_loss"], stats["disc_cls_loss"] + stats["disc_gp"], rtol=1e-6, atol=1e-6
     )
-    assert stats["disc_d0"].item() > stats["disc_dn"].item() + 0.3
+    assert stats["disc_fn"].item() > stats["disc_f0"].item() + 0.3
     assert stats["disc_nm"].item() == pytest.approx(0.0, abs=1e-7)
 
-    # Exact even symmetry D(-x) == D(x) & zero exploitation D(x) <= D(0)
+    # Exact even symmetry f(-x) == f(x), zero exploitation f(x) >= f(0), and real f(0) != b_out
     x_rand = torch.randn(64, 124) * scales
-    d_pos = disc.forward_logit(x_rand)
-    d_neg = disc.forward_logit(-x_rand)
-    d0 = disc.eval_pos_logit()
-    torch.testing.assert_close(d_pos, d_neg, rtol=1e-5, atol=1e-5)
-    assert (d_pos <= d0 + 1e-6).all()
+    f_pos = disc.score(disc.normalize(x_rand))
+    f_neg = disc.score(disc.normalize(-x_rand))
+    f0 = disc.score(disc._x0)
+    torch.testing.assert_close(f_pos, f_neg, rtol=1e-5, atol=1e-5)
+    assert (f_pos >= f0 - 1e-6).all()
+    assert abs(f0.item() - disc.out.bias.item()) > 1e-2
 
-    # Exact monotonicity & stationary Cauchy-energy reward dt / (1 + (D(0) - D(x))^2)
+    # Bit-exact isomorphism between positive-sign f(x) = |w|^T h + b and negative-sign D(x) = -b - |w|^T h
+    with torch.no_grad():
+        x_norm = disc.normalize(x_rand)
+        h = x_norm.clamp_min(0.0)
+        for lin in disc.layers:
+            h = torch.nn.functional.softplus(torch.nn.functional.linear(h, lin.weight.abs(), lin.bias))
+        d_iso = torch.nn.functional.linear(h, -disc.out.weight.abs(), -disc.out.bias).squeeze(-1)
+        torch.testing.assert_close(f_pos, -d_iso, rtol=1e-6, atol=1e-6)
+
+    # Exact monotonicity & stationary Cauchy-energy reward dt / (1 + E(x)^2)
     dt = 1.0 / 30.0
     x_zero = torch.zeros(1, 124)
     x_small = torch.randn(8, 124) * (0.2 * scales)
     x_large = 3.0 * x_small
     x_huge = 25.0 * x_small
-    r_zero = disc.forward_reward(x_zero, dt=dt)
-    r_small = disc.forward_reward(x_small, dt=dt)
-    r_large = disc.forward_reward(x_large, dt=dt)
-    r_huge = disc.forward_reward(x_huge, dt=dt)
-    e_small = (d0.detach() - disc.forward_logit(x_small)).clamp_min(0.0)
+    r_zero = disc.reward(x_zero, dt=dt)
+    r_small = disc.reward(x_small, dt=dt)
+    r_large = disc.reward(x_large, dt=dt)
+    r_huge = disc.reward(x_huge, dt=dt)
+    e_small = disc.energy(x_small)
     torch.testing.assert_close(
-        r_small, dt / (1.0 + e_small.square()), rtol=1e-6, atol=1e-6
+        e_small, (disc.score(disc.normalize(x_small)) - f0.detach()).clamp_min(0.0), rtol=1e-6, atol=1e-6
     )
+    torch.testing.assert_close(r_small, dt / (1.0 + e_small.square()), rtol=1e-6, atol=1e-6)
     assert r_zero.item() == pytest.approx(dt, rel=1e-6, abs=1e-6)
     assert disc.max_step_reward(dt) == pytest.approx(dt, rel=1e-6, abs=1e-6)
     assert (r_zero > r_small).all() and (r_small > r_large).all() and (r_large > r_huge).all() and (r_huge > 0.0).all()
 
     # Coordinate-wise BPTT reward gradient strictly pushes every signed residual toward 0 (x_k * dr/dx_k <= 0)
     x_probe = x_large.clone().requires_grad_(True)
-    disc.forward_reward(x_probe, dt=dt).sum().backward()
+    disc.reward(x_probe, dt=dt).sum().backward()
     assert torch.isfinite(x_probe.grad).all()
     assert ((x_probe.detach() * x_probe.grad) <= 1e-7).all()
     assert x_probe.grad.norm().item() > 1e-4
 
     x_ext = x_huge.clone().requires_grad_(True)
-    disc.forward_reward(x_ext, dt=dt).sum().backward()
+    disc.reward(x_ext, dt=dt).sum().backward()
     assert torch.isfinite(x_ext.grad).all() and ((x_ext.detach() * x_ext.grad) <= 1e-7).all()
 
 
 def test_symmetric_add_disc_non_collapse_and_outlier_sensitivity():
-    """Verify Smooth-ICNN (biased Softplus) ADD prevents BOTH cone collapse AND flat-plane collapse."""
+    """Verify Smooth-ICNN (uniform positive-sign |W|h+b Softplus) prevents cone, flat-plane, & outlier collapse."""
     torch.manual_seed(29)
     disc = SymmetricADDDiscriminator(in_dim=7, hidden_dims=(128, 64), num_nonroot=0, dof_dim=0)
     opt = torch.optim.Adam(disc.trainable_params(), lr=2e-3)
@@ -314,37 +325,52 @@ def test_symmetric_add_disc_non_collapse_and_outlier_sensitivity():
         opt.step()
 
     with torch.no_grad():
-        d0 = disc.eval_pos_logit()
-        drop = d0 - disc.forward_logit_from_norm(torch.eye(7) * 0.5)
-    assert (drop[0] / drop[1]).item() > 4.0, f"Expected lagging/converged > 4x, got {(drop[0]/drop[1]).item():.2f}x"
-    assert (drop[6] / drop[1]).item() > 3.5, f"Expected dv/rr > 3.5x, got {(drop[6]/drop[1]).item():.2f}x"
+        f0 = disc.score(disc._x0)
+        rise = disc.score(torch.eye(7) * 0.5) - f0
+    assert (rise[0] / rise[1]).item() > 4.0, f"Expected lagging/converged > 4x, got {(rise[0]/rise[1]).item():.2f}x"
+    assert (rise[6] / rise[1]).item() > 3.5, f"Expected dv/rr > 3.5x, got {(rise[6]/rise[1]).item():.2f}x"
 
     # Anti-flat-plane check: 4x single-frame outlier must receive strictly higher slope (> 1.15x)
     x_small = torch.full((1, 7), 0.5, requires_grad=True)
     x_out = torch.full((1, 7), 0.5)
     x_out[0, 0] = 2.0
     x_out.requires_grad_(True)
-    g_small = torch.autograd.grad(-disc.forward_logit_from_norm(x_small).sum(), x_small)[0][0, 0].item()
-    g_out = torch.autograd.grad(-disc.forward_logit_from_norm(x_out).sum(), x_out)[0][0, 0].item()
+    g_small = torch.autograd.grad(disc.score(x_small).sum(), x_small)[0][0, 0].item()
+    g_out = torch.autograd.grad(disc.score(x_out).sum(), x_out)[0][0, 0].item()
     assert g_out / max(g_small, 1e-8) > 1.15, f"Expected outlier slope gain > 1.15x, got {g_out/max(g_small,1e-8):.2f}x"
 
     # Stationary basin at tiny error + strong tracking pull at 0.4x..1.0x error (no deadzone)
     with torch.no_grad():
-        r_fine = disc.forward_reward((0.4 * aniso).unsqueeze(0), dt=1.0).item()
-        r_mid = disc.forward_reward(aniso.unsqueeze(0), dt=1.0).item()
+        r_fine = disc.reward((0.4 * aniso).unsqueeze(0), dt=1.0).item()
+        r_mid = disc.reward(aniso.unsqueeze(0), dt=1.0).item()
     assert 0.30 < r_fine < 0.96, f"Expected responsive Cauchy reward at 0.4x in (0.30, 0.96), got {r_fine:.3f}"
     assert 0.05 < r_mid < 0.70, f"Expected strong tracking pull at 1.0x in (0.05, 0.70), got {r_mid:.3f}"
 
-    # Negative per-layer biases must strictly preserve 0% wrong-sign gradients and D(x) <= D(0)
+    # Negative per-layer biases must strictly preserve 0% wrong-sign gradients (grad f >= 0) and f(x) >= f(0)
     with torch.no_grad():
         for lin in disc.layers:
             lin.bias.fill_(-2.0)
     x_neg_b = torch.rand(16, 7).requires_grad_(True)
-    d_neg_b = disc.forward_logit_from_norm(x_neg_b)
-    d0_neg_b = disc.eval_pos_logit()
-    assert (d_neg_b <= d0_neg_b + 1e-6).all()
-    g_neg_b = torch.autograd.grad(d_neg_b.sum(), x_neg_b)[0]
-    assert (g_neg_b <= 1e-7).all()
+    f_neg_b = disc.score(x_neg_b)
+    f0_neg_b = disc.score(disc._x0)
+    assert (f_neg_b >= f0_neg_b - 1e-6).all()
+    g_neg_b = torch.autograd.grad(f_neg_b.sum(), x_neg_b)[0]
+    assert (g_neg_b >= -1e-7).all()
+
+    # Single-expectation GP heavy-tail immunity: 2% extreme 20x outliers must not crush normal-frame energy
+    disc_ht = SymmetricADDDiscriminator(in_dim=7, hidden_dims=(64, 32), num_nonroot=0, dof_dim=0)
+    opt_ht = torch.optim.Adam(disc_ht.trainable_params(), lr=2e-3)
+    for _ in range(150):
+        u = torch.rand(256, 1)
+        sf = torch.where(u < 0.98, torch.ones_like(u), torch.full_like(u, 20.0))
+        raw = torch.randn(256, 7).abs().clamp_min(1e-3) * sf
+        loss_ht, _ = disc_ht.compute_loss(raw)
+        opt_ht.zero_grad()
+        loss_ht.backward()
+        opt_ht.step()
+    with torch.no_grad():
+        e_norm = disc_ht.energy(torch.ones(16, 7)).mean().item()
+    assert e_norm > 0.7, f"Expected heavy-tail-immune energy > 0.7, got {e_norm:.3f}"
 
     # Verify Equal-L2-Gradient scales cover 124-D Humanoid and 136-D BoxCarry cleanly
     s124 = build_equal_grad_scales(124, num_nonroot=14, dof_dim=28)
@@ -397,7 +423,7 @@ def test_minimax_disc_update_and_quadrature_nrmse_loss():
     assert (agent._model._disc.diff_norm.get_abs_mean() != 1.0).any()
     assert agent._disc_replay.size == 64
     assert isinstance(agent._disc_optimizer, torch.optim.Adam)
-    for key in ("disc_loss", "disc_cls_loss", "disc_gp", "disc_d0", "disc_dn", "disc_gn", "disc_nm", "disc_w_rp", "disc_w_dv"):
+    for key in ("disc_loss", "disc_cls_loss", "disc_gp", "disc_f0", "disc_fn", "disc_gn", "disc_nm", "disc_w_rp", "disc_w_dv"):
         assert key in disc_info and torch.isfinite(disc_info[key]).all()
     disc_params_after_1 = agent._model.get_disc_params()
     assert len(disc_params_after_1) == 2 * len(agent._model._disc.layers) + 2
@@ -855,7 +881,7 @@ def test_box_carry_object_adapter_matches_carry_geometry_and_canonical_residual(
     torch.testing.assert_close(live, res_carry.detach())
     torch.testing.assert_close(live[:, -6:].reshape(8, 2, 3).norm(dim=-1),
                                box_state[:, 7:].reshape(8, 2, 3).norm(dim=-1))
-    rew_carry = disc_carry.forward_reward(res_carry, dt=1.0 / 30.0)
+    rew_carry = disc_carry.reward(res_carry, dt=1.0 / 30.0)
     assert rew_carry.shape == (8,) and (rew_carry > 0).all()
     rew_carry.sum().backward()
     assert torch.isfinite(state_g.grad).all() and (state_g.grad[:, 97:104].abs() > 0).any()

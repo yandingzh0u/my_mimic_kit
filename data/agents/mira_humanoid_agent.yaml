@@ -27,7 +27,7 @@ wm_batch_size: 1024
 wm_batches_per_cycle: 14
 wm_warmup_batches: 80
 
-# Zero-HP EqL2 Smooth-ICNN monotone ADD: DiffNormalizer(124) + d_g^-1/4 + biased Softplus ICNN + E[||x||^2] ProbLineGP + Cauchy reward 1/(1+E^2)
+# Zero-HP EqL2 Smooth-ICNN monotone ADD: DiffNormalizer(124) + d_g^-1/4 + uniform |W|h+b Softplus ICNN + E[||x||^2 ||grad sigma||^2] GP + Cauchy reward 1/(1+E^2)
 disc_lr: 5e-4
 disc_updates_per_iter: 16
 disc_warmup_steps: 64
